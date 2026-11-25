@@ -1,0 +1,697 @@
+# GameHub (Raspberry Pi) - servidor: busca os dados e entrega o painel
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+import logging
+import os
+import threading
+import time
+from datetime import datetime, timedelta
+
+import hashlib
+import io
+from urllib.parse import urlparse
+
+from flask import Flask, abort, jsonify, redirect, request, send_file, send_from_directory
+from PIL import Image
+
+import fetchers
+import lights
+import store
+import pc
+import consoles
+import shutdown_all
+import tuya
+import tv
+import weather
+import energy_history
+import temperature_history
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+log = logging.getLogger("gamehub")
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="/static")
+
+cfg = store.load_config()
+state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
+fail_streak = {pf: 0 for pf in store.PLATFORMS}
+refresh_now = threading.Event()
+fetching = {"on": False}
+
+
+# ---------------------------------------------------------------------------
+#  Busca em segundo plano
+# ---------------------------------------------------------------------------
+
+def fetch_all():
+    fetching["on"] = True
+    c = dict(cfg)
+    results, daily = {}, []
+    for pf, fn in (("steam", fetchers.steam), ("ra", fetchers.retro), ("xbox", fetchers.xbox),
+                   ("psn", fetchers.psn), ("sw1", fetchers.switch1), ("mister", fetchers.mister_fetch)):
+        t0 = time.time()
+        results[pf] = fn(c)
+        p = results[pf][0]
+        log.info("[%s] %s em %.1f s", pf.upper(), "ok" if p["ok"] else (p["error"] or "não configurado"),
+                 time.time() - t0)
+    t0 = time.time()
+    p2, g2, a2, daily = fetchers.switch2(c)
+    results["sw2"] = (p2, g2, a2)
+    log.info("[SW2] %s em %.1f s", "ok" if p2["ok"] else (p2["error"] or "não configurado"), time.time() - t0)
+
+    with store.lock:
+        old = state
+        profiles, games, achs = {}, [], []
+        for pf in store.PLATFORMS:
+            p, g, a = results[pf]
+            failed = p["configured"] and not p["ok"]
+            fail_streak[pf] = fail_streak[pf] + 1 if failed else 0
+            prev = old["profiles"].get(pf)
+            if failed and prev and prev.get("ok"):
+                # Falha passageira: mantém o que estava; só avisa depois de 3 seguidas.
+                err = p["error"]
+                p = dict(prev)
+                p["error"] = err if fail_streak[pf] >= 3 else ""
+                g = [x for x in old["games"] if x["platform"] == pf]
+                a = [x for x in old["achs"] if x["platform"] == pf]
+            profiles[pf] = p
+            games += g
+            achs += a
+        games.sort(key=lambda g: -(g.get("last_played") or 0))
+        achs.sort(key=lambda a: -(a.get("unlocked") or 0))
+        state.update(profiles=profiles, games=games, achs=achs[:120], updated=int(time.time()),
+                     version=old.get("version", 0) + 1)
+        store.save_json("state.json", state)
+    try:
+        store.record_history(games, achs, daily)
+    except Exception as e:
+        log.warning("histórico: %s", e)
+    fetching["on"] = False
+
+
+def fetch_loop():
+    while True:
+        try:
+            fetch_all()
+        except Exception:
+            log.exception("erro na busca")
+            fetching["on"] = False
+        retry = any(0 < n < 3 for n in fail_streak.values())
+        wait = 60 if retry else max(2, int(cfg.get("refresh_min", 5))) * 60
+        refresh_now.wait(wait)
+        refresh_now.clear()
+
+
+def mister_watch():
+    """Quando o MiSTer muda de jogo, atualiza só o perfil dele na hora."""
+    while True:
+        fetchers.mister_changed.wait()
+        fetchers.mister_changed.clear()
+        p, g, _ = fetchers.mister_fetch(cfg)
+        with store.lock:
+            state["profiles"]["mister"] = p
+            state["games"] = sorted([x for x in state["games"] if x["platform"] != "mister"] + g,
+                                    key=lambda x: -(x.get("last_played") or 0))
+            state["version"] = state.get("version", 0) + 1
+
+
+def sw1_watch():
+    """Quando o Switch 1 muda de jogo, atualiza só o perfil dele na hora."""
+    while True:
+        fetchers.sw1_changed.wait()
+        fetchers.sw1_changed.clear()
+        p, g, _ = fetchers.switch1(cfg)
+        with store.lock:
+            state["profiles"]["sw1"] = p
+            state["games"] = sorted([x for x in state["games"] if x["platform"] != "sw1"] + g,
+                                    key=lambda x: -(x.get("last_played") or 0))
+            state["version"] = state.get("version", 0) + 1
+
+
+# ---------------------------------------------------------------------------
+#  Estatísticas
+# ---------------------------------------------------------------------------
+
+def stats():
+    now = time.time()
+    week_ago, month_ago = now - 7 * 86400, now - 30 * 86400
+    out = {"platforms": {}, "top_month": [], "days": []}
+    with store.lock, store.db() as con:
+        for pf in store.PLATFORMS:
+            a7 = con.execute("SELECT COUNT(*), COALESCE(SUM(points),0) FROM achievements WHERE platform=? AND unlocked>=?",
+                             (pf, week_ago)).fetchone()
+            a30 = con.execute("SELECT COUNT(*) FROM achievements WHERE platform=? AND unlocked>=?",
+                              (pf, month_ago)).fetchone()[0]
+            out["platforms"][pf] = {"achs_7d": a7[0], "points_7d": a7[1], "achs_30d": a30, "min_7d": 0}
+
+        # Minutos jogados: diferença do tempo total de cada jogo entre o início do
+        # período e agora (o histórico começa quando o Pi foi instalado).
+        per_game = {}
+        for since, key in ((week_ago, "min_7d"), (month_ago, None)):
+            rows = con.execute("""
+                SELECT platform, title, MAX(minutes) - COALESCE(
+                    (SELECT minutes FROM playtime p2 WHERE p2.platform=p.platform AND p2.title=p.title AND p2.ts<?
+                     ORDER BY ts DESC LIMIT 1), MIN(minutes))
+                FROM playtime p WHERE ts>=? GROUP BY platform, title""", (since, since)).fetchall()
+            for pf, title, mins in rows:
+                mins = max(0, mins or 0)
+                if key:
+                    out["platforms"][pf]["min_7d"] += mins
+                else:
+                    per_game[(pf, title)] = per_game.get((pf, title), 0) + mins
+        # Switch 2 informa os minutos por dia direto.
+        d7 = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
+        d30 = (datetime.now() - timedelta(days=30)).strftime("%Y-%m-%d")
+        out["platforms"]["sw2"]["min_7d"] = con.execute(
+            "SELECT COALESCE(SUM(minutes),0) FROM daily WHERE platform='sw2' AND day>=?", (d7,)).fetchone()[0]
+        for title, mins in con.execute(
+                "SELECT title, SUM(minutes) FROM daily WHERE platform='sw2' AND day>=? GROUP BY title", (d30,)):
+            per_game[("sw2", title)] = mins
+        # Steam também informa as últimas 2 semanas: usa metade se o histórico ainda é curto.
+        first = con.execute("SELECT MIN(ts) FROM playtime").fetchone()[0] or now
+        if now - first < 6 * 86400:
+            steam2w = sum(g.get("play2w_min", 0) for g in state["games"] if g["platform"] == "steam")
+            out["platforms"]["steam"]["min_7d"] = max(out["platforms"]["steam"]["min_7d"], steam2w // 2)
+        out["history_days"] = int((now - first) // 86400)
+
+        top = sorted(per_game.items(), key=lambda kv: -kv[1])[:5]
+        imgs = {(g["platform"], g["title"]): g.get("img", "") for g in state["games"]}
+        out["top_month"] = [{"platform": pf, "title": t, "minutes": m, "img": imgs.get((pf, t), "")}
+                            for (pf, t), m in top if m > 0]
+        # Conquistas por dia (últimos 14 dias)
+        for i in range(13, -1, -1):
+            day = datetime.now() - timedelta(days=i)
+            start = datetime(day.year, day.month, day.day).timestamp()
+            n = con.execute("SELECT COUNT(*) FROM achievements WHERE unlocked>=? AND unlocked<?",
+                            (start, start + 86400)).fetchone()[0]
+            out["days"].append({"day": day.strftime("%d/%m"), "achs": n})
+    return out
+
+
+# ---------------------------------------------------------------------------
+#  Rotas
+# ---------------------------------------------------------------------------
+
+@app.route("/")
+def index():
+    return send_from_directory(app.static_folder, "index.html")
+
+
+@app.route("/api/state")
+def api_state():
+    with store.lock:
+        data = dict(state)
+        data["fetching"] = fetching["on"]
+        data["sw1_online"] = fetchers.sw1["online"]
+        data["names"] = store.PLATFORM_NAMES
+        data["display"] = cfg["display"]
+        data["home"] = tuya.state.get("home", [])
+        data["events"] = tuya.state.get("events", [])
+        data["weather"] = weather.state
+        data["lights_on"] = lights_on()
+        data["tarifa"] = cfg.get("tarifa", 0)
+        data["pc"] = pc.status(cfg)
+        data["temperature_history"] = temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"])
+        data["energy_history"] = energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0))
+        data["shutdown"] = shutdown_all.status(cfg)
+        return jsonify(data)
+
+
+@app.route("/tv")
+def tv_page():
+    return send_from_directory(app.static_folder, "tv.html")
+
+
+@app.route("/api/display", methods=["GET"])
+def api_display_get():
+    return jsonify(display=cfg["display"], screens=store.SCREENS, presets=list(store.PRESETS))
+
+
+@app.route("/api/display", methods=["POST"])
+def api_display_post():
+    data = request.get_json(force=True) or {}
+    with store.lock:
+        d = dict(cfg["display"])
+        if data.get("preset") in store.PRESETS:
+            d.update(store.PRESETS[data["preset"]], preset=data["preset"])
+        for k in ("mode", "fixed", "focus_when_playing", "toasts", "rest_enabled"):
+            if k in data:
+                d[k] = data[k]
+                d["preset"] = ""
+        if "rotate" in data:
+            d["rotate"] = [s for s in data["rotate"] if s in store.SCREENS] or ["painel"]
+            d["preset"] = ""
+        for k, lo, hi in (("interval", 8, 600), ("rest_from", 0, 23), ("rest_to", 0, 23), ("rest_idle_hours", 0, 24)):
+            if k in data:
+                d[k] = max(lo, min(hi, int(data[k])))
+        if d["fixed"] not in store.SCREENS:
+            d["fixed"] = "painel"
+        # Quem acabou de escolher algo quer ver na hora: pausa o descanso por 30 min.
+        if d.get("fixed") != "relogio":
+            d["rest_snooze_until"] = int(time.time()) + 30 * 60
+        cfg["display"] = d
+        store.save_config(cfg)
+    return jsonify(display=d)
+
+
+def lights_on():
+    """O que está aceso agora: as duas fitas do setup e luzes/tomadas Tuya ligadas."""
+    out = []
+    c, w = lights.state["cob"], lights.state["ws"]
+    if c["ok"] and c["on"]:
+        out.append({"name": "Mesa · consoles", "rgb": "255,170,90", "bri": c["bri"]})
+    if w["ok"] and w["on"]:
+        out.append({"name": "Mesa · PC", "rgb": ",".join(map(str, w["rgb"])), "bri": w["bri"]})
+    ceiling = lights.state["ceiling"]
+    if ceiling.get("configured") and ceiling["ok"] and ceiling["on"]:
+        out.append({"name": "LED do teto", "rgb": "255,224,160", "bri": ceiling["bri"]})
+    for d in tuya.state.get("devices", []):
+        if d.get("kind") == "switch" and d.get("gangs") and d["online"]:    # um item por botão aceso do interruptor
+            out += [{"name": g["name"], "rgb": "255,200,120", "bri": None} for g in d["gangs"] if g["on"]]
+            continue
+        if d.get("kind") == "switch" and not d.get("meter") and d["online"] and d["on"]:   # tomadas ficam no cartão Energia
+            out.append({"name": d["name"], "rgb": "255,200,120" if d["light"] else "", "bri": d.get("bri")})
+    return out
+
+
+def weather_loop():
+    while True:
+        weather.refresh(cfg.get("city"))
+        time.sleep(1800)
+
+
+def lights_out():
+    return {"state": lights.state, "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
+            "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
+            "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
+            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status()}
+
+
+@app.route("/api/lights", methods=["GET"])
+def api_lights_get():
+    return jsonify(lights_out())
+
+
+@app.route("/api/shutdown", methods=["GET"])
+def api_shutdown_get():
+    return jsonify(shutdown_all.status(cfg))
+
+
+@app.route("/api/shutdown/jobs", methods=["POST"])
+def api_shutdown_start():
+    data = request.get_json(silent=True)
+    if (not isinstance(data, dict) or (set(data) - {"intent"}) not in ({"confirmed"}, {"confirmed", "targets"}, {"confirmed", "scene"})
+            or data.get("confirmed") is not True):
+        return jsonify(ok=False, message="Confirme o desligamento dos aparelhos."), 400
+    if "intent" in data and data["intent"] not in ("on", "off"):
+        return jsonify(ok=False, message="Escolha Ligar ou Desligar."), 400
+    if data.get("intent") == "on" and "scene" not in data and "targets" not in data:
+        return jsonify(ok=False, message="Escolha a cena ou os aparelhos para ligar."), 400
+    options = {"intent": data["intent"]} if "intent" in data else {}
+    if "targets" in data:
+        if not isinstance(data["targets"], list) or not data["targets"] or len(data["targets"]) > 100 or any(not isinstance(key, str) for key in data["targets"]):
+            return jsonify(ok=False, message="Selecione os aparelhos antes de confirmar."), 400
+        return jsonify(shutdown_all.start(cfg, targets=data["targets"], **options))
+    if "scene" in data:
+        if not isinstance(data["scene"], str) or not data["scene"]:
+            return jsonify(ok=False, message="Escolha um grupo de desligamento."), 400
+        return jsonify(shutdown_all.start(cfg, scene=data["scene"], **options))
+    return jsonify(shutdown_all.start(cfg, **options))
+
+
+@app.route("/api/shutdown/jobs/<job_id>", methods=["GET"])
+def api_shutdown_job(job_id):
+    return jsonify(shutdown_all.job_status(job_id, cfg))
+
+
+@app.route("/api/shutdown/cancel-pc", methods=["POST"])
+def api_shutdown_cancel_pc():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"job_id"} or not isinstance(data["job_id"], str):
+        return jsonify(ok=False, message="Operação inválida."), 400
+    return jsonify(shutdown_all.cancel_pc(cfg, data["job_id"]))
+
+
+@app.route("/api/lights", methods=["POST"])
+def api_lights_post():
+    data = request.get_json(force=True) or {}
+    # Controles têm uma ação própria: nunca caem na aplicação das fitas/cenas.
+    if "remote" in data:
+        result = tuya.remote_command(cfg, data["remote"])
+        return jsonify({**lights_out(), "remote_result": result})
+    if data.get("remote_refresh"):
+        tuya.refresh(cfg)
+        remotes = tuya.refresh_remotes(cfg, force=True)
+        return jsonify({**lights_out(), "remote_result": {
+            "ok": remotes["ok"], "message": remotes["err"] or remotes["message"] or "Controles atualizados."}})
+    changed = False
+    with store.lock:
+        L = cfg["lights"]
+        for k in ("auto_play", "auto_off"):
+            if k in data:
+                L[k], changed = bool(data[k]), True
+        if data.get("tv_home_toggle"):
+            ids, i = list(cfg.get("tv_home") or []), data["tv_home_toggle"]
+            cfg["tv_home"], changed = ([x for x in ids if x != i] if i in ids else ids + [i]), True
+        if data.get("play_scene") in lights.SCENES:
+            L["play_scene"], changed = data["play_scene"], True
+        if changed:
+            store.save_config(cfg)
+    if data.get("gang_names"):
+        try:
+            msg = tuya.rename_gangs(cfg, data["gang_names"].get("id", ""), data["gang_names"].get("names"))
+            return jsonify({**lights_out(), "message": msg, "ok": True})
+        except Exception as e:
+            return jsonify({**lights_out(), "message": str(e), "ok": False})
+    if data.get("tv_home_toggle"):
+        tuya.home(cfg, cfg["tv_home"])
+    elif data.get("tuya"):
+        tuya.command(cfg, data["tuya"], data.get("on"), data.get("bri"), code=data.get("code"))
+    elif data.get("tuya_refresh"):
+        tuya.refresh(cfg)
+        tuya.refresh_remotes(cfg)
+    elif data.get("scene"):
+        lights.scene(data["scene"])
+    else:
+        pick = lambda keys: {k: data[k] for k in keys if k in data} or None
+        dev = data.get("dev", "all")
+        if dev == "all" and "on" in data:
+            pc.queue(pc.rgb_cmd(on=data["on"]))
+        lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
+                     pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
+                     pick(("on", "bri")) if dev in ("all", "ceiling") else None)
+    return jsonify(lights_out())
+
+
+# ---------------------------------------------------------------------------
+#  Painel secundário (Guition 10"): só o que ele mostra, em JSON pequeno.
+#  Imagens já vêm como caminho do /img em JPEG no tamanho certo.
+# ---------------------------------------------------------------------------
+
+def panel_img(url, w):
+    from urllib.parse import quote
+    return f"/img?fmt=jpg&w={w}&u={quote(url, safe='')}" if url else ""
+
+
+@app.route("/api/panel")
+def api_panel():
+    with store.lock:
+        P, games = state.get("profiles", {}), state.get("games", [])
+        playing = [{"pf": pf, "name": store.PLATFORM_NAMES.get(pf, pf), "title": p["now_playing"],
+                    "sub": p.get("presence") or "", "img": panel_img(p.get("now_img"), 320)}
+                   for pf, p in P.items() if p.get("ok") and p.get("now_playing")]
+        recent = [{"pf": g["platform"], "title": g["title"], "last": g.get("last_played") or 0,
+                   "min": g.get("play_min") or 0, "img": panel_img(g.get("img"), 200)} for g in games[:6]]
+    W = weather.state
+    tuya_sw = []
+    for d in tuya.state.get("devices", []):
+        if d.get("kind") != "switch" or not d["online"] or d.get("meter"):
+            continue
+        if d.get("gangs"):
+            tuya_sw += [{"id": d["id"], "code": g["code"], "name": g["name"], "on": bool(g["on"]), "light": True}
+                        for g in d["gangs"]]
+        else:
+            tuya_sw.append({"id": d["id"], "code": "", "name": d["name"], "on": bool(d["on"]), "light": d["light"]})
+    tuya_sw = tuya_sw[:8]
+    cob, ws = lights.state["cob"], lights.state["ws"]
+    return jsonify({
+        "t": int(time.time()),
+        "temperature_history": temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"]),
+        "energy_history": energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)),
+        "weather": {"ok": W.get("ok"), "city": W.get("city", ""), "now": W.get("now"),
+                    "days": [{k: d[k] for k in ("date", "text", "max", "min", "rain")} for d in W.get("days", [])[:3]]},
+        "home": tuya.state.get("home", []),
+        "events": tuya.state.get("events", [])[:6],
+        "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
+                   "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
+                   "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")}},
+        "colors": lights.COLORS, "scenes": list(lights.SCENES),
+        "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
+        "pc": pc.status(cfg), "tv": tv.status(), "playing": playing, "recent": recent,
+        "console_controls_version": 1,
+        "shutdown_controls_version": 1,
+        "shutdown": shutdown_all.status(cfg),
+        "consoles": {key: {"at": int(item.get("at") or 0), **{field: value for field, value in item.items()
+                           if field in ("name", "power", "available", "can_wake", "can_sleep", "paired", "authenticated", "err", "busy")}}
+                     for key, item in consoles.status().items()},
+        "remotes": [{"hub": d["hub_id"], "id": d["id"], "name": d["name"], "online": d["online"],
+                     "keys": [{"id": k["id"], "name": k["name"].strip()} for k in d["keys"]]}
+                    for d in tuya.remotes_status(cfg).get("devices", [])],
+        "preset": (cfg.get("display") or {}).get("preset", ""),
+    })
+
+
+@app.route("/api/energy")
+def api_energy():
+    return jsonify(energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)))
+
+
+@app.route("/api/tv", methods=["GET"])
+def api_tv_get():
+    return jsonify(tv.status())
+
+
+@app.route("/api/tv", methods=["POST"])
+def api_tv_post():
+    data = request.get_json(force=True) or {}
+    try:
+        return jsonify(ok=True, message=tv.command(data.get("action", ""), data), tv=tv.status())
+    except Exception as e:
+        return jsonify(ok=False, message=str(e), tv=tv.status())
+
+
+@app.route("/api/pc", methods=["GET"])
+def api_pc_get():
+    return jsonify(pc.status(cfg))
+
+
+@app.route("/api/consoles", methods=["GET"])
+def api_consoles_get():
+    return jsonify(consoles.status())
+
+
+@app.route("/api/consoles", methods=["POST"])
+def api_consoles_post():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, message="Pedido inválido."), 400
+    if data.get("action") == "auth_start" and data.get("console") == "xbox":
+        return jsonify(ok=True, **consoles.begin_auth())
+    result = consoles.command(data.get("console"), data.get("action"), data)
+    return jsonify(**result, consoles=consoles.status())
+
+
+@app.route("/api/consoles/jobs", methods=["POST"])
+def api_console_job_start():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or set(data) != {"console", "action"}:
+        return jsonify(ok=False, message="Informe somente o console e a ação."), 400
+    result = consoles.start_job(data.get("console"), data.get("action"))
+    return jsonify(result)
+
+
+@app.route("/api/consoles/jobs/<job_id>", methods=["GET"])
+def api_console_job_status(job_id):
+    return jsonify(consoles.job_status(job_id))
+
+
+@app.route("/api/pc", methods=["POST"])
+def api_pc_post():
+    data = request.get_json(force=True) or {}
+    action = data.get("action", "")
+    try:
+        msg = pc.command(action, cfg, colors=lights.COLORS,
+                         **{k: data[k] for k in ("on", "color", "bri") if k in data})
+        return jsonify(ok=True, message=msg, pc=pc.status(cfg))
+    except Exception as e:
+        return jsonify(ok=False, message=str(e), pc=pc.status(cfg))
+
+
+@app.route("/api/pc/hello", methods=["POST"])
+def api_pc_hello():
+    """O app do Windows chama isto a cada poucos segundos."""
+    cmds = pc.hello(request.get_json(force=True) or {}, cfg)
+    if pc.state.pop("mac_changed", False):
+        with store.lock:
+            store.save_config(cfg)
+    return jsonify(commands=cmds, command=cmds[0] if cmds else None)
+
+
+@app.route("/api/stats")
+def api_stats():
+    return jsonify(stats())
+
+
+@app.route("/api/temperatures", methods=["GET"])
+def api_temperatures():
+    return jsonify(temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"]))
+
+
+@app.route("/api/refresh", methods=["POST"])
+def api_refresh():
+    refresh_now.set()
+    return jsonify(ok=True)
+
+
+@app.route("/api/config", methods=["GET"])
+def api_config_get():
+    out = {}
+    for k, v in cfg.items():
+        out[k] = bool(v) if k in store.SECRET_FIELDS else v
+    return jsonify(out)
+
+
+@app.route("/api/config", methods=["POST"])
+def api_config_post():
+    data = request.get_json(force=True) or {}
+    msg = ""
+    with store.lock:
+        for k in ("steam_key", "steam_id", "ra_user", "ra_key", "xbl_key", "sw1_ip", "mister_ip", "tuya_id", "tuya_secret", "city"):
+            v = (data.get(k) or "").strip()
+            if v or k not in store.SECRET_FIELDS:
+                if k in data:
+                    cfg[k] = v
+        npsso = (data.get("psn_npsso") or "").strip()
+        if npsso:
+            import re
+            m = re.search(r'"npsso"\s*:\s*"([^"]+)"', npsso)
+            cfg["psn_npsso"] = m.group(1) if m else npsso
+        link = (data.get("nx_link") or "").strip()
+        if link:
+            tok, err = fetchers.nx_finish_login(link)
+            if tok:
+                cfg["nx_session"] = tok
+            msg = err
+        if data.get("tuya_region") in tuya.REGIONS:
+            cfg["tuya_region"] = data["tuya_region"]
+        if "tarifa" in data:
+            try:
+                cfg["tarifa"] = max(0.0, float(str(data["tarifa"]).replace(",", ".") or 0))
+            except ValueError:
+                pass
+        if data.get("refresh_min"):
+            cfg["refresh_min"] = max(2, int(data["refresh_min"]))
+        store.save_config(cfg)
+    refresh_now.set()
+    threading.Thread(target=tuya.refresh, args=(cfg,), daemon=True).start()
+    threading.Thread(target=weather.refresh, args=(cfg.get("city"),), daemon=True).start()
+    return jsonify(ok=not msg, message=msg or "Salvo! Os dados vão atualizar em instantes.")
+
+
+# ---------------------------------------------------------------------------
+#  Imagens: cópia reduzida guardada no cartão (o Pi 3B sofre com imagens
+#  enormes, como os ícones do Xbox). Só busca em servidores das plataformas.
+# ---------------------------------------------------------------------------
+
+IMG_DIR = os.path.join(store.DATA_DIR, "img")
+IMG_HOSTS = ("steamstatic.com", "steampowered.com", "retroachievements.org", "xboxlive.com",
+             "s-microsoft.com", "playstation.com", "playstation.net", "nintendo.net", "tinfoil.media",
+             "storage.googleapis.com", "akamaihd.net", "libretro.com")
+_img_locks = {}
+
+
+@app.route("/img")
+def img_proxy():
+    url = request.args.get("u", "")
+    w = max(32, min(1600, int(request.args.get("w", "480") or 480)))
+    force_jpg = request.args.get("fmt") == "jpg"     # painel Guition: sempre JPEG comum
+    host = (urlparse(url).hostname or "").lower()
+    if urlparse(url).scheme not in ("http", "https") or not any(host == h or host.endswith("." + h) for h in IMG_HOSTS):
+        abort(404)
+    os.makedirs(IMG_DIR, exist_ok=True)
+    key = hashlib.sha1(f"{w}|{url}{'|jpg' if force_jpg else ''}".encode()).hexdigest()
+    for ext, mime in ((".jpg", "image/jpeg"), (".png", "image/png")):
+        path = os.path.join(IMG_DIR, key + ext)
+        if os.path.exists(path):
+            return send_file(path, mimetype=mime, max_age=7 * 86400)
+    lk = _img_locks.setdefault(key, threading.Lock())
+    with lk:
+        try:
+            r = fetchers.http.get(url, timeout=20, stream=True)
+            if r.status_code != 200:
+                abort(404)
+            data = r.raw.read(15 * 1024 * 1024 + 1, decode_content=True)
+            if len(data) > 15 * 1024 * 1024:
+                abort(404)
+            im = Image.open(io.BytesIO(data))
+            im.draft("RGB", (w, w))                 # JPEG grande: decodifica já reduzido
+            im.thumbnail((w, w), Image.LANCZOS)
+            alpha = im.mode in ("RGBA", "LA", "P") and "transparency" in im.info or im.mode in ("RGBA", "LA")
+            out = io.BytesIO()
+            if alpha and force_jpg:                 # transparência vira o fundo escuro dos cartões
+                bg = Image.new("RGB", im.size, (24, 29, 39))
+                bg.paste(im.convert("RGBA"), mask=im.convert("RGBA").split()[3])
+                im, alpha = bg, False
+            if alpha:
+                im.convert("RGBA").save(out, "PNG", optimize=True)
+                ext, mime = ".png", "image/png"
+            else:
+                im.convert("RGB").save(out, "JPEG", quality=85, optimize=True)
+                ext, mime = ".jpg", "image/jpeg"
+            path = os.path.join(IMG_DIR, key + ext)
+            with open(path + ".tmp", "wb") as f:
+                f.write(out.getvalue())
+            os.replace(path + ".tmp", path)
+            return send_file(path, mimetype=mime, max_age=7 * 86400)
+        except Exception as e:
+            if getattr(e, "code", None) == 404:
+                raise
+            log.warning("imagem %s: %s", host, e)
+            abort(404)
+        finally:
+            _img_locks.pop(key, None)
+
+
+@app.route("/nintendo")
+def nintendo_login():
+    return redirect(fetchers.nx_login_url())
+
+
+def tuya_loop():
+    while True:
+        tuya.refresh(cfg)
+        tuya.refresh_remotes(cfg)
+        if tuya.state["ok"]:
+            tuya.home(cfg, cfg.get("tv_home") or [])
+            try:
+                temperature_history.observe(tuya.state["home"])
+            except Exception:
+                log.exception("Não foi possível atualizar o histórico local de temperaturas.")
+        time.sleep(60)
+
+
+def temperature_import_loop():
+    """A importação diária da nuvem faz até 50 chamadas por sensor. Fica fora do
+    laço da Tuya para não atrasar a atualização da Casa."""
+    while True:
+        try:
+            if tuya.state["ok"] and tuya.state["devices"]:
+                temperature_history.import_if_due(cfg, tuya.state["devices"], tuya._call)
+        except Exception:
+            log.exception("Não foi possível completar a importação de temperaturas.")
+        time.sleep(300)
+
+
+lights.on_scene = lambda name: pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
+
+
+def main():
+    consoles.start(cfg)
+    threading.Thread(target=fetch_loop, daemon=True).start()
+    threading.Thread(target=fetchers.switch1_loop, args=(lambda: cfg.get("sw1_ip", ""),), daemon=True).start()
+    threading.Thread(target=sw1_watch, daemon=True).start()
+    threading.Thread(target=fetchers.mister_loop, args=(lambda: cfg.get("mister_ip", ""),), daemon=True).start()
+    threading.Thread(target=mister_watch, daemon=True).start()
+    threading.Thread(target=tuya_loop, daemon=True).start()
+    threading.Thread(target=temperature_import_loop, daemon=True).start()
+    tv.start(cfg)
+    threading.Thread(target=weather_loop, daemon=True).start()
+    threading.Thread(target=lights.loop, daemon=True, args=(
+        lambda: cfg["lights"],
+        lambda: any(p.get("now_playing") for p in state["profiles"].values()),
+        lambda: cfg["display"]["rest_from"] if cfg["display"].get("rest_enabled") else None)).start()
+    app.run(host="0.0.0.0", port=8080, threaded=True)
+
+
+if __name__ == "__main__":
+    main()

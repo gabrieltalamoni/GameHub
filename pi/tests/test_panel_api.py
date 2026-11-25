@@ -1,0 +1,63 @@
+"""Contrato da API compacta; executa a função real sem carregar serviços externos."""
+import ast
+import types
+import threading
+from pathlib import Path
+import unittest
+
+
+class PanelAPITests(unittest.TestCase):
+    def setUp(self):
+        source = Path(__file__).resolve().parents[1] / "gamehub" / "app.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "api_panel")
+        fn.decorator_list = []
+        console_state = {
+            "ps5": {"name": "PS5", "power": "on", "can_wake": True, "can_sleep": True,
+                    "paired": True, "at": 1795109006.605715, "registration_key": "segredo"},
+            "xbox": {"name": "Xbox", "power": "standby", "authenticated": True,
+                     "can_wake": True, "can_sleep": False, "oauth_token": "segredo"},
+        }
+        self.namespace = {
+            "store": types.SimpleNamespace(lock=threading.RLock()),
+            "state": {"profiles": {}, "games": []},
+            "weather": types.SimpleNamespace(state={}),
+            "tuya": types.SimpleNamespace(state={"devices": []}, remotes_status=lambda cfg: {}),
+            "lights": types.SimpleNamespace(state={"cob": {}, "ws": {}, "ceiling": {}}, COLORS={}, SCENES={}),
+            "pc": types.SimpleNamespace(status=lambda cfg: {"online": True}),
+            "tv": types.SimpleNamespace(status=lambda: {"paired": True}),
+            "consoles": types.SimpleNamespace(status=lambda: console_state),
+            "shutdown_all": types.SimpleNamespace(status=lambda cfg: {}),
+            "temperature_history": types.SimpleNamespace(history=lambda ids,devices: {"days":15,"sensors":[]}),
+            "energy_history": types.SimpleNamespace(history=lambda devices,tarifa: {"days":15,"devices":[]}),
+            "cfg": {}, "time": types.SimpleNamespace(time=lambda: 10),
+            "lights_on": lambda: [], "jsonify": lambda data: data,
+        }
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), self.namespace)
+
+    def test_dados_suficientes_para_controles(self):
+        result = self.namespace["api_panel"]()
+        self.assertEqual(result["console_controls_version"], 1)
+        self.assertEqual(set(result["consoles"]), {"ps5", "xbox"})
+        self.assertTrue(result["consoles"]["ps5"]["can_sleep"])
+        self.assertFalse(result["consoles"]["xbox"]["can_sleep"])
+
+    def test_nao_publica_credenciais_adicionadas_no_futuro(self):
+        result = self.namespace["api_panel"]()
+        self.assertNotIn("segredo", str(result))
+        self.assertNotIn("oauth_token", result["consoles"]["xbox"])
+
+    def test_horarios_inteiros_compativeis_com_arduinojson(self):
+        result = self.namespace["api_panel"]()
+        self.assertIs(type(result["consoles"]["ps5"]["at"]), int)
+        self.assertEqual(result["consoles"]["ps5"]["at"], 1795109006)
+        self.assertEqual(result["consoles"]["xbox"]["at"], 0)
+
+    def test_preserva_formato_das_telas_antigas(self):
+        result = self.namespace["api_panel"]()
+        for key in ("home", "weather", "lights", "pc", "tv", "remotes", "recent", "playing", "tuya"):
+            self.assertIn(key, result)
+
+
+if __name__ == "__main__":
+    unittest.main()

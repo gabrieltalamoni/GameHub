@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="pt-BR" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GameHub TV</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/tv.css">
+</head>
+<body>
+  <div id="viewport">
+  <div id="ambient"><canvas class="layer a" width="320" height="180"></canvas><canvas class="layer b" width="320" height="180"></canvas></div>
+
+  <header id="top">
+    <div class="brand"><span class="logo"></span>GameHub</div>
+    <div id="platforms"></div>
+    <div class="clock"><b id="time"></b><span id="date"></span></div>
+  </header>
+
+  <main id="stage">
+    <section class="screen" id="s-casa"></section>
+    <section class="screen" id="s-painel"></section>
+    <section class="screen" id="s-foco"></section>
+    <section class="screen" id="s-conquistas"></section>
+    <section class="screen" id="s-galeria"></section>
+    <section class="screen" id="s-semana"></section>
+    <section class="screen" id="s-relogio"></section>
+  </main>
+
+  <div id="dots"></div>
+  <div id="toast"></div>
+  </div>
+  <script src="/static/tv.js"></script>
+</body>
+</html>

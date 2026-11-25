@@ -1,0 +1,10 @@
+# Servidor do Raspberry Pi. No Pi, instale pelos pacotes do Debian (apt), não pelo pip:
+#   sudo apt install python3-flask python3-requests python3-pil python3-bleak python3-websocket cage chromium grim
+# (pi/setup.sh instala python3-bleak e python3-websocket sozinho.)
+# Versões verificadas no Pi em 2026-11-09 (Debian 13 trixie, Python 3.13.5):
+flask==3.1.1
+requests==2.32.3
+Pillow==11.1.0
+bleak==0.22.3
+dbus-fast==2.44.1
+websocket-client==1.8.0

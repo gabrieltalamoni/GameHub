@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GameHub</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="tabs">
+  <nav>
+    <button data-tab="tv">📺 TV</button>
+    <button data-tab="lights">💡 Luzes</button>
+    <button data-tab="consoles">🕹️ Consoles</button>
+    <button data-tab="shutdown">⏻ Cenas</button>
+    <button data-tab="temperatures">🌡️ Histórico</button>
+    <button data-tab="now">Agora</button>
+    <button data-tab="games">Recentes</button>
+    <button data-tab="achs">Conquistas</button>
+    <button data-tab="profiles">Perfis</button>
+    <button data-tab="stats">Estatísticas</button>
+    <button data-tab="config">Config</button>
+  </nav>
+</header>
+
+<main>
+  <section id="tv" class="tab"></section>
+  <section id="lights" class="tab"></section>
+  <section id="consoles" class="tab"></section>
+  <section id="shutdown" class="tab"></section>
+  <section id="temperatures" class="tab"></section>
+  <section id="now" class="tab"></section>
+  <section id="games" class="tab"><div class="chips" data-for="games"></div><div class="list"></div></section>
+  <section id="achs" class="tab"><div class="chips" data-for="achs"></div><div class="list"></div></section>
+  <section id="profiles" class="tab"><div class="grid"></div></section>
+  <section id="stats" class="tab"></section>
+  <section id="config" class="tab"></section>
+  <section id="detail" class="tab"></section>
+  <section id="board" class="tab"></section>
+  <section id="summary" class="tab"></section>
+</main>
+
+<footer><span id="status">Carregando...</span><span id="clock"></span></footer>
+
+<div id="toast" aria-live="polite"></div>
+<div id="rest"><div class="bg"></div><div class="time"></div><div class="date"></div><div class="last"></div></div>
+
+<script src="/static/consoles.js"></script>
+<script src="/static/shutdown.js"></script>
+<script src="/static/energy.js"></script>
+<script src="/static/temperatures.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

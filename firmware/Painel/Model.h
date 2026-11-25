@@ -1,0 +1,77 @@
+// GameHub Painel - estruturas de dados (separadas para o pré-processador do Arduino)
+#pragma once
+#include <Arduino.h>
+#include <functional>
+#include <vector>
+
+#include "board_hal.h"   // LGFX_Sprite (e a ordem certa FS -> M5GFX)
+
+struct Temp   { String name; bool online; float temp, min, max; int hum; long minAt, maxAt; };
+struct Door   { String name; bool online, open, gate; long since, lastOpen; };
+struct Plug   { String name; bool online, on; float w, kwh; };
+struct Event  { long t; String icon, text; bool open; };
+struct Day    { String date, text; float max, min; int rain; };
+struct Tuya   { String id, name; bool on, light; String code; };   // code: botão do interruptor (switch_2...)
+struct Game   { String pf, name, title, sub, img; long last; int min; };
+struct Color  { String key; int r, g, b; };
+struct RKey   { String id, name; };
+struct Remote { String hub, id, name; bool online; std::vector<RKey> keys; };
+struct Console {
+  String id, name, power, err;
+  bool ready = false, canWake = false, canSleep = false, busy = false;
+  long at = 0;
+};
+struct ShutdownRow { String name, mode, state, message; };
+struct ShutdownGroup { String id, name, devices; bool canStart, canOn; };
+struct TemperatureDay { String date, minTime, maxTime; bool hasData; float lo, hi; };
+struct TemperatureSensor { String id, name; std::vector<TemperatureDay> days; };
+struct EnergyDay { String date; float kwh; };
+struct EnergyDevice { String id, name; bool online = false, present = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
+
+struct PanelData {
+  bool ok = false;
+  long piTime = 0;
+  uint32_t gotAt = 0;
+  bool wOk = false; String city, wText; float wTemp = 0; std::vector<Day> days;
+  std::vector<Temp> temps; std::vector<Door> doors; std::vector<Plug> plugs;
+  bool hasMotion = false; String motionName; long lastSeen = 0; std::vector<long> motionToday;
+  std::vector<Event> events;
+  bool cobOk = false, cobOn = false; int cobBri = 0;
+  bool ceilingConfigured = false, ceilingOk = false, ceilingOn = false; int ceilingBri = 0;
+  bool wsOk = false, wsOn = false; int wsBri = 0; int wsR = 0, wsG = 0, wsB = 0;
+  std::vector<Color> colors;
+  std::vector<Tuya> tuya;
+  bool pcOnline = false, pcWaking = false; String pcName;
+  bool pcMetricsFresh = false; long pcMetricsAt = 0; String cpuName, gpuName;
+  float cpuLoad = NAN, cpuTemp = NAN, gpuLoad = NAN, gpuTemp = NAN, ramLoad = NAN;
+  float ramUsed = NAN, ramTotal = NAN, gpuHotspot = NAN, gpuFan = NAN, gpuPower = NAN;
+  bool pcRgbOn = false; String pcRgbColor; int pcRgbBri = 0;
+  float tarifa = 0;
+  // TV do quarto (Google TV)
+  bool tvConfigured = false, tvPaired = false, tvConnected = false, tvOn = false, tvMuted = false;
+  String tvApp, tvModel, tvErr;
+  int tvVol = 0, tvVolMax = 0;
+  std::vector<String> tvInputs, tvApps;
+  std::vector<Remote> remotes;   // LEDs do Controle Universal (IR/RF)
+  bool consoleApi = false;
+  std::vector<Console> consoles;
+  bool shutdownApi = false, shutdownCanStart = false, shutdownCanCancel = false, shutdownDone = false, shutdownOk = true;
+  String shutdownJob, shutdownMessage;
+  std::vector<ShutdownRow> shutdownRows;
+  std::vector<ShutdownGroup> shutdownGroups;
+  std::vector<TemperatureSensor> temperatureSensors;
+  std::vector<EnergyDevice> energyDevices;
+  float energyTotal = 0, energyToday = 0, energyCost = 0;
+  std::vector<Game> playing, recent;
+};
+
+struct Cmd { String path, body; uint32_t queuedAt; };
+
+struct ImgBytes { String path; uint8_t* buf; size_t len; };
+
+struct Button { int x, y, w, h; std::function<void()> fn; };
+
+struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
+
+enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_COUNT };
+

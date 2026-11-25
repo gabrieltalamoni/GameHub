@@ -1,0 +1,1935 @@
+// GameHub Painel - painel secundário para a Guition JC8012P4A1 (ESP32-P4, 10.1")
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Não busca nada na internet: lê o resumo do Raspberry Pi (/api/panel) a cada
+// poucos segundos e manda para ele os mesmos comandos do celular (/api/lights,
+// /api/pc). Tela e toque reaproveitam a porta Guition do MiSTer Monitor
+// (https://github.com/chipster6502/MiSTer_monitor, GPL-3.0).
+//
+// Configuração (Wi-Fi e endereço do Pi) fica na memória da placa (NVS). Sem
+// Wi-Fi configurado, a placa abre a rede "GameHub-Painel" com uma página para
+// preencher.
+
+#include "board_hal.h"
+#include "Model.h"
+#include <WiFi.h>
+#include <ESPmDNS.h>
+#include <DNSServer.h>
+#include <WebServer.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <ArduinoJson.h>
+#include <esp_cache.h>
+#include <time.h>
+#include <sys/time.h>
+#include <functional>
+#include <vector>
+
+// ---------------------------------------------------------------------------
+//  Configuração
+// ---------------------------------------------------------------------------
+
+struct Settings {
+  String ssid, pass;
+  String pi = "gamehub.local";   // nome ou IP do Raspberry Pi
+  String piIp = "192.168.3.107"; // último IP que funcionou
+  int    bright = 80;            // %
+  int    dimMin = 3;             // minutos sem toque até escurecer (0 = nunca)
+  bool   flip = false;
+  bool   panelV2 = true;
+} cfgS;
+
+static Preferences prefs;
+
+static void loadSettings() {
+  prefs.begin("painel", true);
+  cfgS.ssid    = prefs.getString("ssid", "");
+  cfgS.pass    = prefs.getString("pass", "");
+  cfgS.pi      = prefs.getString("pi", cfgS.pi);
+  cfgS.piIp    = prefs.getString("piip", cfgS.piIp);
+  cfgS.bright  = prefs.getInt("bright", cfgS.bright);
+  cfgS.dimMin  = prefs.getInt("dim", cfgS.dimMin);
+  cfgS.flip    = prefs.getBool("flip", false);
+  cfgS.panelV2 = prefs.getBool("v2", true);
+  prefs.end();
+}
+
+// Primeira vez: aproveita o Wi-Fi (e a revisão do painel) que ficaram no cartão
+// microSD do firmware antigo (gamehub.ini) ou do MiSTer Monitor (config.ini).
+static String iniValue(const char* path, const char* section, const char* key) {
+  File f = SD_MMC.open(path, FILE_READ);
+  if (!f) return "";
+  String sec, out;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    if (!line.length() || line[0] == ';' || line[0] == '#') continue;
+    if (line[0] == '[') { sec = line.substring(1, line.indexOf(']')); sec.toLowerCase(); continue; }
+    int eq = line.indexOf('=');
+    if (eq < 0) continue;
+    String k = line.substring(0, eq);
+    k.trim();
+    k.toLowerCase();
+    if (sec == section && k == key) { out = line.substring(eq + 1); out.trim(); break; }
+  }
+  f.close();
+  return out.startsWith("YOUR_") ? "" : out;
+}
+
+static bool importFromSD() {
+  if (!SD_MMC.begin("/sdcard", false)) return false;
+  String s = iniValue("/gamehub.ini", "wifi", "ssid"), p = iniValue("/gamehub.ini", "wifi", "password");
+  if (!s.length()) { s = iniValue("/config.ini", "wifi", "ssid"); p = iniValue("/config.ini", "wifi", "password"); }
+  String rev = iniValue("/config.ini", "ui", "panel_rev");
+  SD_MMC.end();
+  if (rev.length()) cfgS.panelV2 = rev == "v2" || rev == "2";
+  if (!s.length()) return false;
+  cfgS.ssid = s;
+  cfgS.pass = p;
+  Serial.println("[CONFIG] Wi-Fi importado do cartão microSD");
+  return true;
+}
+
+static void saveSettings() {
+  prefs.begin("painel", false);
+  prefs.putString("ssid", cfgS.ssid);
+  prefs.putString("pass", cfgS.pass);
+  prefs.putString("pi", cfgS.pi);
+  prefs.putString("piip", cfgS.piIp);
+  prefs.putInt("bright", cfgS.bright);
+  prefs.putInt("dim", cfgS.dimMin);
+  prefs.putBool("flip", cfgS.flip);
+  prefs.putBool("v2", cfgS.panelV2);
+  prefs.end();
+}
+
+// ---------------------------------------------------------------------------
+//  Aparência
+// ---------------------------------------------------------------------------
+
+static const int W = 1280, H = 720;
+static const int TOP_H = 76, PAD = 24;
+
+static constexpr uint32_t C_BG     = 0x0C1020u;
+static constexpr uint32_t C_PANEL  = 0x151B2Cu;
+static constexpr uint32_t C_PANEL2 = 0x222A40u;
+static constexpr uint32_t C_LINE   = 0x262F4Au;
+static constexpr uint32_t C_TEXT   = 0xF2F4F8u;
+static constexpr uint32_t C_DIM    = 0x8B93A7u;
+static constexpr uint32_t C_FAINT  = 0x5B6378u;
+static constexpr uint32_t C_ACCENT = 0x3B82F6u;
+static constexpr uint32_t C_OK     = 0x2E9E66u;
+static constexpr uint32_t C_OPEN   = 0x7FE3D0u;
+static constexpr uint32_t C_ALERT  = 0xFF5D5Du;
+static constexpr uint32_t C_GOLD   = 0xFFD36Bu;
+static constexpr uint32_t C_ORANGE = 0xFF9A3Cu;
+
+#define F_S  (&fonts::lgfxJapanGothicP_20)
+#define F_M  (&fonts::lgfxJapanGothicP_28)
+#define F_L  (&fonts::lgfxJapanGothicP_40)
+
+static uint32_t pfColor(const String& pf) {
+  if (pf == "steam") return 0x66C0F4u;
+  if (pf == "ra") return 0xF5B400u;
+  if (pf == "xbox") return 0x3FBF5Fu;
+  if (pf == "psn") return 0x3D8BFFu;
+  if (pf == "sw1") return 0xFF2D3Du;
+  if (pf == "sw2") return 0xFF6B8Au;
+  if (pf == "mister") return 0xB98CFFu;
+  return C_DIM;
+}
+static String pfName(const String& pf) {
+  if (pf == "steam") return "Steam";
+  if (pf == "ra") return "RetroAchievements";
+  if (pf == "xbox") return "Xbox";
+  if (pf == "psn") return "PlayStation";
+  if (pf == "sw1") return "Switch 1";
+  if (pf == "sw2") return "Switch 2";
+  if (pf == "mister") return "MiSTer";
+  return pf;
+}
+
+static uint32_t rgb(int r, int g, int b) { return ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b; }
+static uint32_t mix(uint32_t a, uint32_t b, float k) {
+  auto ch = [&](int s) { return (int)(((a >> s) & 255) * (1 - k) + ((b >> s) & 255) * k); };
+  return rgb(ch(16), ch(8), ch(0));
+}
+// Cor da temperatura: azul (frio) -> verde -> âmbar -> vermelho (quente)
+static uint32_t tempColor(float t) {
+  const float st[] = {12, 20, 25, 29, 34};
+  const uint32_t cs[] = {0x5AA0FFu, 0x50D2C8u, 0x78DC78u, 0xFFBE46u, 0xFF5A46u};
+  if (t <= st[0]) return cs[0];
+  for (int i = 1; i < 5; i++)
+    if (t <= st[i]) return mix(cs[i - 1], cs[i], (t - st[i - 1]) / (st[i] - st[i - 1]));
+  return cs[4];
+}
+
+// ---------------------------------------------------------------------------
+//  Dados vindos do Pi
+// ---------------------------------------------------------------------------
+
+static PanelData D;                 // cópia usada para desenhar (só a tarefa principal)
+static PanelData incoming;          // preenchida pela tarefa de rede
+static SemaphoreHandle_t dataMutex;
+static volatile uint32_t dataVer = 0;
+static volatile bool netOk = false;
+static String netErr = "Conectando ao Raspberry Pi...";
+
+static long nowPi() {   // hora do Pi, andando com o relógio da placa
+  return D.piTime ? D.piTime + (long)((millis() - D.gotAt) / 1000) : (long)time(nullptr);
+}
+
+static bool parsePanel(const String& body, PanelData& p) {
+  JsonDocument doc;
+  if (deserializeJson(doc, body)) return false;
+  p = PanelData();
+  p.ok = true;
+  p.piTime = doc["t"] | 0L;
+  p.gotAt = millis();
+  for (JsonObject sensor : doc["temperature_history"]["sensors"].as<JsonArray>()) {
+    TemperatureSensor item;
+    item.id = sensor["id"] | ""; item.name = sensor["name"] | "";
+    for (JsonObject day : sensor["days"].as<JsonArray>())
+      item.days.push_back({day["date"] | "", day["min_time"] | "", day["max_time"] | "", day["has_data"] | false,
+                          day["min"] | NAN, day["max"] | NAN});
+    p.temperatureSensors.push_back(item);
+  }
+  JsonObject energy = doc["energy_history"];
+  p.energyTotal = energy["total_kwh"] | 0.0f;
+  p.energyToday = energy["today_kwh"] | 0.0f;
+  p.energyCost = energy["total_cost"] | 0.0f;
+  for (JsonObject device : energy["devices"].as<JsonArray>()) {
+    EnergyDevice item;
+    item.id = device["id"] | ""; item.name = device["name"] | "";
+    item.online = device["online"] | false; item.present = device["present"] | false;
+    item.today = device["today"] | 0.0f; item.total = device["total"] | 0.0f;
+    for (JsonObject day : device["days"].as<JsonArray>())
+      item.days.push_back({day["date"] | "", day["kwh"] | 0.0f});
+    p.energyDevices.push_back(item);
+  }
+  JsonObject w = doc["weather"];
+  p.wOk = w["ok"] | false;
+  p.city = w["city"] | "";
+  p.wTemp = w["now"]["temp"] | 0.0f;
+  p.wText = w["now"]["text"] | "";
+  for (JsonObject d : w["days"].as<JsonArray>())
+    p.days.push_back({d["date"] | "", d["text"] | "", d["max"] | 0.0f, d["min"] | 0.0f, d["rain"] | 0});
+  for (JsonObject h : doc["home"].as<JsonArray>()) {
+    String k = h["kind"] | "";
+    if (k == "temp")
+      p.temps.push_back({h["name"] | "", h["online"] | false, h["temp"] | 0.0f, h["min"] | 0.0f, h["max"] | 0.0f,
+                         h["hum"] | -1, h["min_at"] | 0L, h["max_at"] | 0L});
+    else if (k == "window" || k == "gate")
+      p.doors.push_back({h["name"] | "", h["online"] | false, h["open"] | false, k == "gate",
+                         h["since"] | 0L, h["last_open"] | 0L});
+    else if (k == "plug")
+      p.plugs.push_back({h["name"] | "", h["online"] | false, h["on"] | false, h["w"] | 0.0f, h["kwh"] | 0.0f});
+    else if (k == "motion") {
+      p.hasMotion = true;
+      p.motionName = h["name"] | "";
+      p.lastSeen = h["last_seen"] | 0L;
+      for (long t : h["today"].as<JsonArray>()) p.motionToday.push_back(t);
+    }
+  }
+  for (JsonObject e : doc["events"].as<JsonArray>())
+    p.events.push_back({e["t"] | 0L, e["icon"] | "", e["text"] | "", e["open"] | false});
+  JsonObject cob = doc["lights"]["cob"], ws = doc["lights"]["ws"];
+  JsonObject ceiling = doc["lights"]["ceiling"];
+  p.ceilingConfigured = ceiling["configured"] | false;
+  p.ceilingOk = ceiling["ok"] | false;
+  p.ceilingOn = ceiling["on"] | false;
+  p.ceilingBri = ceiling["bri"] | 0;
+  p.cobOk = cob["ok"] | false; p.cobOn = cob["on"] | false; p.cobBri = cob["bri"] | 0;
+  p.wsOk = ws["ok"] | false; p.wsOn = ws["on"] | false; p.wsBri = ws["bri"] | 0;
+  p.wsR = ws["rgb"][0] | 0; p.wsG = ws["rgb"][1] | 0; p.wsB = ws["rgb"][2] | 0;
+  for (JsonPair kv : doc["colors"].as<JsonObject>())
+    p.colors.push_back({kv.key().c_str(), kv.value()[0] | 0, kv.value()[1] | 0, kv.value()[2] | 0});
+  for (JsonObject t : doc["tuya"].as<JsonArray>())
+    p.tuya.push_back({t["id"] | "", t["name"] | "", t["on"] | false, t["light"] | false, t["code"] | ""});
+  JsonObject pc = doc["pc"];
+  p.pcOnline = pc["online"] | false; p.pcWaking = pc["waking"] | false; p.pcName = pc["name"] | "";
+  JsonObject metrics = pc["metrics"];
+  p.pcMetricsFresh = metrics["available"] | false; p.pcMetricsAt = metrics["sampled_at"] | 0L;
+  p.cpuName = metrics["cpu_name"] | ""; p.gpuName = metrics["gpu_name"] | "";
+  p.cpuLoad = metrics["cpu_load"] | NAN; p.cpuTemp = metrics["cpu_temp"] | NAN;
+  p.gpuLoad = metrics["gpu_load"] | NAN; p.gpuTemp = metrics["gpu_temp"] | NAN;
+  p.ramLoad = metrics["ram_load"] | NAN; p.ramUsed = metrics["ram_used_gb"] | NAN; p.ramTotal = metrics["ram_total_gb"] | NAN;
+  p.gpuHotspot = metrics["gpu_hotspot"] | NAN; p.gpuFan = metrics["gpu_fan_rpm"] | NAN; p.gpuPower = metrics["gpu_power"] | NAN;
+  p.pcRgbOn = pc["rgb"]["on"] | false; p.pcRgbColor = pc["rgb"]["color"] | ""; p.pcRgbBri = pc["rgb"]["bri"] | 0;
+  p.tarifa = doc["tarifa"] | 0.0f;
+  JsonObject tv = doc["tv"];
+  p.tvConfigured = tv["configured"] | false; p.tvPaired = tv["paired"] | false;
+  p.tvConnected = tv["connected"] | false; p.tvOn = tv["on"] | false;
+  p.tvApp = tv["app_name"] | ""; p.tvModel = tv["model"] | ""; p.tvErr = tv["err"] | "";
+  p.tvVol = tv["volume"]["level"] | 0; p.tvVolMax = tv["volume"]["max"] | 0; p.tvMuted = tv["volume"]["muted"] | false;
+  for (const char* s : tv["inputs"].as<JsonArray>()) p.tvInputs.push_back(s);
+  for (const char* s : tv["apps"].as<JsonArray>()) p.tvApps.push_back(s);
+  for (JsonObject r : doc["remotes"].as<JsonArray>()) {
+    Remote rm{r["hub"] | "", r["id"] | "", r["name"] | "", r["online"] | false, {}};
+    for (JsonObject k : r["keys"].as<JsonArray>()) rm.keys.push_back({k["id"] | "", k["name"] | ""});
+    p.remotes.push_back(rm);
+  }
+  p.consoleApi = (doc["console_controls_version"] | 0) == 1;
+  p.shutdownApi = (doc["shutdown_controls_version"] | 0) == 1;
+  JsonObject shutdown = doc["shutdown"];
+  p.shutdownCanStart = shutdown["can_start"] | false;
+  JsonObject shutdownJob = shutdown["job"];
+  p.shutdownJob = shutdownJob["job_id"] | "";
+  p.shutdownMessage = shutdownJob["message"] | "";
+  p.shutdownDone = shutdownJob["done"] | false;
+  p.shutdownOk = shutdownJob["ok"] | false;
+  p.shutdownCanCancel = shutdownJob["can_cancel_pc"] | false;
+  for (JsonObject group : shutdown["groups"].as<JsonArray>()) {
+    String devices;
+    for (const char* name : group["devices"].as<JsonArray>()) {
+      if (devices.length()) devices += " · ";
+      devices += name;
+    }
+    p.shutdownGroups.push_back({group["id"] | "", group["name"] | "", devices, group["can_start"] | false, group["can_on"] | false});
+  }
+  JsonArray shutdownRows = shutdownJob.isNull() ? shutdown["plan"].as<JsonArray>() : shutdownJob["steps"].as<JsonArray>();
+  for (JsonObject row : shutdownRows)
+    p.shutdownRows.push_back({row["name"] | "", row["mode"] | "", row["state"] | "ready",
+                             row["message"] | (row["reason"] | "")});
+  if (p.consoleApi) {
+    for (const char* id : {"ps5", "xbox"}) {
+      JsonObject c = doc["consoles"][id];
+      Console item;
+      item.id = id;
+      item.name = c["name"] | id;
+      item.power = c["power"] | "unknown";
+      item.err = c["err"] | "";
+      item.ready = String(id) == "ps5" ? (c["paired"] | false) : (c["authenticated"] | false);
+      item.canWake = c["can_wake"] | false;
+      item.canSleep = c["can_sleep"] | false;
+      item.busy = c["busy"] | false;
+      item.at = c["at"] | 0L;
+      p.consoles.push_back(item);
+    }
+  }
+  for (JsonObject g : doc["playing"].as<JsonArray>())
+    p.playing.push_back({g["pf"] | "", g["name"] | "", g["title"] | "", g["sub"] | "", g["img"] | "", 0, 0});
+  for (JsonObject g : doc["recent"].as<JsonArray>())
+    p.recent.push_back({g["pf"] | "", "", g["title"] | "", "", g["img"] | "", g["last"] | 0L, g["min"] | 0});
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+//  Rede: tarefa própria (a tela nunca espera o Pi)
+// ---------------------------------------------------------------------------
+
+static std::vector<Cmd> cmdQueue;
+static std::vector<String> imgWanted;
+static std::vector<ImgBytes> imgReady;      // baixadas, esperando a tela decodificar
+static volatile bool fetchNow = true;
+static volatile bool commandBusy = false;
+static String commandFeedback;
+static String activeConsoleJob;
+static String activeJobStatusPath = "/api/consoles/jobs/";
+static uint32_t consoleJobStarted = 0, lastConsoleJobPoll = 0;
+
+static void feedback(const String& message) {
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  commandFeedback = message;
+  xSemaphoreGive(dataMutex);
+}
+
+static bool sendCommand(const String& path, const String& body) {
+  if (WiFi.status() != WL_CONNECTED || !netOk || millis() - D.gotAt > 15000) {
+    feedback("Sem conexão atual com o Pi. O comando não foi guardado.");
+    return false;
+  }
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  if (!cmdQueue.empty() || (commandBusy && path != "/api/shutdown/cancel-pc")) {
+    xSemaphoreGive(dataMutex);
+    feedback("Aguarde a operação em andamento.");
+    return false;
+  }
+  commandBusy = true;
+  cmdQueue.push_back({path, body, millis()});
+  xSemaphoreGive(dataMutex);
+  fetchNow = true;
+  return true;
+}
+
+static String piBase() { return "http://" + cfgS.piIp + ":8080"; }
+
+static void resolvePi() {
+  // Nome .local: pergunta pelo mDNS; se falhar, fica com o último IP que funcionou.
+  String host = cfgS.pi;
+  if (host.endsWith(".local")) {
+    IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 3000);
+    if (ip != IPAddress((uint32_t)0)) cfgS.piIp = ip.toString();
+  } else if (host.length()) {
+    IPAddress ip;
+    if (ip.fromString(host)) cfgS.piIp = host;
+    else if (WiFi.hostByName(host.c_str(), ip)) cfgS.piIp = ip.toString();
+  }
+}
+
+static bool httpGet(const String& path, String& out) {
+  HTTPClient http;
+  http.setTimeout(6000);
+  http.setConnectTimeout(3000);
+  if (!http.begin(piBase() + path)) return false;
+  int code = http.GET();
+  if (code == 200) out = http.getString();
+  http.end();
+  return code == 200;
+}
+
+static bool httpPost(const String& path, const String& body) {
+  HTTPClient http;
+  bool jobRequest = path == "/api/consoles/jobs" || path == "/api/shutdown/jobs";
+  http.setTimeout((jobRequest || path == "/api/shutdown/cancel-pc") ? 8000 : 45000);
+  http.setConnectTimeout(3000);
+  if (!http.begin(piBase() + path)) { feedback("Não foi possível contatar o Pi."); return false; }
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(body);
+  String reply = code == 200 ? http.getString() : "";
+  http.end();
+  if (code != 200) {
+    feedback("Resultado não confirmado. Confira o aparelho antes de repetir.");
+    return false;
+  }
+  JsonDocument filter, response;
+  filter["ok"] = true;
+  filter["message"] = true;
+  filter["job_id"] = true;
+  filter["remote_result"]["ok"] = true;
+  filter["remote_result"]["message"] = true;
+  filter["tuya"]["err"] = true;
+  filter["state"]["cob"]["err"] = true;
+  filter["state"]["ws"]["err"] = true;
+  if (deserializeJson(response, reply, DeserializationOption::Filter(filter))) {
+    feedback("A resposta do servidor não pôde ser interpretada.");
+    return false;
+  }
+  bool ok = true;
+  String message = response["message"] | "";
+  if (!response["ok"].isNull()) ok = response["ok"].as<bool>();
+  if (!response["remote_result"].isNull()) {
+    ok = response["remote_result"]["ok"] | false;
+    message = response["remote_result"]["message"] | "";
+  }
+  JsonDocument request;
+  deserializeJson(request, body);
+  String deviceError = response["tuya"]["err"] | "";
+  if (!request["tuya"].isNull() && deviceError.length()) { ok = false; message = deviceError; }
+  if (jobRequest && response["ok"].isNull()) {
+    ok = false; message = "Resposta incompleta: resultado não confirmado.";
+  }
+  if (jobRequest && ok) {
+    String id = response["job_id"] | "";
+    bool valid = id.length() >= 16 && id.length() <= 80;
+    for (size_t i = 0; i < id.length(); i++) if (!isalnum((unsigned char)id[i]) && id[i] != '-' && id[i] != '_') valid = false;
+    if (!valid) { ok = false; message = "O resultado não pôde ser acompanhado."; }
+    else {
+      activeConsoleJob = id; consoleJobStarted = millis(); lastConsoleJobPoll = 0;
+      activeJobStatusPath = path + "/";
+      message = path == "/api/shutdown/jobs" ? "Desligamento em andamento..." : "Pedido enviado. Aguardando o console...";
+    }
+  }
+  if (!ok && !message.length()) message = "O servidor recusou o comando.";
+  if (message.length()) feedback(message);
+  return ok;
+}
+
+static bool httpBytes(const String& path, uint8_t*& buf, size_t& len) {
+  HTTPClient http;
+  http.setTimeout(8000);
+  if (!http.begin(piBase() + path)) return false;
+  bool ok = false;
+  if (http.GET() == 200) {
+    int n = http.getSize();
+    if (n > 0 && n < 400000) {
+      buf = (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+      if (buf) {
+        WiFiClient* s = http.getStreamPtr();
+        size_t got = 0;
+        uint32_t t0 = millis();
+        while (got < (size_t)n && millis() - t0 < 8000) {
+          int a = s->available();
+          if (a > 0) got += s->readBytes(buf + got, min((size_t)a, (size_t)n - got));
+          else delay(2);
+        }
+        ok = got == (size_t)n;
+        len = got;
+        if (!ok) { free(buf); buf = nullptr; }
+      }
+    }
+  }
+  http.end();
+  return ok;
+}
+
+static void netTask(void*) {
+  uint32_t lastFetch = 0, lastResolve = 0;
+  int fails = 0;
+  for (;;) {
+    if (WiFi.status() != WL_CONNECTED) {
+      netOk = false; netErr = "Sem Wi-Fi";
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      if (!cmdQueue.empty()) {
+        cmdQueue.clear(); commandBusy = false;
+        commandFeedback = "Conexão perdida: comando pendente descartado.";
+      }
+      xSemaphoreGive(dataMutex);
+      delay(500); continue;
+    }
+    if (millis() - lastResolve > 300000 || (fails >= 3 && millis() - lastResolve > 20000)) {
+      lastResolve = millis();
+      resolvePi();
+    }
+    // 1) comandos pendentes
+    Cmd c;
+    bool has = false;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    if (!cmdQueue.empty()) { c = cmdQueue.front(); cmdQueue.erase(cmdQueue.begin()); has = true; }
+    xSemaphoreGive(dataMutex);
+    if (has) {
+      if (millis() - c.queuedAt > 12000) feedback("Comando expirado e descartado.");
+      else httpPost(c.path, c.body);
+      commandBusy = activeConsoleJob.length() > 0;
+      fetchNow = true;
+      continue;
+    }
+
+    // Acompanhamento sem bloquear as leituras: nenhuma repetição do POST.
+    if (activeConsoleJob.length() && millis() - lastConsoleJobPoll > 1000) {
+      lastConsoleJobPoll = millis();
+      String body;
+      if (httpGet(activeJobStatusPath + activeConsoleJob, body)) {
+        JsonDocument result;
+        if (!deserializeJson(result, body) && (result["done"] | false)) {
+          feedback(result["message"] | ((result["ok"] | false) ? "Operação concluída" : "Resultado não confirmado"));
+          activeConsoleJob = ""; commandBusy = false; fetchNow = true;
+        }
+      }
+    }
+    if (activeConsoleJob.length() && millis() - consoleJobStarted > (activeJobStatusPath == "/api/shutdown/jobs/" ? 180000 : 95000)) {
+      feedback("Resultado não confirmado. Confira os aparelhos antes de repetir.");
+      activeConsoleJob = ""; commandBusy = false; fetchNow = true;
+    }
+    // 2) resumo do Pi a cada 5 s (ou logo depois de um comando)
+    if (fetchNow || millis() - lastFetch > 5000) {
+      fetchNow = false;
+      lastFetch = millis();
+      String body;
+      PanelData p;
+      if (httpGet("/api/panel", body) && parsePanel(body, p)) {
+        fails = 0;
+        xSemaphoreTake(dataMutex, portMAX_DELAY);
+        incoming = std::move(p);
+        dataVer++;
+        xSemaphoreGive(dataMutex);
+        if (!netOk) {   // guarda o IP que funcionou
+          prefs.begin("painel", false); prefs.putString("piip", cfgS.piIp); prefs.end();
+        }
+        netOk = true;
+      } else {
+        fails++;
+        netOk = false;
+        netErr = "Raspberry Pi não respondeu (" + cfgS.piIp + ")";
+      }
+    }
+    // 3) uma capa por vez
+    String want;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    if (!imgWanted.empty()) { want = imgWanted.front(); imgWanted.erase(imgWanted.begin()); }
+    xSemaphoreGive(dataMutex);
+    if (want.length()) {
+      uint8_t* buf = nullptr;
+      size_t len = 0;
+      bool ok = httpBytes(want, buf, len);
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      imgReady.push_back({want, ok ? buf : nullptr, ok ? len : 0});
+      xSemaphoreGive(dataMutex);
+      continue;
+    }
+    delay(50);
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Desenho: tudo numa camada em memória, enviada inteira à tela
+// ---------------------------------------------------------------------------
+
+static M5Canvas frame(&display);
+static M5Canvas* cv = &frame;
+static bool dirty = true;
+
+static void present() {
+  esp_cache_msync(frame.getBuffer(), (size_t)W * H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
+  auto& p = display.panel();
+  p.blitLayer(frame.getBuffer(), H, 0, 0, H);
+  p.drawToBack();
+  p.present(W - 1, W);
+}
+
+// Troca por "·" os caracteres que a fonte não tem e tira os invisíveis de emojis.
+static String sanitizeText(const String& s, const lgfx::IFont* font) {
+  String o;
+  o.reserve(s.length());
+  const uint8_t* p = (const uint8_t*)s.c_str();
+  while (*p) {
+    uint32_t cp;
+    int n;
+    if (*p < 0x80) { cp = *p; n = 1; }
+    else if ((*p & 0xE0) == 0xC0) { cp = *p & 0x1F; n = 2; }
+    else if ((*p & 0xF0) == 0xE0) { cp = *p & 0x0F; n = 3; }
+    else if ((*p & 0xF8) == 0xF0) { cp = *p & 0x07; n = 4; }
+    else { p++; continue; }
+    bool okSeq = true;
+    for (int i = 1; i < n; i++) {
+      if ((p[i] & 0xC0) != 0x80) { okSeq = false; break; }
+      cp = (cp << 6) | (p[i] & 0x3F);
+    }
+    if (!okSeq) { p++; continue; }
+    bool invisible = (cp >= 0xFE00 && cp <= 0xFE0F) || cp == 0x200D || cp == 0x20E3 || (cp >= 0x1F3FB && cp <= 0x1F3FF);
+    lgfx::FontMetrics fm;
+    bool missing = cp >= 0x80 && (cp > 0xFFFF || !font || !font->updateFontMetric(&fm, (uint16_t)cp));
+    if (invisible) {
+    } else if (missing) {
+      if (!o.endsWith("· ") && o.length()) o += " · ";
+    } else {
+      for (int i = 0; i < n; i++) o += (char)p[i];
+    }
+    p += n;
+  }
+  while (o.indexOf("  ") >= 0) o.replace("  ", " ");
+  o.trim();
+  if (o.endsWith("·")) { o.remove(o.length() - 1); o.trim(); }
+  return o;
+}
+
+static String fitText(const String& s, int maxW) {
+  if (cv->textWidth(s) <= maxW) return s;
+  String t = s;
+  while (t.length() && cv->textWidth(t + "...") > maxW) {
+    int n = t.length() - 1;
+    while (n > 0 && ((uint8_t)t[n] & 0xC0) == 0x80) n--;
+    t.remove(n);
+  }
+  return t + "...";
+}
+
+static void text(const String& s, int x, int y, const lgfx::IFont* f, uint32_t color, int maxW = 0,
+                 textdatum_t datum = top_left, float size = 1.0f) {
+  cv->setFont(f);
+  cv->setTextSize(size);
+  cv->setTextColor(color);
+  cv->setTextDatum(datum);
+  String clean = sanitizeText(s, f);
+  cv->drawString(maxW > 0 ? fitText(clean, maxW) : clean, x, y);
+  cv->setTextSize(1.0f);
+}
+
+static String num(float v, int dec = 1) {
+  String s = String(v, dec);
+  s.replace(".", ",");
+  return s;
+}
+
+static String ago(long t) {
+  if (!t) return "";
+  long d = nowPi() - t;
+  if (d < 90) return "agora";
+  if (d < 3600) return "há " + String(d / 60) + " min";
+  if (d < 86400) return "há " + String(d / 3600) + " h";
+  if (d < 172800) return "ontem";
+  return "há " + String(d / 86400) + " dias";
+}
+
+static String hhmm(long t) {
+  if (!t) return "";
+  time_t tt = t;
+  struct tm lt;
+  localtime_r(&tt, &lt);
+  char b[8];
+  snprintf(b, sizeof b, "%02d:%02d", lt.tm_hour, lt.tm_min);
+  return b;
+}
+
+static void card(int x, int y, int w, int h, const char* label = nullptr, uint32_t border = C_LINE) {
+  cv->fillRoundRect(x + 3, y + 6, w, h, 18, 0x05070Du);          // sombra
+  cv->fillRoundRect(x, y, w, h, 18, C_PANEL);
+  cv->fillRoundRect(x + 2, y + 2, w - 4, 40, 16, mix(C_PANEL, 0xFFFFFFu, 0.025f));   // brilho no topo
+  cv->fillRect(x + 2, y + 26, w - 4, 16, C_PANEL);
+  cv->drawRoundRect(x, y, w, h, 18, border);
+  if (label) text(label, x + 20, y + 16, F_S, C_DIM);
+}
+
+// ---- Botões tocáveis: cada desenho registra a área e o que fazer ----------
+
+static std::vector<Button> buttons;
+
+static void addButton(int x, int y, int w, int h, std::function<void()> fn) { buttons.push_back({x, y, w, h, fn}); }
+
+static void drawButton(int x, int y, int w, int h, const String& label, uint32_t bg, uint32_t fg,
+                       std::function<void()> fn, const lgfx::IFont* f = F_M, uint32_t border = 0) {
+  cv->fillRoundRect(x, y, w, h, 14, bg);
+  if (border) { cv->drawRoundRect(x, y, w, h, 14, border); cv->drawRoundRect(x + 1, y + 1, w - 2, h - 2, 13, border); }
+  text(label, x + w / 2, y + h / 2, f, fg, w - 16, middle_center);
+  addButton(x, y, w, h, fn);
+}
+
+// ---------------------------------------------------------------------------
+//  Capas (JPEG reduzido pelo Pi), guardadas já decodificadas na PSRAM
+// ---------------------------------------------------------------------------
+
+static std::vector<Thumb> thumbs;
+
+static void processImages() {
+  std::vector<ImgBytes> ready;
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  ready.swap(imgReady);
+  xSemaphoreGive(dataMutex);
+  for (auto& r : ready) {
+    for (auto& t : thumbs) {
+      if (t.path != r.path || t.spr) continue;
+      if (!r.buf) { t.bad = true; continue; }
+      auto* spr = new LGFX_Sprite(&display);
+      spr->setPsram(true);
+      spr->setColorDepth(16);
+      if (spr->createSprite(t.w, t.h)) {
+        spr->fillSprite(C_PANEL2);
+        if (spr->drawJpg(r.buf, r.len, 0, 0, t.w, t.h, 0, 0, 0.0f, 0.0f, middle_center)) { t.spr = spr; dirty = true; }
+        else { delete spr; t.bad = true; }
+      } else delete spr;
+    }
+    free(r.buf);
+  }
+}
+
+static void drawCover(const String& path, int x, int y, int w, int h, uint32_t accent) {
+  if (path.length()) {
+    Thumb* found = nullptr;
+    for (auto& t : thumbs) if (t.path == path && t.w == w && t.h == h) { found = &t; break; }
+    if (!found) {
+      if (thumbs.size() > 40) { delete thumbs.front().spr; thumbs.erase(thumbs.begin()); }
+      thumbs.push_back({path, w, h, nullptr, false});
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      imgWanted.push_back(path);
+      xSemaphoreGive(dataMutex);
+    } else if (found->spr) {
+      found->spr->pushSprite(cv, x, y);
+      return;
+    }
+  }
+  cv->fillRoundRect(x, y, w, h, 12, C_PANEL2);
+  cv->fillRoundRect(x, y + h - 6, w, 6, 3, accent);
+}
+
+// ---------------------------------------------------------------------------
+//  Telas
+// ---------------------------------------------------------------------------
+
+static const char* TAB_NAMES[T_COUNT] = {"Casa", "Luzes", "LEDs", "PC", "TV", "Jogos", "Consoles", "Cenas", "Histórico"};
+static Tab tab = T_CASA;
+static String toastMsg;
+static uint32_t toastAt = 0;
+static String confirmKey;            // botão que pediu "toque de novo para confirmar"
+static uint32_t confirmAt = 0;
+
+static void toast(const String& m) { toastMsg = m; toastAt = millis(); dirty = true; }
+
+static void drawTop() {
+  cv->fillRect(0, 0, W, TOP_H, 0x0A0E1Cu);
+  // logo: quadradinho colorido + nome
+  const uint32_t cs[] = {0x66C0F4u, 0x3D8BFFu, 0xB98CFFu, 0xFF2D3Du, 0xF5B400u};
+  for (int i = 0; i < 5; i++) cv->fillRect(PAD + i * 8, 24, 8, 28, cs[i]);
+  text("GameHub", PAD + 52, TOP_H / 2, F_M, C_TEXT, 0, middle_left);
+  const int tx0 = 220, tw = (W - tx0 - 180) / T_COUNT;
+  for (int i = 0; i < T_COUNT; i++) {
+    int x = tx0 + i * tw;
+    bool on = i == tab;
+    text(TAB_NAMES[i], x + tw / 2, TOP_H / 2, F_S, on ? C_TEXT : C_DIM, 0, middle_center);
+    if (on) cv->fillRoundRect(x + 30, TOP_H - 8, tw - 60, 5, 2, C_ACCENT);
+    addButton(x, 0, tw, TOP_H, [i]() { tab = (Tab)i; confirmKey = ""; dirty = true; });
+  }
+  time_t now = time(nullptr);
+  if (now > 1700000000) {
+    struct tm lt;
+    localtime_r(&now, &lt);
+    char b[8];
+    snprintf(b, sizeof b, "%02d:%02d", lt.tm_hour, lt.tm_min);
+    text(b, W - PAD, TOP_H / 2, F_L, C_TEXT, 0, middle_right);
+  }
+  // bolinha de conexão com o Pi
+  cv->fillCircle(W - 150, TOP_H / 2, 7, netOk ? C_OK : C_ALERT);
+  cv->drawFastHLine(0, TOP_H - 1, W, C_LINE);
+}
+
+// ---- Peças de desenho do visual novo ------------------------------------------
+
+#define F_NUM_L (&fonts::DejaVu72)   // números grandes (a DejaVu não tem acentos: só números)
+#define F_NUM_M (&fonts::DejaVu40)
+
+// Número grande com "°" desenhado (a fonte não tem o símbolo). Devolve a largura.
+static int bigNum(const String& s, int x, int y, const lgfx::IFont* f, uint32_t color, bool degree = false,
+                  textdatum_t datum = top_left) {
+  cv->setFont(f);
+  cv->setTextSize(1.0f);
+  cv->setTextColor(color);
+  cv->setTextDatum(datum);
+  int w = cv->textWidth(s);
+  cv->drawString(s, x, y);
+  if (degree) {
+    int r = f == F_NUM_L ? 8 : 5, dx = (datum == top_right ? x : x + w) + r + 3;
+    cv->drawCircle(dx, y + r + 6, r, color);
+    cv->drawCircle(dx, y + r + 6, r - 1, color);
+    cv->drawCircle(dx, y + r + 6, r - 2, color);
+    w += r * 2 + 6;
+  }
+  return w;
+}
+
+static void label(const String& s, int x, int y, uint32_t dot = C_ACCENT) {
+  cv->fillCircle(x + 5, y + 11, 5, dot);
+  text(s, x + 18, y, F_S, C_DIM);
+}
+
+// Ícone de clima desenhado (a fonte não tem emojis)
+static void weatherIcon(const String& t, int cx, int cy, bool night) {
+  String s = t;
+  s.toLowerCase();
+  bool storm = s.indexOf("trovoada") >= 0, rain = storm || s.indexOf("chuva") >= 0 || s.indexOf("garoa") >= 0 ||
+                                                   s.indexOf("pancada") >= 0;
+  bool cloud = rain || s.indexOf("nublado") >= 0 || s.indexOf("neblina") >= 0;
+  bool partly = s.indexOf("parcial") >= 0 || s.indexOf("quase") >= 0;
+  if (!cloud || partly) {   // sol ou lua
+    int sx = partly ? cx - 14 : cx, sy = partly ? cy - 12 : cy;
+    if (night) {
+      cv->fillCircle(sx, sy, 22, 0xF2F4FFu);
+      cv->fillCircle(sx + 10, sy - 8, 20, C_PANEL);
+    } else {
+      for (int a = 0; a < 360; a += 45) {
+        float r = a * 0.0174533f;
+        cv->drawWideLine(sx + cos(r) * 28, sy + sin(r) * 28, sx + cos(r) * 38, sy + sin(r) * 38, 3, 0xFFD54Au);
+      }
+      cv->fillCircle(sx, sy, 20, 0xFFD54Au);
+    }
+  }
+  if (cloud || partly) {
+    uint32_t cc = rain ? 0xAEB8CCu : 0xE6EAF2u;
+    int ox = partly ? cx + 10 : cx, oy = partly ? cy + 8 : cy;
+    cv->fillCircle(ox - 16, oy + 4, 15, cc);
+    cv->fillCircle(ox + 2, oy - 6, 20, cc);
+    cv->fillCircle(ox + 20, oy + 4, 14, cc);
+    cv->fillRoundRect(ox - 31, oy + 4, 66, 18, 9, cc);
+  }
+  if (rain)
+    for (int i = 0; i < 4; i++) cv->drawWideLine(cx - 20 + i * 13, cy + 30, cx - 26 + i * 13, cy + 42, 2.5f, 0x7FB8FFu);
+  if (storm) cv->fillTriangle(cx + 2, cy + 22, cx - 8, cy + 42, cx + 6, cy + 40, 0xFFD54Au);
+}
+
+// Barra de brilho que funciona como controle: tocar na posição escolhe o valor
+static int tapX = 0, tapY = 0;   // onde foi o último toque (para os controles deslizantes)
+
+static void brightSlider(int x, int y, int w, int val, uint32_t col, std::function<void(int)> set) {
+  cv->fillRoundRect(x, y + 14, w, 14, 7, C_PANEL2);
+  int fw = max(14, w * val / 100);
+  cv->fillRoundRect(x, y + 14, fw, 14, 7, col);
+  cv->fillCircle(x + fw, y + 21, 15, 0xFFFFFFu);
+  cv->fillCircle(x + fw, y + 21, 7, col);
+  addButton(x - 10, y - 10, w + 20, 62, [set, x, w]() { set(constrain((tapX - x) * 100 / max(1, w), 5, 100)); });
+}
+
+static void toggle(int x, int y, bool on, std::function<void()> fn) {
+  cv->fillRoundRect(x, y, 96, 48, 24, on ? C_OK : C_PANEL2);
+  cv->fillCircle(on ? x + 72 : x + 24, y + 24, 19, 0xFFFFFFu);
+  addButton(x - 12, y - 12, 120, 72, fn);
+}
+
+// ---- Casa ------------------------------------------------------------------
+
+static void drawWindow(int x, int y, bool open, bool night) {
+  const int w = 66, h = 60;
+  cv->fillRoundRect(x - 5, y - 5, w + 10, h + 10, 8, 0xC9D2E3u);
+  uint32_t top = night ? 0x0B1430u : 0x5FB6FFu, bot = night ? 0x23305Eu : 0xBFE6FFu;
+  for (int i = 0; i < h; i++) cv->drawFastHLine(x, y + i, w, mix(top, bot, (float)i / h));
+  cv->fillCircle(x + w - 16, y + 15, 7, night ? 0xF2F4FFu : 0xFFE48Au);
+  if (open) {
+    cv->fillRoundRect(x, y, 13, h - 6, 4, 0xE9E1D6u);          // cortinas
+    cv->fillRoundRect(x + w - 13, y, 13, h - 6, 4, 0xE9E1D6u);
+    cv->fillRect(x - 12, y + 2, 7, h - 4, 0xAAB4C8u);          // folhas abertas, vistas de lado
+    cv->fillRect(x + w + 5, y + 2, 7, h - 4, 0xAAB4C8u);
+  } else {
+    cv->fillRect(x + w / 2 - 2, y, 4, h, 0xC9D2E3u);
+    cv->drawWideLine(x + 7, y + h - 10, x + 20, y + 8, 1.5f, 0xFFFFFFu);   // reflexo do vidro
+    cv->drawWideLine(x + w / 2 + 7, y + h - 10, x + w / 2 + 20, y + 8, 1.5f, 0xFFFFFFu);
+  }
+  cv->fillRoundRect(x - 12, y + h + 6, w + 24, 8, 4, 0xAAB4C8u);   // peitoril
+}
+
+static void tempCard(int x, int y, int w, int h, const Temp* t, bool withWeather, bool night) {
+  card(x, y, w, h);
+  label(t ? t->name : String("Lá fora"), x + 22, y + 18, t ? tempColor(t->temp) : C_ACCENT);
+  int ty = y + 56;
+  if (t) {
+    uint32_t c = t->online ? tempColor(t->temp) : C_FAINT;
+    bigNum(num(t->temp), x + 22, ty, F_NUM_L, c, true);
+    if (t->hum >= 0) text("umidade " + String(t->hum) + "%", x + 26, ty + 82, F_M, C_DIM);
+  } else if (D.wOk) {
+    bigNum(num(D.wTemp), x + 22, ty, F_NUM_L, C_TEXT, true);
+  }
+  if (withWeather && D.wOk) {
+    weatherIcon(D.wText, x + w - 70, ty + 34, night);
+    text(D.wText, x + w - 22, ty + 82, F_S, C_DIM, w / 2, top_right);
+  }
+  int by = ty + 126;
+  if (t && t->max > t->min - 0.01f) {
+    // mínima -> máxima do dia, com a posição atual
+    int bx = x + 22, bw = w - 44;
+    for (int i = 0; i < bw; i++) cv->drawFastVLine(bx + i, by, 8, mix(tempColor(t->min), tempColor(t->max), (float)i / bw));
+    float span = max(0.1f, t->max - t->min);
+    int px = bx + (int)((t->temp - t->min) / span * bw);
+    cv->fillCircle(px, by + 4, 10, 0xFFFFFFu);
+    cv->fillCircle(px, by + 4, 5, tempColor(t->temp));
+    text("mín " + num(t->min) + "°", bx, by + 20, F_M, C_TEXT);
+    text("às " + hhmm(t->minAt), bx, by + 52, F_S, C_DIM);
+    text("máx " + num(t->max) + "°", bx + bw, by + 20, F_M, C_TEXT, 0, top_right);
+    text("às " + hhmm(t->maxAt), bx + bw, by + 52, F_S, C_DIM, 0, top_right);
+  }
+  if (withWeather && D.wOk && !D.days.empty()) {   // previsão no rodapé do cartão
+    int fy = y + h - 64, n = min(3, (int)D.days.size()), fw = (w - 44 - (n - 1) * 8) / n;
+    for (int i = 0; i < n; i++) {
+      auto& d = D.days[i];
+      int fx = x + 22 + i * (fw + 8);
+      cv->fillRoundRect(fx, fy, fw, 48, 10, C_PANEL2);
+      text(i == 0 ? "Hoje" : i == 1 ? "Amanhã" : "Depois", fx + 10, fy + 4, F_S, C_DIM);
+      text(String((int)round(d.max)) + "° / " + String((int)round(d.min)) + "°", fx + 10, fy + 24, F_S, C_TEXT);
+      if (d.rain >= 30) cv->fillCircle(fx + fw - 14, fy + 34, 6, 0x7FB8FFu);   // chance de chuva
+    }
+  }
+}
+
+static void drawCasa() {
+  const int y1 = TOP_H + 16, h1 = 330, y2 = y1 + h1 + 16, h2 = H - y2 - 16;
+  const int w3 = (W - PAD * 2 - 32) / 3, w2 = (W - PAD * 2 - 16) / 2;
+  time_t now = nowPi();
+  struct tm lt;
+  localtime_r(&now, &lt);
+  bool night = lt.tm_hour < 6 || lt.tm_hour >= 18;
+
+  // Linha de cima: lá fora (com previsão), cômodo, energia
+  tempCard(PAD, y1, w3, h1, D.temps.size() > 0 ? &D.temps[0] : nullptr, true, night);
+  if (D.temps.size() > 1) tempCard(PAD + w3 + 16, y1, w3, h1, &D.temps[1], false, night);
+  else card(PAD + w3 + 16, y1, w3, h1);
+
+  int ex = PAD + (w3 + 16) * 2;
+  card(ex, y1, w3, h1);
+  label("Energia", ex + 22, y1 + 18, C_GOLD);
+  float wNow = 0, kwh = 0, top = 50;
+  for (auto& p : D.plugs) { if (p.online) wNow += p.w; kwh += p.kwh; top = max(top, p.w); }
+  int nw = bigNum(String((int)round(wNow)), ex + 22, y1 + 56, F_NUM_L, C_GOLD);
+  text("W", ex + 30 + nw, y1 + 92, F_M, C_GOLD);
+  text("hoje " + num(kwh, 2) + " kWh" + (D.tarifa > 0 ? " · R$ " + num(kwh * D.tarifa, 2) : String("")),
+       ex + 26, y1 + 138, F_S, C_DIM, w3 - 44);
+  int py = y1 + 178;
+  for (auto& p : D.plugs) {
+    if (py + 44 > y1 + h1) break;
+    text(p.name, ex + 22, py, F_S, p.online ? C_TEXT : C_FAINT, w3 - 150);
+    text(p.online ? String((int)round(p.w)) + " W" : "fora", ex + w3 - 22, py, F_S, p.online ? C_TEXT : C_FAINT, 0, top_right);
+    cv->fillRoundRect(ex + 22, py + 26, w3 - 44, 8, 4, C_PANEL2);
+    if (p.online && p.w > 0) cv->fillRoundRect(ex + 22, py + 26, max(8, (int)(p.w / top * (w3 - 44))), 8, 4, C_ORANGE);
+    py += 46;
+  }
+
+  // Linha de baixo: janelas e portões | movimento e eventos
+  card(PAD, y2, w2, h2);
+  label("Janelas e portões", PAD + 22, y2 + 18, C_OPEN);
+  int nwin = 0;
+  for (auto& d : D.doors) if (!d.gate) nwin++;
+  int winW = nwin ? min(130, (w2 / 2 - 10) / max(1, nwin)) : 0, i = 0;
+  for (auto& d : D.doors) {
+    if (d.gate) continue;
+    int cx = PAD + 22 + i * winW + winW / 2;
+    drawWindow(cx - 33, y2 + 72, d.open, night);
+    text(d.name, cx, y2 + 160, F_S, C_TEXT, winW - 4, top_center);
+    text(d.open ? "Aberta" : "Fechada", cx, y2 + 186, F_S, d.open ? C_OPEN : C_DIM, winW - 4, top_center);
+    i++;
+  }
+  int gx = PAD + 22 + (nwin ? w2 / 2 : 0), gw = PAD + w2 - 22 - gx, gy = y2 + 60;
+  for (auto& d : D.doors) {
+    if (!d.gate || gy + 92 > y2 + h2) continue;
+    bool alert = d.open && ((d.since && nowPi() - d.since > 600) || lt.tm_hour < 6);
+    uint32_t cc = alert ? C_ALERT : d.open ? C_OPEN : C_DIM;
+    cv->fillRoundRect(gx, gy, gw, 92, 14, C_PANEL2);
+    if (alert) for (int k = 0; k < 3; k++) cv->drawRoundRect(gx + k, gy + k, gw - 2 * k, 92 - 2 * k, 14, C_ALERT);
+    text(d.name, gx + 16, gy + 12, F_M, C_TEXT, gw - 32);
+    cv->fillCircle(gx + 24, gy + 64, 7, cc);
+    String sub = d.open ? "Aberto " + ago(d.since)
+                        : (d.lastOpen ? "Fechado · abriu " + (nowPi() - d.lastOpen < 86400 ? "às " + hhmm(d.lastOpen) : ago(d.lastOpen))
+                                      : String("Fechado"));
+    text(sub, gx + 40, gy + 52, F_S, cc, gw - 56);
+    gy += 104;
+  }
+
+  int mx = PAD + w2 + 16;
+  card(mx, y2, w2, h2);
+  label(D.hasMotion ? "Movimento · " + D.motionName : String("Últimos eventos"), mx + 22, y2 + 18, C_OPEN);
+  int ly = y2 + 56;
+  if (D.hasMotion) {
+    bool recent = D.lastSeen && nowPi() - D.lastSeen < 120;
+    cv->fillCircle(mx + 34, ly + 26, 10, recent ? C_OPEN : C_FAINT);
+    String big = D.lastSeen ? ago(D.lastSeen) : "Sem registro";
+    if (big.length()) big[0] = toupper(big[0]);
+    text(big, mx + 56, ly, F_L, C_TEXT, w2 / 2 - 60);
+    text(D.lastSeen ? "às " + hhmm(D.lastSeen) + " · " + String(D.motionToday.size()) + " vezes hoje" : String(""),
+         mx + w2 - 22, ly + 12, F_S, C_DIM, w2 / 2 - 30, top_right);
+    int rx = mx + 22, rw = w2 - 44, ry = ly + 60;
+    cv->fillRoundRect(rx, ry, rw, 30, 8, C_PANEL2);
+    struct tm m0 = lt;
+    m0.tm_hour = 0; m0.tm_min = 0; m0.tm_sec = 0;
+    long mid = mktime(&m0);
+    for (long t : D.motionToday) cv->fillRoundRect(rx + (int)((t - mid) * rw / 86400) - 2, ry + 6, 4, 18, 2, C_OPEN);
+    cv->fillRect(rx + (int)((nowPi() - mid) * rw / 86400), ry, 3, 30, C_TEXT);
+    for (int hh = 0; hh <= 24; hh += 6)
+      text(String(hh) + "h", rx + rw * hh / 24, ry + 34, F_S, C_FAINT, 0, hh == 0 ? top_left : hh == 24 ? top_right : top_center);
+    ly = ry + 70;
+  }
+  for (auto& e : D.events) {
+    if (ly + 32 > y2 + h2 - 8) break;
+    text(hhmm(e.t), mx + 22, ly, F_S, C_DIM);
+    cv->fillCircle(mx + 98, ly + 11, 5, e.icon == "motion" ? C_OPEN : e.open ? C_GOLD : C_DIM);
+    text(e.text, mx + 114, ly, F_S, C_TEXT, w2 - 136);
+    ly += 32;
+  }
+}
+
+// ---- Luzes -----------------------------------------------------------------
+
+static String jsonStr(const String& s) { String o = s; o.replace("\"", "\\\""); return "\"" + o + "\""; }
+
+static void drawLuzes() {
+  int y = TOP_H + 16, half = (W - PAD * 2 - 16) / 2;
+  drawButton(PAD, y, half, 84, "Ligar tudo", 0xFFB45Au, 0x2A1600u, []() {
+    sendCommand("/api/lights", "{\"dev\":\"all\",\"on\":true}"); toast("Ligando tudo..."); }, F_L);
+  drawButton(PAD + half + 16, y, half, 84, "Apagar tudo", C_PANEL, C_TEXT, []() {
+    sendCommand("/api/lights", "{\"dev\":\"all\",\"on\":false}"); toast("Apagando tudo..."); }, F_L, C_LINE);
+  y += 100;
+
+  const char* sk[] = {"jogar", "filme", "noite", "acesas", "apagar"};
+  const char* sn[] = {"Jogar", "Filme", "Noite", "Tudo aceso", "Apagar"};
+  const uint32_t sc[] = {0x00B4AAu, 0x3A46FFu, 0xFF8C28u, 0xFFE0A0u, 0x5B6378u};
+  int sw = (W - PAD * 2 - 4 * 14) / 5;
+  for (int i = 0; i < 5; i++) {
+    int x = PAD + i * (sw + 14);
+    String key = sk[i], name = sn[i];
+    cv->fillRoundRect(x, y, sw, 84, 14, C_PANEL2);
+    cv->fillRoundRect(x, y, sw, 84, 14, mix(C_PANEL2, sc[i], 0.16f));
+    cv->fillCircle(x + 34, y + 42, 14, sc[i]);
+    text(name, x + 58, y + 42, F_M, C_TEXT, sw - 66, middle_left);
+    addButton(x, y, sw, 84, [key, name]() { sendCommand("/api/lights", "{\"scene\":\"" + key + "\"}"); toast("Cena " + name + "..."); });
+  }
+  y += 100;
+
+  // Fitas do setup: liga/desliga, brilho por toque na barra, cores (fita do PC)
+  const int ch = 236;
+  const int stripWidth = D.ceilingConfigured ? (W - PAD * 2 - 32) / 3 : half;
+  auto strip = [&](int x, const String& name, const String& sub, const String& dev, bool ok, bool on, int bri, uint32_t glow,
+                   bool colors) {
+    card(x, y, stripWidth, ch, nullptr, ok && on ? mix(C_LINE, glow, 0.7f) : C_LINE);
+    cv->fillCircle(x + 38, y + 40, 18, ok && on ? glow : C_PANEL2);
+    text(name, x + 68, y + 16, D.ceilingConfigured ? F_S : F_M, C_TEXT, stripWidth - 210);
+    text(ok ? (on ? sub + " · " + String(bri) + "%" : "Apagada") : "Sem resposta", x + 68, y + 50, F_S, ok ? C_DIM : C_ALERT);
+    toggle(x + stripWidth - 120, y + 18, on, [dev, on]() {
+      sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"on\":" + String(on ? "false" : "true") + "}"); });
+    brightSlider(x + 30, y + 96, stripWidth - 60, bri, glow, [dev](int v) {
+      sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"bri\":" + String(v) + ",\"on\":true}"); toast("Brilho " + String(v) + "%"); });
+    if (colors) {
+      int cx = x + 46;
+      for (auto& c : D.colors) {
+        bool sel = D.wsOn && c.r == D.wsR && c.g == D.wsG && c.b == D.wsB;
+        cv->fillCircle(cx, y + 190, 24, rgb(c.r, c.g, c.b));
+        if (sel) for (int k = 28; k <= 30; k++) cv->drawCircle(cx, y + 190, k, C_TEXT);
+        String key = c.key;
+        addButton(cx - 32, y + 158, 64, 64, [key]() { sendCommand("/api/lights", "{\"dev\":\"ws\",\"color\":\"" + key + "\",\"on\":true}"); });
+        cx += D.colors.size() > 1 ? (stripWidth - 92) / (D.colors.size() - 1) : 70;
+      }
+    } else {
+      text(dev == "ceiling" ? "Branco" : "Branco quente", x + 30, y + 176, F_S, C_FAINT);
+    }
+  };
+  strip(PAD, "Mesa · consoles", "COB", "cob", D.cobOk, D.cobOn, D.cobBri, 0xFFAA5Au, false);
+  strip(PAD + stripWidth + 16, "Mesa · PC", "WS2811", "ws", D.wsOk, D.wsOn, D.wsBri, rgb(D.wsR, D.wsG, D.wsB), true);
+  if (D.ceilingConfigured)
+    strip(PAD + (stripWidth + 16) * 2, "LED do teto", "Branco", "ceiling", D.ceilingOk, D.ceilingOn, D.ceilingBri, 0xFFE0A0u, false);
+  y += ch + 16;
+
+  // Rodapé: LEDs do PC (quando ligado) e luzes Tuya
+  int fh = H - y - 16;
+  card(PAD, y, half, fh);
+  label(D.pcOnline ? "LEDs do PC" : "LEDs do PC (PC desligado)", PAD + 22, y + 12, 0xB98CFFu);
+  if (D.pcOnline) {
+    int cx = PAD + 46;
+    for (auto& c : D.colors) {
+      cv->fillCircle(cx, y + 76, 22, rgb(c.r, c.g, c.b));
+      if (D.pcRgbOn && D.pcRgbColor == c.key) for (int k = 26; k <= 28; k++) cv->drawCircle(cx, y + 76, k, C_TEXT);
+      String key = c.key;
+      addButton(cx - 30, y + 46, 60, 60, [key]() { sendCommand("/api/pc", "{\"action\":\"rgb\",\"color\":\"" + key + "\",\"on\":true}"); });
+      cx += 64;
+    }
+    cv->fillCircle(cx, y + 76, 22, C_PANEL2);
+    text("off", cx, y + 76, F_S, C_DIM, 0, middle_center);
+    addButton(cx - 30, y + 46, 60, 60, []() { sendCommand("/api/pc", "{\"action\":\"rgb\",\"on\":false}"); });
+  }
+  int tx = PAD + half + 16;
+  card(tx, y, half, fh);
+  label("Casa (Tuya)", tx + 22, y + 12, C_OK);
+  int bw = (half - 44 - 2 * 10) / 3;      // até 6 botões (3 x 2): cada botão de interruptor conta como um
+  for (size_t i = 0; i < D.tuya.size() && i < 6; i++) {
+    auto& t = D.tuya[i];
+    int bx = tx + 22 + (i % 3) * (bw + 10), byy = y + 42 + (i / 3) * 58;
+    String id = t.id, code = t.code;
+    bool on = t.on;
+    drawButton(bx, byy, bw, 50, t.name, on ? mix(C_PANEL2, C_OK, 0.55f) : C_PANEL2, C_TEXT, [id, code, on]() {
+      sendCommand("/api/lights", "{\"tuya\":" + jsonStr(id) + (code.length() ? ",\"code\":\"" + code + "\"" : String("")) +
+                                 ",\"on\":" + String(on ? "false" : "true") + "}"); }, F_S);
+  }
+}
+
+// ---- PC ----------------------------------------------------------------------
+
+static bool confirmed(const String& key) {
+  if (confirmKey == key && millis() - confirmAt < 5000) { confirmKey = ""; return true; }
+  confirmKey = key;
+  confirmAt = millis();
+  dirty = true;
+  return false;
+}
+
+static String metric(float value, const String& unit, bool fresh) {
+  return fresh && isfinite(value) ? num(value, 0) + unit : String("—");
+}
+static void metricBar(int x, int y, int w, float value, bool fresh) {
+  cv->fillRoundRect(x, y, w, 8, 4, C_PANEL2);
+  if (fresh && isfinite(value)) {
+    int filled = (int)(w * constrain(value, 0.0f, 100.0f) / 100);
+    if (filled > 0) cv->fillRoundRect(x, y, filled, 8, 4, C_ACCENT);
+  }
+}
+static void drawPC() {
+  int x = PAD, y = TOP_H + 24, w = 360, h = H - y - PAD;
+  card(x, y, w, h);
+  int mx = x + w / 2 - 110, my = y + 30;
+  cv->fillRoundRect(mx, my, 220, 136, 10, 0xC9D2E3u);
+  cv->fillRoundRect(mx + 8, my + 8, 204, 120, 6, D.pcOnline ? C_ACCENT : C_PANEL2);
+  cv->fillRect(mx + 98, my + 136, 24, 24, 0xAAB4C8u);
+  cv->fillRoundRect(mx + 60, my + 158, 100, 10, 5, 0xAAB4C8u);
+  text(D.pcOnline ? "PC conectado" : D.pcWaking ? "Ligando..." : "PC desconectado", x + w/2, y + 220, F_M, C_TEXT, w-32, top_center);
+  text(D.pcName, x + w/2, y + 260, F_S, C_DIM, w-32, top_center);
+  int by = y + 310;
+  if (!D.pcOnline) {
+    drawButton(x+20, by, w-40, 90, "Ligar o PC", C_ACCENT, C_TEXT, []() {
+      sendCommand("/api/pc", "{\"action\":\"on\"}"); toast("Sinal enviado para ligar o PC.");
+    }, F_M);
+  } else {
+    const char* keys[] = {"sleep", "off", "restart", "cancel"};
+    const char* names[] = {"Suspender", "Desligar", "Reiniciar", "Cancelar"};
+    int bw = (w-56)/2;
+    for (int i=0; i<4; i++) {
+      String key=keys[i], name=names[i];
+      bool asking=confirmKey==key && millis()-confirmAt<5000;
+      drawButton(x+20+(i%2)*(bw+16), by+(i/2)*88, bw, 76, asking ? "Confirmar?" : name,
+        asking ? C_ALERT : C_PANEL2, C_TEXT, [key]() {
+          if (key!="cancel" && !confirmed(key)) return;
+          sendCommand("/api/pc", "{\"action\":"+jsonStr(key)+"}");
+          toast(key=="off" ? "Desligando em 60 s (pode cancelar)." : key=="restart" ? "Reiniciando em 30 s." : key=="sleep" ? "Suspendendo..." : "Cancelamento enviado.");
+        }, F_S);
+    }
+    text("Energia: confirme com dois toques.", x+w/2, y+h-50, F_S, C_DIM, w-32, top_center);
+  }
+  bool fresh=netOk && millis()-D.gotAt<15000 && D.pcOnline && D.pcMetricsFresh && D.pcMetricsAt>0 && nowPi()-D.pcMetricsAt<=30;
+  int rx=x+w+24, rw=W-rx-PAD, cw=(rw-20)/2;
+  for (int i=0; i<2; i++) {
+    int cx=rx+i*(cw+20);
+    float load=i ? D.gpuLoad : D.cpuLoad, temp=i ? D.gpuTemp : D.cpuTemp;
+    card(cx,y,cw,238);
+    text(i ? "GPU" : "CPU",cx+24,y+20,F_M,C_TEXT);
+    text(i ? D.gpuName : D.cpuName,cx+24,y+58,F_S,C_DIM,cw-48);
+    text(metric(load,"%",fresh),cx+24,y+106,F_L,C_TEXT,cw/2-24);
+    text(metric(temp," °C",fresh),cx+cw/2,y+106,F_L,C_TEXT,cw/2-24);
+    text("Uso",cx+24,y+158,F_S,C_DIM);
+    text("Temperatura",cx+cw/2,y+158,F_S,C_DIM,cw/2-24);
+    metricBar(cx+24,y+202,cw-48,load,fresh);
+  }
+  card(rx,y+262,rw,132);
+  text("MEMÓRIA RAM",rx+24,y+280,F_S,C_DIM);
+  text(metric(D.ramLoad,"%",fresh),rx+24,y+315,F_L,C_TEXT);
+  text(metric(D.ramUsed," GB",fresh)+" / "+metric(D.ramTotal," GB",fresh),rx+230,y+326,F_M,C_DIM,rw-260);
+  metricBar(rx+24,y+372,rw-48,D.ramLoad,fresh);
+  card(rx,y+418,rw,132);
+  text("GPU · detalhes",rx+24,y+434,F_S,C_DIM);
+  text("Hotspot: "+metric(D.gpuHotspot," °C",fresh),rx+24,y+470,F_M,C_TEXT,260);
+  text("Ventoinha: "+metric(D.gpuFan," RPM",fresh),rx+300,y+470,F_M,C_TEXT,280);
+  text(metric(D.gpuPower," W",fresh),rx+625,y+470,F_M,C_TEXT,180);
+  text(fresh ? "Leitura a cada 5 s · — = sensor indisponível" : "Aguardando leituras recentes do PC",rx,H-43,F_S,C_DIM,rw);
+}
+
+// ---- Consoles ----------------------------------------------------------------
+
+static String consolePower(const Console& c) {
+  if (c.power == "on") return "Ligado";
+  if (c.power == "standby") return "Em repouso";
+  if (c.power == "off") return "Desligado";
+  return "Estado desconhecido";
+}
+
+static bool consoleFresh(const Console& c) {
+  return netOk && millis() - D.gotAt < 15000 && c.at > 0 && nowPi() - c.at <= 120;
+}
+
+static void consoleCommand(size_t index, const String& action) {
+  if (index >= D.consoles.size()) return;
+  const Console& c = D.consoles[index];
+  if (!consoleFresh(c) || commandBusy || c.busy || !c.ready) {
+    toast("Controle indisponível. Aguarde a atualização.");
+    return;
+  }
+  if (action == "sleep") {
+    if (!c.canSleep) return;
+    if (!confirmed("console-" + c.id)) return;
+  } else if (action != "wake" || !c.canWake) return;
+  if (sendCommand("/api/consoles/jobs", "{\"console\":" + jsonStr(c.id) + ",\"action\":" + jsonStr(action) + "}")) {
+    confirmKey = "";
+    toast("Aguardando resposta do console...");
+  }
+}
+
+static void drawConsoles() {
+  if (!D.consoleApi) {
+    text("O servidor precisa da atualização do painel.", W / 2, H / 2 - 20, F_L, C_DIM, W - 100, middle_center);
+    text("Os controles permanecem disponíveis no celular.", W / 2, H / 2 + 34, F_M, C_FAINT, W - 100, middle_center);
+    return;
+  }
+  const int gap = 24, width = (W - PAD * 2 - gap) / 2;
+  const int y = TOP_H + 32, height = H - TOP_H - 64;
+  for (size_t i = 0; i < D.consoles.size() && i < 2; i++) {
+    const Console& c = D.consoles[i];
+    int x = PAD + i * (width + gap);
+    uint32_t accent = c.id == "ps5" ? 0x5F9DFFu : 0x5DC96Au;
+    card(x, y, width, height);
+    label(c.id == "ps5" ? "PLAYSTATION 5" : "XBOX SERIES X", x + 28, y + 24, accent);
+    text(c.name, x + 28, y + 64, F_L, C_TEXT, width - 56, top_left);
+    // Silhuetas simples dos aparelhos, sem imagens ou downloads.
+    int cx = x + width / 2;
+    if (c.id == "ps5") {
+      cv->fillRoundRect(cx - 30, y + 122, 60, 122, 8, C_PANEL2);
+      cv->fillRoundRect(cx - 43, y + 112, 16, 142, 6, 0xC8D3E4u);
+      cv->fillRoundRect(cx + 27, y + 112, 16, 142, 6, 0xC8D3E4u);
+      cv->fillRect(cx - 28, y + 124, 3, 114, accent);
+    } else {
+      cv->fillRoundRect(cx - 45, y + 112, 90, 142, 10, 0x222A32u);
+      for (int row = 0; row < 3; row++) for (int col = 0; col < 7; col++)
+        cv->fillCircle(cx - 30 + col * 10, y + 125 + row * 10, 3, accent);
+      cv->drawCircle(cx + 26, y + 180, 7, C_TEXT);
+    }
+    bool fresh = consoleFresh(c);
+    String status = fresh ? consolePower(c) : "Sem comunicação";
+    uint32_t color = c.power == "on" ? C_OK : c.power == "standby" ? 0xFFBF66u : C_DIM;
+    text(status, cx, y + 278, F_L, fresh ? color : C_ALERT, width - 50, top_center);
+    String info = !c.ready ? "Conclua a conexão no celular ou Windows." : c.err;
+    if (commandBusy || c.busy) info = "Operação em andamento...";
+    else if (!info.length()) info = c.id == "xbox" ? "Estado informado pela Microsoft; pode atrasar." : "Ligar funciona a partir do modo de repouso.";
+    text(info, cx, y + 326, F_S, C_DIM, width - 56, top_center);
+    int bx = x + 24, by = y + height - 132, bw = (width - 60) / 2;
+    bool wakeReady = fresh && c.ready && c.canWake && !c.busy && !commandBusy;
+    bool sleepReady = fresh && c.ready && c.canSleep && !c.busy && !commandBusy;
+    bool asking = confirmKey == "console-" + c.id && millis() - confirmAt < 5000;
+    drawButton(bx, by, bw, 86, "Ligar", wakeReady ? accent : C_PANEL2, wakeReady ? 0x08121Cu : C_FAINT,
+               [i, wakeReady]() { if (wakeReady) consoleCommand(i, "wake"); }, F_L);
+    drawButton(bx + bw + 12, by, bw, 86, asking ? "Confirmar?" : c.id == "ps5" ? "Repouso" : "Desligar",
+               asking ? C_ALERT : C_PANEL2, sleepReady ? C_TEXT : C_FAINT,
+               [i, sleepReady]() { if (sleepReady) consoleCommand(i, "sleep"); }, F_L);
+    text("Repousar/desligar: toque duas vezes", cx, by + 101, F_S, C_FAINT, width - 50, top_center);
+  }
+}
+
+// ---- Desligamento coordenado --------------------------------------------------
+
+static String shutdownPhase(const String& value) {
+  if (value == "running") return "Aguardando";
+  if (value == "done") return "Confirmado";
+  if (value == "sent") return "Enviado";
+  if (value == "scheduled") return "Agendado";
+  if (value == "canceled") return "Cancelado";
+  if (value == "failed") return "Pendente";
+  return "";
+}
+
+static bool shutdownResult = false;
+static void drawShutdown() {
+  if (!D.shutdownApi) {
+    text("Aguardando a atualização do servidor.", W / 2, H / 2, F_L, C_DIM, W - 80, middle_center);
+    return;
+  }
+  text("Cenas · ligar e desligar", PAD, TOP_H + 18, F_L, C_TEXT, 0, top_left);
+  drawButton(W - PAD - 220, TOP_H + 16, 220, 48, shutdownResult ? "Ver cenas" : "Ver resultados",
+             C_PANEL2, C_TEXT, []() { shutdownResult = !shutdownResult; dirty = true; }, F_S);
+  bool connected = netOk && millis() - D.gotAt < 15000 && !commandBusy;
+  if (!shutdownResult && !D.shutdownGroups.empty()) {
+    int cw = (W - PAD * 2 - 32) / 3;
+    for (size_t i = 0; i < D.shutdownGroups.size() && i < 12; i++) {
+      const auto& group = D.shutdownGroups[i];
+      int gx = PAD + (i % 3) * (cw + 16), gy = TOP_H + 84 + (i / 3) * 88;
+      text(group.name,gx+8,gy+1,F_S,C_TEXT,cw-16,top_left);
+      int half=(cw-4)/2;
+      for (int side=0;side<2;side++) {
+        bool on=side==0;
+        bool ready=connected && (on ? group.canOn : group.canStart);
+        String key="scene:"+group.id+(on ? ":on" : ":off");
+        bool asking=confirmKey==key && millis()-confirmAt<5000;
+        String id=group.id;
+        drawButton(gx+side*(half+4),gy+26,half,49,asking ? "Confirmar?" : on ? "Ligar" : "Desligar",
+          ready ? (on ? C_ACCENT : 0x823B46u) : C_PANEL2, ready ? C_TEXT : C_FAINT,
+          [ready,key,id,on]() {
+            if (!ready || !confirmed(key)) return;
+            String body="{\"confirmed\":true,\"scene\":"+jsonStr(id)+",\"intent\":"+jsonStr(on ? "on" : "off")+"}";
+            if (sendCommand("/api/shutdown/jobs",body)) {
+              shutdownResult=true;
+              toast(on ? "Ativando a cena..." : "Desligando a cena...");
+            }
+          },F_S);
+      }
+    }
+    text("Ligar: consoles em repouso/suspensão. PC desliga em 60 s. Confirme com dois toques.", PAD, H - 190, F_S, C_DIM, W - PAD * 2, top_left);
+  } else {
+  text("PC completo (60 s após receber) · PS5 em repouso · Xbox conforme o modo de energia", PAD, TOP_H + 66, F_S, C_DIM, W - PAD * 2, top_left);
+  const int gap = 12, cw = (W - PAD * 2 - gap * 2) / 3, top = TOP_H + 108;
+  for (size_t i = 0; i < D.shutdownRows.size() && i < 12; i++) {
+    const auto& row = D.shutdownRows[i];
+    int x = PAD + (i % 3) * (cw + gap), y = top + (i / 3) * 80;
+    card(x, y, cw, 70);
+    String phase = shutdownPhase(row.state);
+    text(row.name + (phase.length() ? " · " + phase : String("")), x + 16, y + 10, F_S,
+         row.state == "failed" ? C_ALERT : C_TEXT, cw - 32, top_left);
+    text(row.message.length() ? row.message : row.mode, x + 16, y + 38, F_S, C_DIM, cw - 32, top_left);
+  }
+  }
+  if (D.shutdownMessage.length()) text(D.shutdownMessage, W / 2, H - 161, F_S,
+      D.shutdownDone && !D.shutdownOk ? C_ALERT : C_DIM, W - PAD * 2, top_center);
+  bool ready = netOk && millis() - D.gotAt < 15000 && D.shutdownCanStart && !commandBusy;
+  bool asking = confirmKey == "shutdown-all" && millis() - confirmAt < 5000;
+  int bx = D.shutdownCanCancel ? PAD : W / 2 - 300;
+  drawButton(bx, H - 118, 600, 70, asking ? "Confirmar desligamento?" : "Desligar tudo · 2 toques",
+             ready ? C_ALERT : C_PANEL2, ready ? C_TEXT : C_FAINT, [ready]() {
+    if (!ready || !confirmed("shutdown-all")) return;
+    if (sendCommand("/api/shutdown/jobs", "{\"confirmed\":true}")) { shutdownResult = true; toast("Desligamento em andamento..."); }
+  }, F_M);
+  if (D.shutdownCanCancel) drawButton(PAD + 620, H - 118, W - PAD * 2 - 620, 70,
+      "Cancelar PC", C_PANEL2, C_TEXT, []() {
+    sendCommand("/api/shutdown/cancel-pc", "{\"job_id\":" + jsonStr(D.shutdownJob) + "}");
+  }, F_M);
+  text("Fora: Led total (Power alterna), LED TV e mesa, tomadas, portões e fechaduras.", W / 2, H - 26, F_S, C_FAINT, W - PAD * 2, top_center);
+}
+
+// ---- LEDs do Controle Universal (infravermelho e RF) -----------------------------
+
+static void drawLeds() {
+  int y = TOP_H + 16;
+  if (D.remotes.empty()) {
+    text("Nenhum LED do Controle Universal disponível.", W / 2, H / 2 - 20, F_M, C_DIM, W - 100, middle_center);
+    text("Confira no celular: Luzes > Outros LEDs > atualizar.", W / 2, H / 2 + 24, F_S, C_FAINT, W - 100, middle_center);
+    return;
+  }
+  for (auto& r : D.remotes) {
+    int cols = 4, rows = (r.keys.size() + cols - 1) / cols, ch = 70 + rows * 76;
+    if (y + ch > H - 16) break;
+    card(PAD, y, W - PAD * 2, ch);
+    label(r.name + (r.online ? "" : "  (fora do ar)"), PAD + 22, y + 18, r.online ? 0xB98CFFu : C_FAINT);
+    int bw = (W - PAD * 2 - 44 - (cols - 1) * 12) / cols;
+    for (size_t i = 0; i < r.keys.size(); i++) {
+      int bx = PAD + 22 + (i % cols) * (bw + 12), by = y + 56 + (i / cols) * 76;
+      String hub = r.hub, id = r.id, key = r.keys[i].id, name = r.keys[i].name, dev = r.name;
+      drawButton(bx, by, bw, 64, name, C_PANEL2, r.online ? C_TEXT : C_FAINT, [hub, id, key, name, dev]() {
+        sendCommand("/api/lights", "{\"remote\":{\"hub_id\":\"" + hub + "\",\"id\":\"" + id + "\",\"key\":\"" + key + "\"}}");
+        toast(dev + ": " + name);
+      }, F_M);
+    }
+    y += ch + 16;
+  }
+}
+
+// ---- TV do quarto -------------------------------------------------------------
+
+static void tvKey(const String& k) { sendCommand("/api/tv", "{\"action\":\"key\",\"key\":\"" + k + "\"}"); }
+
+static void drawTV() {
+  const int y = TOP_H + 16, h = H - y - 16, lw = 640, rx = PAD + lw + 16, rw = W - PAD - rx;
+  card(PAD, y, lw, h);
+  // TV desenhada: tela acesa quando ligada
+  int ix = PAD + 24, iy = y + 26;
+  cv->fillRoundRect(ix, iy, 150, 92, 8, 0xC9D2E3u);
+  for (int i = 0; i < 80; i++)
+    cv->drawFastHLine(ix + 6, iy + 6 + i, 138, D.tvOn ? mix(0xFF5A78u, 0x3D8BFFu, i / 80.0f) : C_PANEL2);
+  cv->fillRect(ix + 66, iy + 92, 18, 12, 0xAAB4C8u);
+  cv->fillRoundRect(ix + 40, iy + 102, 70, 8, 4, 0xAAB4C8u);
+  text("TV do quarto", ix + 176, iy + 4, F_L, C_TEXT, lw - 230);
+  String st = !D.tvConfigured ? "Não configurada" : !D.tvPaired ? "Não pareada" : !D.tvConnected ? (D.tvErr.length() ? D.tvErr : String("Conectando..."))
+              : D.tvOn ? "Ligada" + (D.tvApp.length() ? " · " + D.tvApp : String("")) : "Desligada";
+  text(st, ix + 178, iy + 54, F_M, D.tvConnected && D.tvOn ? C_OPEN : C_DIM, lw - 230);
+  if (D.tvModel.length()) text(D.tvModel, ix + 178, iy + 88, F_S, C_FAINT, lw - 230);
+
+  if (!D.tvConnected) {
+    text(D.tvPaired ? "A TV está fora da rede ou desligada da tomada."
+                    : "Pareie pelo celular: Luzes > Aparelhos > TV do quarto.", PAD + 24, y + 170, F_M, C_DIM, lw - 48);
+    return;
+  }
+  int by = y + 150, bw = (lw - 48 - 3 * 12) / 4;
+  const char* keys[] = {"power", "vol_down", "mute", "vol_up"};
+  String names[] = {D.tvOn ? "Desligar" : "Ligar", "Volume -", D.tvMuted ? "Som" : "Mudo", "Volume +"};
+  for (int i = 0; i < 4; i++) {
+    String k = keys[i];
+    drawButton(PAD + 24 + i * (bw + 12), by, bw, 84, names[i], i == 0 ? (D.tvOn ? C_PANEL2 : C_ACCENT) : C_PANEL2, C_TEXT,
+               [k]() { tvKey(k); }, F_M);
+  }
+  if (D.tvVolMax > 0) {   // nem toda TV informa o volume
+    int vy = by + 100;
+    cv->fillRoundRect(PAD + 24, vy, lw - 48, 10, 5, C_PANEL2);
+    cv->fillRoundRect(PAD + 24, vy, max(10, (lw - 48) * D.tvVol / D.tvVolMax), 10, 5, D.tvMuted ? C_FAINT : C_ACCENT);
+  }
+  int iy2 = by + 124;
+  label("Entrada", PAD + 24, iy2, 0xFF5A78u);
+  int n = min(5, (int)D.tvInputs.size()), iw = n ? (lw - 48 - (n - 1) * 10) / n : 0;
+  for (int i = 0; i < n; i++) {
+    String name = D.tvInputs[i];
+    drawButton(PAD + 24 + i * (iw + 10), iy2 + 36, iw, 84, name, C_PANEL2, C_TEXT, [name]() {
+      sendCommand("/api/tv", "{\"action\":\"input\",\"name\":\"" + name + "\"}"); toast("Mudando para " + name); }, n > 4 ? F_S : F_M);
+  }
+
+  // Direita: apps e setas
+  card(rx, y, rw, h);
+  label("Apps", rx + 22, y + 18, 0xFF5A78u);
+  int na = min(6, (int)D.tvApps.size()), aw = (rw - 44 - 12) / 2;
+  for (int i = 0; i < na; i++) {
+    String name = D.tvApps[i];
+    drawButton(rx + 22 + (i % 2) * (aw + 12), y + 54 + (i / 2) * 70, aw, 60, name, C_PANEL2, C_TEXT, [name]() {
+      sendCommand("/api/tv", "{\"action\":\"app\",\"name\":\"" + name + "\"}"); toast("Abrindo " + name); }, F_M);
+  }
+  // controle direcional
+  int cx = rx + rw / 2, cy = y + 54 + 3 * 70 + 110, k = 76;
+  auto pad = [&](int x, int yy, const char* lbl, const char* key) {
+    String kk = key;
+    drawButton(x - 34, yy - 30, 68, 60, lbl, C_PANEL2, C_TEXT, [kk]() { tvKey(kk); }, F_M);
+  };
+  pad(cx, cy - k, "^", "up");
+  pad(cx - k - 10, cy, "<", "left");
+  pad(cx, cy, "OK", "ok");
+  pad(cx + k + 10, cy, ">", "right");
+  pad(cx, cy + k, "v", "down");
+  drawButton(rx + 22, cy + k - 30, 110, 60, "Voltar", C_PANEL2, C_TEXT, []() { tvKey("back"); }, F_S);
+  drawButton(rx + rw - 132, cy + k - 30, 110, 60, "Início", C_PANEL2, C_TEXT, []() { tvKey("home"); }, F_S);
+}
+
+// ---- Jogos -----------------------------------------------------------------
+
+static void drawJogos() {
+  int y = TOP_H + 16;
+  card(PAD, y, W - PAD * 2, 330, D.playing.empty() ? "ÚLTIMO JOGO" : "JOGANDO AGORA");
+  Game g;
+  bool live = !D.playing.empty();
+  if (live) g = D.playing[0];
+  else if (!D.recent.empty()) g = D.recent[0];
+  if (g.title.length()) {
+    String cover = g.img;
+    if (live && cover.isEmpty())   // sem capa ao vivo: usa a do jogo nos recentes
+      for (auto& r : D.recent) if (r.title == g.title && r.img.length()) { cover = r.img; break; }
+    if (cover.length()) cover.replace("w=200", "w=320");
+    drawCover(cover, PAD + 24, y + 50, 256, 256, pfColor(g.pf));
+    int tx = PAD + 310;
+    cv->fillCircle(tx + 8, y + 74, 7, pfColor(g.pf));
+    text(pfName(g.pf), tx + 24, y + 62, F_S, pfColor(g.pf));
+    text(g.title, tx, y + 100, F_L, C_TEXT, W - tx - 60);
+    if (g.sub.length()) text(g.sub, tx, y + 156, F_M, C_DIM, W - tx - 60);
+    if (!live) text(ago(g.last) + (g.min >= 60 ? " · " + String(g.min / 60) + " h jogadas" : ""), tx, y + 156, F_M, C_DIM, W - tx - 60);
+  } else {
+    text("Nenhum jogo ainda", PAD + 24, y + 60, F_M, C_DIM);
+  }
+  y += 346;
+  text("JOGADOS RECENTEMENTE", PAD, y, F_S, C_DIM);
+  y += 30;
+  int n = min((int)D.recent.size(), 6), cw = (W - PAD * 2 - 5 * 14) / 6;
+  for (int i = 0; i < n; i++) {
+    auto& r = D.recent[i];
+    int x = PAD + i * (cw + 14);
+    drawCover(r.img, x, y, cw, cw - 20, pfColor(r.pf));
+    text(r.title, x, y + cw - 12, F_S, C_TEXT, cw);
+    text(pfName(r.pf) + " · " + ago(r.last), x, y + cw + 14, F_S, pfColor(r.pf), cw);
+  }
+}
+
+// ---- Montagem do quadro ------------------------------------------------------
+
+static bool apMode = false;
+static String ipText;
+
+static int historySensor = 0, historyDay = 14;
+static bool historyEnergy = false;
+static int energyDevice = 0, energyDay = 14;
+static String historyDate(const String& date) { return date.length() >= 10 ? date.substring(8,10)+"/"+date.substring(5,7) : date; }
+
+static void drawHistorySwitch() {
+  const int bw = 150, x = W - PAD - bw * 2 - 8, y = TOP_H + 14;
+  drawButton(x, y, bw, 46, "Temperaturas", historyEnergy ? C_PANEL2 : C_ACCENT, C_TEXT,
+             []() { historyEnergy = false; dirty = true; }, F_S);
+  drawButton(x + bw + 8, y, bw, 46, "Consumo", historyEnergy ? C_ACCENT : C_PANEL2, C_TEXT,
+             []() { historyEnergy = true; dirty = true; }, F_S);
+}
+
+static void drawTemperatureHistory() {
+  if (D.temperatureSensors.empty()) {
+    text("Aguardando registros dos sensores da casa.",W/2,H/2,F_M,C_DIM,W-100,middle_center);
+    return;
+  }
+  historySensor=constrain(historySensor,0,(int)D.temperatureSensors.size()-1);
+  int count=D.temperatureSensors.size(), bw=(W-PAD*2-12*(count-1))/count;
+  for (int i=0;i<count;i++) {
+    drawButton(PAD+i*(bw+12),TOP_H+78,bw,48,D.temperatureSensors[i].name,
+      i==historySensor ? C_ACCENT : C_PANEL2,C_TEXT,[i]() {historySensor=i;historyDay=14;dirty=true;},F_S);
+  }
+  const auto& sensor=D.temperatureSensors[historySensor];
+  if (sensor.days.empty()) return;
+  historyDay=constrain(historyDay,0,(int)sensor.days.size()-1);
+  int cold=-1,hot=-1;
+  float low=100,high=-100;
+  for (size_t i=0;i<sensor.days.size();i++) if (sensor.days[i].hasData) {
+    const auto& day=sensor.days[i];
+    if (cold<0 || day.lo<sensor.days[cold].lo) cold=i;
+    if (hot<0 || day.hi>sensor.days[hot].hi) hot=i;
+    low=min(low,day.lo);high=max(high,day.hi);
+  }
+  card(PAD,TOP_H+146,(W-PAD*2-16)/2,75);
+  card(W/2+8,TOP_H+146,(W-PAD*2-16)/2,75);
+  text(cold<0 ? "Menor: sem registro" : "Menor: "+num(sensor.days[cold].lo)+" °C",PAD+18,TOP_H+156,F_M,0x68BAFFu);
+  if (cold>=0) text(historyDate(sensor.days[cold].date)+" às "+sensor.days[cold].minTime,PAD+18,TOP_H+193,F_S,C_DIM);
+  text(hot<0 ? "Maior: sem registro" : "Maior: "+num(sensor.days[hot].hi)+" °C",W/2+26,TOP_H+156,F_M,0xFF8B72u);
+  if (hot>=0) text(historyDate(sensor.days[hot].date)+" às "+sensor.days[hot].maxTime,W/2+26,TOP_H+193,F_S,C_DIM);
+  if (cold<0) {low=10;high=40;} else {low=floorf(low)-1;high=ceilf(high)+1;}
+  int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
+  float dx=pw/14.0f;
+  auto ypos=[low,high,py,ph](float value) {return py+ph-(int)((value-low)/(high-low)*ph);};
+  for (int i=0;i<5;i++) {
+    float value=low+(high-low)*i/4;
+    int yy=ypos(value);
+    cv->drawFastHLine(px,yy,pw,C_LINE);
+    text(num(value)+"°",px-12,yy,F_S,C_DIM,68,middle_right);
+  }
+  for (int series=0;series<2;series++) {
+    bool previous=false;int lastX=0,lastY=0;
+    uint32_t color=series ? 0xFF8B72u : 0x68BAFFu;
+    for (size_t i=0;i<sensor.days.size() && i<15;i++) {
+      const auto& day=sensor.days[i];
+      if (!day.hasData) {previous=false;continue;}
+      int xx=px+(int)(i*dx),yy=ypos(series ? day.hi : day.lo);
+      if (previous) {cv->drawLine(lastX,lastY,xx,yy,color);cv->drawLine(lastX,lastY+1,xx,yy+1,color);}
+      cv->fillCircle(xx,yy,4,color);
+      lastX=xx;lastY=yy;previous=true;
+    }
+  }
+  for (size_t i=0;i<sensor.days.size() && i<15;i++) {
+    int xx=px+(int)(i*dx);
+    text(historyDate(sensor.days[i].date),xx,py+ph+18,F_S,i==historyDay ? C_TEXT : C_DIM,76,top_center);
+    addButton(xx-(int)dx/2,py-10,(int)dx,ph+58,[i]() {historyDay=i;dirty=true;});
+  }
+  const auto& day=sensor.days[historyDay];
+  card(PAD,H-133,W-PAD*2,109);
+  text(historyDate(day.date),PAD+20,H-116,F_M,C_TEXT);
+  if (day.hasData) {
+    text("Mínima: "+num(day.lo)+" °C · "+day.minTime,PAD+230,H-108,F_M,0x68BAFFu,440);
+    text("Máxima: "+num(day.hi)+" °C · "+day.maxTime,W/2+60,H-108,F_M,0xFF8B72u,500);
+  } else text("Sem registro neste dia.",PAD+230,H-108,F_M,C_DIM);
+  text("Toque no gráfico para escolher o dia · Horários de São Paulo",PAD+20,H-65,F_S,C_DIM,W-PAD*2-40);
+}
+
+static void drawEnergyHistory() {
+  if (D.energyDevices.empty()) {
+    text("Aguardando as leituras das tomadas.",W/2,H/2,F_M,C_DIM,W-100,middle_center);
+    return;
+  }
+  energyDevice=constrain(energyDevice,0,(int)D.energyDevices.size()-1);
+  int count=D.energyDevices.size(), bw=(W-PAD*2-12*(count-1))/count;
+  for (int i=0;i<count;i++) {
+    drawButton(PAD+i*(bw+12),TOP_H+78,bw,48,D.energyDevices[i].name,
+      i==energyDevice ? C_ACCENT : C_PANEL2,C_TEXT,[i]() {energyDevice=i;energyDay=14;dirty=true;},F_S);
+  }
+  const auto& device=D.energyDevices[energyDevice];
+  if (device.days.empty()) return;
+  energyDay=constrain(energyDay,0,(int)device.days.size()-1);
+  float high=0.001f;
+  for (const auto& day : device.days) high=max(high,day.kwh);
+  card(PAD,TOP_H+146,(W-PAD*2-16)/2,75);
+  card(W/2+8,TOP_H+146,(W-PAD*2-16)/2,75);
+  text("Hoje: "+num(device.today,2)+" kWh",PAD+18,TOP_H+156,F_M,0xFFBE46u);
+  text(D.tarifa>0 ? "R$ "+num(device.today*D.tarifa,2) : "Sem tarifa configurada",PAD+18,TOP_H+193,F_S,C_DIM);
+  text("15 dias: "+num(device.total,2)+" kWh",W/2+26,TOP_H+156,F_M,C_TEXT);
+  text(D.tarifa>0 ? "R$ "+num(device.total*D.tarifa,2) : "Sem tarifa configurada",W/2+26,TOP_H+193,F_S,C_DIM);
+  int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
+  float dx=pw/14.0f;
+  auto ypos=[high,py,ph](float value) {return py+ph-(int)(value/high*ph);};
+  for (int i=0;i<5;i++) {
+    float value=high*i/4;
+    int yy=ypos(value);
+    cv->drawFastHLine(px,yy,pw,C_LINE);
+    text(num(value,2),px-12,yy,F_S,C_DIM,68,middle_right);
+  }
+  for (size_t i=0;i<device.days.size() && i<15;i++) {
+    const auto& day=device.days[i];
+    int xx=px+(int)(i*dx),bar=(int)(day.kwh/high*ph);
+    if (bar>0) cv->fillRoundRect(xx-17,py+ph-bar,34,bar,5,i==energyDay ? 0xFFD98Au : 0xFFBE46u);
+    text(historyDate(day.date),xx,py+ph+18,F_S,i==energyDay ? C_TEXT : C_DIM,76,top_center);
+    addButton(xx-(int)dx/2,py-10,(int)dx,ph+58,[i]() {energyDay=i;dirty=true;});
+  }
+  const auto& day=device.days[energyDay];
+  card(PAD,H-133,W-PAD*2,109);
+  text(historyDate(day.date),PAD+20,H-116,F_M,C_TEXT);
+  text(num(day.kwh,2)+" kWh",PAD+230,H-108,F_M,0xFFBE46u,440);
+  text(D.tarifa>0 ? "R$ "+num(day.kwh*D.tarifa,2) : "Sem tarifa configurada",W/2+60,H-108,F_M,C_DIM,500);
+  text("Toque no gráfico para escolher o dia · Total das tomadas: "+num(D.energyTotal,2)+" kWh",PAD+20,H-65,F_S,C_DIM,W-PAD*2-40);
+}
+
+static void drawHistory() {
+  text("Histórico",PAD,TOP_H+20,F_L,C_TEXT);
+  drawHistorySwitch();
+  if (historyEnergy) drawEnergyHistory();
+  else drawTemperatureHistory();
+}
+
+static void render() {
+  buttons.clear();
+  for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
+  drawTop();
+  if (apMode) {
+    text("Configure o painel pelo celular", W / 2, 220, F_L, C_TEXT, 0, top_center);
+    text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", W / 2, 320, F_M, C_DIM, 0, top_center);
+    text("2. Abra  http://192.168.4.1  e preencha a rede e o endereço do Pi", W / 2, 370, F_M, C_DIM, 0, top_center);
+  } else if (!D.ok) {
+    text(netErr, W / 2, H / 2, F_M, C_DIM, W - 100, middle_center);
+  } else {
+    if (tab == T_CASA) drawCasa();
+    else if (tab == T_LUZES) drawLuzes();
+    else if (tab == T_PC) drawPC();
+    else if (tab == T_CONSOLES) drawConsoles();
+    else if (tab == T_SHUTDOWN) drawShutdown();
+    else if (tab == T_HISTORY) drawHistory();
+    else if (tab == T_TV) drawTV();
+    else if (tab == T_LEDS) drawLeds();
+    else drawJogos();
+  }
+  if (toastMsg.length() && millis() - toastAt < 4000) {
+    int tw = 700, tx = (W - tw) / 2, ty = H - 86;
+    cv->fillRoundRect(tx, ty, tw, 62, 31, 0x2A3456u);
+    text(toastMsg, W / 2, ty + 31, F_M, C_TEXT, tw - 40, middle_center);
+  }
+  present();
+  dirty = false;
+}
+
+// ---------------------------------------------------------------------------
+//  Wi-Fi e página de configuração
+// ---------------------------------------------------------------------------
+
+static WebServer web(80);
+static DNSServer dns;
+static String scanText;   // redes vistas na última busca (mostradas na página de configuração)
+
+static String htmlEscape(const String& s) {
+  String o = s;
+  o.replace("&", "&amp;"); o.replace("<", "&lt;"); o.replace(">", "&gt;"); o.replace("\"", "&quot;");
+  return o;
+}
+
+static void handleRoot() {
+  String h = F("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+               "<title>GameHub Painel</title><style>body{font-family:system-ui;background:#0c1020;color:#eceff4;"
+               "max-width:520px;margin:auto;padding:16px}label{display:block;margin:14px 0 4px;color:#8b93a7}"
+               "input{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #2a3350;"
+               "background:#151b2c;color:#fff;font-size:16px}button{width:100%;padding:14px;margin-top:18px;border:0;"
+               "border-radius:10px;background:#3b82f6;color:#fff;font-size:17px;font-weight:600}</style>"
+               "<h2>GameHub Painel</h2><form method=post action=/save>");
+  h += "<label>Rede Wi-Fi (2,4 GHz)</label><input name=ssid value=\"" + htmlEscape(cfgS.ssid) + "\">";
+  h += String("<label>Senha do Wi-Fi</label><input type=password name=pass placeholder='") +
+       (cfgS.pass.length() ? "(salva - deixe vazio para manter)" : "") + "'>";
+  h += "<label>Endereço do Raspberry Pi</label><input name=pi value=\"" + htmlEscape(cfgS.pi) + "\" placeholder='gamehub.local'>";
+  h += "<label>Brilho da tela (%)</label><input name=bright type=number min=5 max=100 value=" + String(cfgS.bright) + ">";
+  h += "<label>Escurecer após (minutos sem toque, 0 = nunca)</label><input name=dim type=number min=0 max=120 value=" + String(cfgS.dimMin) + ">";
+  h += String("<label><input type=checkbox name=flip style='width:auto'") + (cfgS.flip ? " checked" : "") + "> Tela de cabeça para baixo</label>";
+  h += F("<button>Salvar e reiniciar</button></form>");
+  if (scanText.length()) h += "<h3>Redes que o painel enxerga</h3><ul style='color:#8b93a7'>" + scanText + "</ul>"
+                            "<p style='color:#8b93a7'>Sinal bom: acima de -70 dBm. Abaixo de -85 a conexão falha.</p>";
+  web.send(200, "text/html; charset=utf-8", h);
+}
+
+static void handleSave() {
+  cfgS.ssid = web.arg("ssid");
+  if (web.arg("pass").length()) cfgS.pass = web.arg("pass");
+  if (web.arg("pi").length()) cfgS.pi = web.arg("pi");
+  cfgS.bright = constrain(web.arg("bright").toInt(), 5, 100);
+  cfgS.dimMin = constrain(web.arg("dim").toInt(), 0, 120);
+  cfgS.flip = web.hasArg("flip");
+  saveSettings();
+  web.send(200, "text/html; charset=utf-8", "<meta charset=utf-8><p style='font-family:system-ui'>Salvo! O painel vai reiniciar.</p>");
+  delay(800);
+  ESP.restart();
+}
+
+// Foto da tela pelo cabo USB: comando "tela" no serial devolve um BMP em base64
+// entre as linhas ===TELA=== e ===FIM=== (para conferir o visual mesmo sem Wi-Fi).
+static void serialScreenshot(int s) {
+  const int ow = W / s, oh = H / s, row = ow * 3, pad = (4 - row % 4) % 4, size = 54 + (row + pad) * oh;
+  std::vector<uint8_t> bmp(size, 0);
+  bmp[0] = 'B'; bmp[1] = 'M';
+  auto put32 = [&](int off, uint32_t v) { for (int i = 0; i < 4; i++) bmp[off + i] = (v >> (8 * i)) & 255; };
+  put32(2, size); put32(10, 54); put32(14, 40); put32(18, ow); put32(22, oh);
+  bmp[26] = 1; bmp[28] = 24;
+  for (int y = 0; y < oh; y++) {
+    uint8_t* line = &bmp[54 + (oh - 1 - y) * (row + pad)];
+    for (int x = 0; x < ow; x++) {
+      uint16_t c = frame.readPixel(x * s, y * s);
+      line[x * 3] = (c & 31) << 3; line[x * 3 + 1] = ((c >> 5) & 63) << 2; line[x * 3 + 2] = (c >> 11) << 3;
+    }
+  }
+  static const char* B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  Serial.println("===TELA===");
+  char out[77];
+  int o = 0;
+  for (int i = 0; i < size; i += 3) {
+    uint32_t v = bmp[i] << 16 | (i + 1 < size ? bmp[i + 1] << 8 : 0) | (i + 2 < size ? bmp[i + 2] : 0);
+    out[o++] = B64[(v >> 18) & 63]; out[o++] = B64[(v >> 12) & 63];
+    out[o++] = i + 1 < size ? B64[(v >> 6) & 63] : '=';
+    out[o++] = i + 2 < size ? B64[v & 63] : '=';
+    if (o >= 76) { out[o] = 0; Serial.println(out); o = 0; }
+  }
+  if (o) { out[o] = 0; Serial.println(out); }
+  Serial.println("===FIM===");
+}
+
+// Foto da tela (BMP reduzido) para conferir o visual pelo PC: http://<placa>/tela.bmp?s=2
+static void handleScreenshot() {
+  int s = constrain(web.arg("s").toInt(), 1, 4);
+  if (!web.hasArg("s")) s = 2;
+  const int ow = W / s, oh = H / s, row = ow * 3, pad = (4 - row % 4) % 4, size = 54 + (row + pad) * oh;
+  uint8_t hdr[54] = {'B', 'M'};
+  auto put32 = [&](int off, uint32_t v) { for (int i = 0; i < 4; i++) hdr[off + i] = (v >> (8 * i)) & 255; };
+  put32(2, size); put32(10, 54); put32(14, 40); put32(18, ow); put32(22, oh);
+  hdr[26] = 1; hdr[28] = 24;
+  web.setContentLength(size);
+  web.send(200, "image/bmp", "");
+  web.sendContent((const char*)hdr, 54);
+  std::vector<uint8_t> line(row + pad, 0);
+  for (int y = oh - 1; y >= 0; y--) {          // BMP vai de baixo para cima
+    for (int x = 0; x < ow; x++) {
+      uint16_t c = frame.readPixel(x * s, y * s);
+      uint8_t r = (c >> 11) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3;
+      line[x * 3] = b; line[x * 3 + 1] = g; line[x * 3 + 2] = r;
+    }
+    web.sendContent((const char*)line.data(), line.size());
+  }
+}
+
+static void bootMessage(const String& l1, const String& l2 = "") {
+  cv->fillScreen(C_BG);
+  text("GameHub Painel", W / 2, H / 2 - 80, F_L, C_TEXT, 0, middle_center);
+  text(l1, W / 2, H / 2, F_M, C_TEXT, 0, middle_center);
+  if (l2.length()) text(l2, W / 2, H / 2 + 50, F_S, C_DIM, 0, middle_center);
+  present();
+}
+
+// Procura as redes e conecta no aparelho (roteador ou repetidor) com o sinal mais forte.
+static void wifiConnect() {
+  int n = WiFi.scanNetworks(false, true);
+  int best = -1;
+  scanText = "";
+  for (int i = 0; i < n; i++) {
+    Serial.printf("[WIFI] rede '%s' canal %d sinal %d dBm %s\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i),
+                  WiFi.BSSIDstr(i).c_str());
+    if (i < 15) scanText += "<li>" + WiFi.SSID(i) + " - " + String(WiFi.RSSI(i)) + " dBm (canal " + String(WiFi.channel(i)) + ")</li>";
+    if (WiFi.SSID(i) == cfgS.ssid && (best < 0 || WiFi.RSSI(i) > WiFi.RSSI(best))) best = i;
+  }
+  if (best >= 0) {
+    Serial.printf("[WIFI] usando o aparelho mais forte: %s (%d dBm)\n", WiFi.BSSIDstr(best).c_str(), WiFi.RSSI(best));
+    uint8_t bssid[6];
+    memcpy(bssid, WiFi.BSSID(best), 6);
+    int ch = WiFi.channel(best);
+    WiFi.scanDelete();
+    WiFi.begin(cfgS.ssid.c_str(), cfgS.pass.c_str(), ch, bssid);
+  } else {
+    Serial.printf("[WIFI] a rede '%s' não apareceu na busca (%d redes vistas)\n", cfgS.ssid.c_str(), n);
+    WiFi.scanDelete();
+    WiFi.begin(cfgS.ssid.c_str(), cfgS.pass.c_str());
+  }
+}
+
+static void startWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
+  if (cfgS.ssid.length()) {
+    bootMessage("Conectando ao Wi-Fi", cfgS.ssid);
+    WiFi.setHostname("gamehub-painel");
+    WiFi.setAutoReconnect(true);
+    wifiConnect();
+    for (int i = 0; i < 60 && WiFi.status() != WL_CONNECTED; i++) delay(500);
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    ipText = WiFi.localIP().toString();
+    Serial.printf("[WIFI] conectado, IP %s, sinal %d dBm\n", ipText.c_str(), WiFi.RSSI());
+    MDNS.begin("gamehub-painel");
+    MDNS.addService("http", "tcp", 80);
+  } else {
+    Serial.println("[WIFI] sem rede, abrindo GameHub-Painel");
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.softAP("GameHub-Painel");
+    dns.start(53, "*", WiFi.softAPIP());
+    apMode = true;
+  }
+  configTzTime("<-03>3", "pool.ntp.org", "time.google.com");
+}
+
+// ---------------------------------------------------------------------------
+//  Início e laço
+// ---------------------------------------------------------------------------
+
+void setup() {
+  Serial.begin(115200);
+  delay(200);
+  loadSettings();
+  if (cfgS.ssid.isEmpty() && importFromSD()) saveSettings();
+  jd9365UseV2Panel() = cfgS.panelV2;
+  auto bc = Board.config();
+  Board.begin(bc);
+  Serial.printf("\n=== GameHub Painel ===\n[TELA] painel %s, toque %s\n", cfgS.panelV2 ? "v2" : "v1",
+                Board.touchReady() ? "ok" : "FALHOU");
+  if (cfgS.flip) display.setRotation(3);
+  display.setBrightness(cfgS.bright * 255 / 100);
+
+  frame.setPsram(true);
+  frame.setColorDepth(16);
+  if (!frame.createSprite(H, W)) Serial.println("[TELA] sem memória para o quadro!");
+  frame.setRotation(cfgS.flip ? 3 : 1);
+
+  dataMutex = xSemaphoreCreateMutex();
+  startWifi();
+  web.on("/", handleRoot);
+  web.on("/save", HTTP_POST, handleSave);
+  web.on("/api/status", HTTP_GET, []() {
+    web.send(200, "application/json", String("{\"build\":\"2026-11-25-historico-consumo\",\"tabs\":") + String(T_COUNT) +
+             ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
+             ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") + "}");
+  });
+  web.on("/tela.bmp", handleScreenshot);
+  web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)
+    tab = (Tab)constrain(web.arg("n").toInt(), 0, T_COUNT - 1);
+    render();
+    web.send(200, "text/plain", "ok");
+  });
+  web.onNotFound([]() {   // portal: qualquer endereço leva à página de configuração
+    web.sendHeader("Location", "http://192.168.4.1/");
+    web.send(302, "text/plain", "");
+  });
+  web.begin();
+  if (!apMode) resolvePi();
+  // Prioridade 0: com sinal fraco a rede espera em laço sem travar o resto.
+  // Roda também no modo configuração: ela só espera até o Wi-Fi de casa conectar.
+  xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 0, nullptr, 0);
+  render();
+}
+
+void loop() {
+  static bool touching = false;
+  static int sx = 0, sy = 0;
+  static uint32_t lastTouch = millis(), lastMinute = 0, lastStatus = 0;
+  static bool dimmed = false;
+
+  Board.update();
+  auto t = Board.Touch.getDetail();
+  if (t.wasPressed()) { touching = true; sx = t.x; sy = t.y; }
+  else if (touching && !t.held) {
+    touching = false;
+    lastTouch = millis();
+    if (dimmed) {                       // o primeiro toque só acende a tela
+      dimmed = false;
+      display.setBrightness(cfgS.bright * 255 / 100);
+    } else {
+      for (auto& b : buttons)
+        if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx; tapY = sy; b.fn(); dirty = true; break; }
+    }
+  }
+  if (cfgS.dimMin > 0 && !dimmed && millis() - lastTouch > (uint32_t)cfgS.dimMin * 60000) {
+    dimmed = true;
+    display.setBrightness(max(8, cfgS.bright * 255 / 100 / 6));
+  }
+
+  String message;
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  message = commandFeedback;
+  commandFeedback = "";
+  xSemaphoreGive(dataMutex);
+  if (message.length()) toast(message);
+  static uint32_t lastConsoleTick = 0;
+  if ((tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC) && millis() - lastConsoleTick > 1000) {
+    lastConsoleTick = millis(); dirty = true;
+  }
+
+  web.handleClient();
+  if (apMode) dns.processNextRequest();
+
+  // Comandos pelo cabo USB: "tela" (foto da tela), "aba N" (trocar aba)
+  if (Serial.available()) {
+    String c = Serial.readStringUntil('\n');
+    c.trim();
+    if (c.startsWith("aba ")) { tab = (Tab)constrain(c.substring(4).toInt(), 0, T_COUNT - 1); render(); Serial.println("ok"); }
+    else if (c.startsWith("tela")) serialScreenshot(c.length() > 5 ? constrain(c.substring(5).toInt(), 1, 4) : 4);
+  }
+
+  // Modo configuração: continua tentando a rede de casa; quando ela volta, reinicia normal.
+  // Fora dele: 5 min sem rede reinicia a placa (a reconexão do rádio às vezes desiste).
+  static uint32_t lastWifiCheck = 0, offlineSince = 0;
+  if (cfgS.ssid.length() && millis() - lastWifiCheck > 20000) {
+    lastWifiCheck = millis();
+    if (WiFi.status() == WL_CONNECTED) {
+      offlineSince = 0;
+      if (apMode) {   // conectou: fecha a rede de configuração sem reiniciar (reiniciar perdia a conexão)
+        Serial.printf("[WIFI] rede de casa conectada (%d dBm), saindo do modo configuração\n", WiFi.RSSI());
+        dns.stop();
+        WiFi.softAPdisconnect(true);
+        apMode = false;
+        ipText = WiFi.localIP().toString();
+        MDNS.begin("gamehub-painel");
+        MDNS.addService("http", "tcp", 80);
+        resolvePi();
+        fetchNow = true;
+        dirty = true;
+      }
+    } else {
+      if (!offlineSince) offlineSince = millis();
+      Serial.println("[WIFI] sem rede, tentando de novo");
+      wifiConnect();
+      if (!apMode && millis() - offlineSince > 300000) { delay(200); ESP.restart(); }
+    }
+  }
+
+  static uint32_t seenVer = 0;
+  if (dataVer != seenVer) {
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    D = incoming;
+    seenVer = dataVer;
+    xSemaphoreGive(dataMutex);
+    // Sem NTP ainda: acerta o relógio pela hora do Pi
+    if (time(nullptr) < 1700000000 && D.piTime) { timeval tv = {D.piTime, 0}; settimeofday(&tv, nullptr); }
+    dirty = true;
+  }
+  processImages();
+  if (millis() - lastMinute > 30000) { lastMinute = millis(); dirty = true; }   // relógio e "há X min"
+  if (toastMsg.length() && millis() - toastAt > 4000) { toastMsg = ""; dirty = true; }
+  if (confirmKey.length() && millis() - confirmAt > 5000) { confirmKey = ""; dirty = true; }
+  if (millis() - lastStatus > 30000) {
+    lastStatus = millis();
+    Serial.printf("[STATUS] wifi=%d ip=%s sinal=%d dBm pi=%s ok=%d PSRAM livre %u KB\n", (int)WiFi.status(),
+                  WiFi.localIP().toString().c_str(), WiFi.RSSI(), cfgS.piIp.c_str(), (int)netOk,
+                  ESP.getFreePsram() / 1024);
+  }
+  if (dirty && !touching) render();
+  delay(5);
+}

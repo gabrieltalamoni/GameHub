@@ -1,0 +1,45 @@
+{
+  "_comentario": "Modelo do /var/lib/gamehub/config.json. Normalmente é preenchido pela página Config do site; os campos secretos nunca voltam para a página (só aparecem como 'salvo').",
+  "steam_key": "",
+  "steam_id": "",
+  "ra_user": "",
+  "ra_key": "",
+  "xbl_key": "",
+  "psn_npsso": "",
+  "sw1_ip": "",
+  "mister_ip": "",
+  "nx_session": "",
+  "tuya_id": "",
+  "tuya_secret": "",
+  "tuya_region": "us",
+  "city": "Tambaú, SP",
+  "tarifa": 0,
+  "pc_mac": "",
+  "tv_home": [],
+  "refresh_min": 5,
+  "display": {
+    "preset": "casa",
+    "mode": "fixed",
+    "fixed": "casa",
+    "rotate": [
+      "painel",
+      "conquistas",
+      "semana"
+    ],
+    "interval": 30,
+    "focus_when_playing": true,
+    "toasts": true,
+    "rest_enabled": true,
+    "rest_from": 1,
+    "rest_to": 7,
+    "rest_idle_hours": 2
+  },
+  "lights": {
+    "cob_ip": "192.168.3.200",
+    "ws_mac": "36:63:05:2D:38:B2",
+    "auto_play": true,
+    "play_scene": "jogar",
+    "auto_off": false
+  },
+  "consoles": {}
+}
