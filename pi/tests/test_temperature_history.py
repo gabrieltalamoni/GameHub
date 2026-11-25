@@ -52,7 +52,7 @@ class TemperatureHistoryTests(unittest.TestCase):
         history.observe([{'id':'a','name':'Cima','kind':'temp','online':True,'temp':25}],now=self.now)
         self.assertEqual(self.data()['sensors'][0]['days'][-1]['max'],25)
 
-    def test_importacao_paginada_apenas_leitura_e_sem_repetir_no_mesmo_dia(self):
+    def test_importacao_paginada_apenas_leitura_e_sem_repetir_na_mesma_hora(self):
         query=Mock(side_effect=[
             {'logs':[{'value':'310','event_time':int((self.now-86400)*1000)}],'has_more':True,'last_row_key':'proxima'},
             {'logs':[{'value':'270','event_time':int((self.now-86500)*1000)}],'has_more':False}])
@@ -65,6 +65,23 @@ class TemperatureHistoryTests(unittest.TestCase):
         self.assertEqual(query.call_args_list[1].args[3]['last_row_key'],'proxima')
         day=self.data()['sensors'][0]['days'][-2]
         self.assertEqual((day['min'],day['max']),(27,31))
+
+    def test_paginas_esgotadas_gravam_progresso_e_retomam(self):
+        pages=[{'logs':[{'value':'250','event_time':int((self.now-3600-i)*1000)}],
+                'has_more':True,'last_row_key':f'k{i}'} for i in range(50)]
+        query=Mock(side_effect=pages)
+        cfg={'tv_home':['a']}
+        device={'id':'a','name':'Cima','temp_code':'va_temperature','temp_div':10}
+        history.import_if_due(cfg,[device],query,now=self.now)
+        self.assertEqual(query.call_count,50)
+        with history.database() as con:
+            saved=con.execute("SELECT last_end FROM home_temperature_imports WHERE id='a'").fetchone()[0]
+        self.assertEqual(saved,int(self.now-3600))
+        query2=Mock(return_value={'logs':[],'has_more':False})
+        history.import_if_due(cfg,[device],query2,now=self.now+3600)
+        self.assertEqual(query2.call_count,1)
+        with history.database() as con:
+            self.assertEqual(con.execute("SELECT last_end FROM home_temperature_imports WHERE id='a'").fetchone()[0],int(self.now+3600))
 
     def test_falha_da_nuvem_preserva_registros_locais(self):
         history.record_samples('a','Cima',[(25,self.now)],now=self.now)

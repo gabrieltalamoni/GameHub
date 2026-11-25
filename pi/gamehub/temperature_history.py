@@ -84,7 +84,7 @@ def import_if_due(cfg, devices, query, now=None):
             continue
         with database() as con:
             row=con.execute("SELECT last_end FROM home_temperature_imports WHERE id=?",(identity,)).fetchone()
-        if row and day_at(row[0]) == today:
+        if row and day_at(row[0]) == today and now-row[0]<3600:
             continue
         if now-_retry.get(identity,0)<3600:
             continue
@@ -92,6 +92,8 @@ def import_if_due(cfg, devices, query, now=None):
         start_ms=int(max(start,row[0]-86400 if row else start)*1000)
         end_ms=int(now*1000)
         cursor=""
+        newest=0
+        complete=False
         try:
             for _ in range(50):
                 parameters={"codes":device["temp_code"],"start_time":start_ms,"end_time":end_ms,"size":100}
@@ -99,12 +101,15 @@ def import_if_due(cfg, devices, query, now=None):
                 response=query(cfg,"GET","/v2.0/cloud/thing/"+identity+"/report-logs",parameters)
                 readings=[]
                 for entry in response.get("logs") or []:
-                    try: readings.append((float(entry["value"])/device.get("temp_div",1),int(entry["event_time"])/1000))
+                    try:
+                        value=float(entry["value"])/device.get("temp_div",1)
+                        moment=int(entry["event_time"])/1000
                     except (ValueError,TypeError,KeyError,ZeroDivisionError): continue
+                    readings.append((value,moment))
+                    newest=max(newest,moment)
                 record_samples(identity,device["name"],readings,now=now)
                 if not response.get("has_more"):
-                    with database() as con:
-                        con.execute("INSERT INTO home_temperature_imports VALUES (?,?) ON CONFLICT(id) DO UPDATE SET last_end=excluded.last_end",(identity,int(now)))
+                    complete=True
                     break
                 following=response.get("last_row_key")
                 if not following or following==cursor:
@@ -112,6 +117,13 @@ def import_if_due(cfg, devices, query, now=None):
                 cursor=following
         except Exception:
             log.warning("Não foi possível completar a importação de temperaturas de %s; os registros locais foram preservados.",device["name"])
+        # Grava o progresso também quando as 50 páginas se esgotam ou a paginação
+        # trava: sem isso a próxima tentativa recomeçaria do mesmo ponto e a
+        # importação nunca avançaria naquele dia.
+        resume=int(now) if complete else int(newest)
+        if resume:
+            with database() as con:
+                con.execute("INSERT INTO home_temperature_imports VALUES (?,?) ON CONFLICT(id) DO UPDATE SET last_end=excluded.last_end",(identity,resume))
 
 def history(ids, devices=(), now=None):
     moment = time.time() if now is None else now
