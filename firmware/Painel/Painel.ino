@@ -1875,11 +1875,12 @@ void loop() {
   web.handleClient();
   if (apMode) dns.processNextRequest();
 
-  // Comandos pelo cabo USB: "tela" (foto da tela), "aba N" (trocar aba)
+  // Comandos pelo cabo USB: "tela" (foto da tela), "aba N" (trocar aba), "consumo 0|1" (Temperaturas/Consumo)
   if (Serial.available()) {
     String c = Serial.readStringUntil('\n');
     c.trim();
     if (c.startsWith("aba ")) { tab = (Tab)constrain(c.substring(4).toInt(), 0, T_COUNT - 1); render(); Serial.println("ok"); }
+    else if (c.startsWith("consumo ")) { historyEnergy = c.substring(8).toInt() != 0; render(); Serial.println("ok"); }
     else if (c.startsWith("tela")) serialScreenshot(c.length() > 5 ? constrain(c.substring(5).toInt(), 1, 4) : 4);
   }
 
