@@ -37,6 +37,7 @@ DEFAULT_CONFIG = {
                       "ids": ["eb73cdbcad29760a47dyfu", "ebfb3e6134b9b08e60armc"]}],
     "gang_names": {},   # {id do interruptor: {"switch_1": "Luz da escada", ...}}
     "tv_paired": False,
+    "tv_casa": True,   # reabre /casa na TV sozinho depois de reiniciar o Pi ou a TV
     "tv_home": [],     # ids dos sensores Tuya que aparecem no Painel da TV, na ordem
     "refresh_min": 5,
     "display": None,   # preenchido com DEFAULT_DISPLAY

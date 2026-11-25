@@ -3,6 +3,7 @@
 
 import logging
 import os
+import socket
 import threading
 import time
 from datetime import datetime, timedelta
@@ -197,8 +198,13 @@ def index():
     return send_from_directory(app.static_folder, "index.html")
 
 
+tv_casa = {"seen": 0.0, "last_on": None}
+
+
 @app.route("/api/state")
 def api_state():
+    if request.remote_addr == cfg.get("tv_host"):
+        tv_casa["seen"] = time.time()   # a página /casa na TV está viva
     with store.lock:
         data = dict(state)
         data["fetching"] = fetching["on"]
@@ -679,6 +685,43 @@ def temperature_import_loop():
         time.sleep(300)
 
 
+def _local_ip(host):
+    """IP do Pi na rede da TV (o 127.0.0.1 não serve para a TV)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect((host or "8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
+        return ""
+
+
+def tv_casa_loop():
+    """Reabre /casa na TV sozinho depois de reiniciar o Pi ou a TV.
+
+    Age quando a TV está ligada e conectada e (a) ela acabou de ligar, (b) está
+    na tela inicial — o que acontece depois de reiniciar a TV — ou (c) o
+    navegador está na frente mas a página parou de consultar o Pi. Assim não
+    briga com quem abriu Netflix ou YouTube de propósito."""
+    while True:
+        try:
+            on = tv.state.get("on")
+            if cfg.get("tv_casa", True) and tv.state["connected"] and on:
+                app_id = tv.state.get("app") or ""
+                browser = app_id == "com.phlox.tvwebbrowser"
+                launcher = app_id in ("com.google.android.apps.tv.launcherx", "com.google.android.tvlauncher")
+                fresh = time.time() - tv_casa["seen"] < 30
+                # Na tela inicial a página não está visível, mesmo que o WebView
+                # continue consultando em segundo plano.
+                if tv_casa["last_on"] is False or launcher or (browser and not fresh):
+                    url = f"http://{_local_ip(cfg.get('tv_host'))}:8080/casa"
+                    tv.command("casa", {"url": url})
+                    log.info("[TV] /casa reaberta em %s", url)
+            tv_casa["last_on"] = on
+        except Exception as e:
+            log.warning("[TV] não foi possível reabrir /casa: %s", e)
+        time.sleep(30)
+
+
 lights.on_scene = lambda name: pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
 
 
@@ -692,6 +735,7 @@ def main():
     threading.Thread(target=tuya_loop, daemon=True).start()
     threading.Thread(target=temperature_import_loop, daemon=True).start()
     tv.start(cfg)
+    threading.Thread(target=tv_casa_loop, daemon=True).start()
     threading.Thread(target=weather_loop, daemon=True).start()
     threading.Thread(target=lights.loop, daemon=True, args=(
         lambda: cfg["lights"],
