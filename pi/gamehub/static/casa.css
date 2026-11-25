@@ -1,0 +1,91 @@
+/* GameHub · Casa - versão enxuta para a TV. Só a casa, sem jogos. */
+:root {
+  --bg0: #07090f; --bg1: #0c1020;
+  --glass: rgba(255, 255, 255, .045); --glass2: rgba(255, 255, 255, .08); --line: rgba(255, 255, 255, .09);
+  --text: #f2f4f8; --dim: #8b93a7; --faint: #5b6378; --gold: #ffc53d; --ok: #4ade80; --warn: #ff8b72;
+  --r: 1.4vw;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg0); color: var(--text); cursor: none;
+  font-family: Inter, "Noto Sans", sans-serif; font-size: 1vw; -webkit-font-smoothing: antialiased; }
+h1, h2, b, .num, .brand, .clock b { font-family: Outfit, Inter, sans-serif; }
+
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 2.4vw 2.8vw 2vw;
+  background: radial-gradient(120% 90% at 15% 0%, #172042 0%, var(--bg1) 45%, var(--bg0) 100%); }
+
+/* Topo */
+header { display: flex; align-items: center; gap: 2vw; height: 7vw; flex: none; }
+.brand { font-weight: 800; font-size: 2rem; letter-spacing: .02em; display: flex; align-items: center; gap: .7vw; }
+.logo { width: 1.9vw; height: 1.9vw; border-radius: .5vw;
+  background: conic-gradient(#66c0f4, #3d8bff, #ff2d3d, #f5b400, #3fbf5f, #66c0f4); }
+header .spacer { flex: 1; }
+.clock { text-align: right; line-height: 1.05; }
+.clock b { display: block; font-size: 3.4rem; font-weight: 500; letter-spacing: -.01em; }
+.clock span { font-size: 1rem; color: var(--dim); }
+
+/* Peças */
+.glass { background: linear-gradient(160deg, var(--glass2), var(--glass)); border: 1px solid var(--line);
+  border-radius: var(--r); box-shadow: 0 1.5vw 3vw -1.5vw rgba(0, 0, 0, .7); }
+.label { font-size: .82rem; letter-spacing: .18em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.empty { color: var(--faint); font-size: 1.15rem; }
+
+/* Corpo */
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr); gap: 1.5vw; min-height: 0; padding-top: 1.2vw; }
+
+/* Clima */
+.clima { grid-column: 1; grid-row: 1; padding: 1.8vw 2vw; display: flex; align-items: center; gap: 2.4vw; }
+.clima .now { display: flex; align-items: center; gap: 1.4vw; flex: none; }
+.clima .now .ic { font-size: 4.6rem; line-height: 1; }
+.clima .now b { font-size: 4.4rem; font-weight: 500; line-height: 1; }
+.clima .now small { display: block; font-size: 1.05rem; color: var(--dim); margin-top: .5vw; }
+.clima .days { flex: 1; display: flex; justify-content: flex-end; gap: 2.2vw; }
+.clima .days div { text-align: center; display: grid; gap: .35vw; }
+.clima .days span { font-size: .85rem; color: var(--dim); text-transform: uppercase; letter-spacing: .1em; }
+.clima .days i { font-size: 1.9rem; font-style: normal; }
+.clima .days b { font-size: 1.5rem; font-weight: 500; }
+.clima .days small { font-size: 1rem; color: var(--dim); }
+.clima .days em { font-size: .85rem; color: #7cc4ff; font-style: normal; }
+
+/* Temperaturas */
+.temps { grid-column: 1; grid-row: 2; padding: 1.6vw 1.8vw; display: flex; flex-direction: column; gap: 1vw; min-height: 0; }
+.temps .list { flex: 1; display: grid; grid-auto-rows: 1fr; gap: 1vw; min-height: 0; }
+.tcard { display: flex; align-items: center; gap: 1.6vw; padding: 1.2vw 1.6vw; border-radius: 1vw;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-left: .35vw solid var(--t); }
+.tcard .nm { flex: 1; font-size: 1.5rem; font-weight: 500; }
+.tcard .tv { display: flex; align-items: baseline; gap: .3vw; }
+.tcard .tv b { font-size: 3.4rem; font-weight: 500; color: var(--t); line-height: 1; }
+.tcard .tv span { font-size: 1.3rem; color: var(--dim); }
+.tcard .mm { text-align: right; font-size: .95rem; color: var(--dim); line-height: 1.5; min-width: 8vw; }
+.tcard .mm b { color: var(--text); font-weight: 500; }
+.tcard.off { opacity: .45; }
+
+/* Coluna da direita */
+.side { grid-column: 2; grid-row: 1 / span 2; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 1.5vw; min-height: 0; }
+.energia { padding: 1.6vw 1.8vw; }
+.energia .big { display: flex; align-items: baseline; gap: .6vw; margin-top: .6vw; }
+.energia .big b { font-size: 3.2rem; font-weight: 500; color: var(--gold); line-height: 1; }
+.energia .big span { font-size: 1.2rem; color: var(--dim); }
+.energia .sub { margin-top: .5vw; font-size: 1.05rem; color: var(--dim); }
+.energia .sub b { color: var(--text); font-weight: 500; }
+
+.luzes { padding: 1.6vw 1.8vw; }
+.luzes .big { display: flex; align-items: baseline; gap: .6vw; margin-top: .6vw; }
+.luzes .big b { font-size: 3.2rem; font-weight: 500; line-height: 1; }
+.luzes .big span { font-size: 1.2rem; color: var(--dim); }
+.luzes .names { margin-top: .7vw; font-size: 1.05rem; color: var(--dim); line-height: 1.6; }
+
+.abertos { padding: 1.6vw 1.8vw; min-height: 0; display: flex; flex-direction: column; }
+.abertos .list { margin-top: .8vw; display: grid; gap: .7vw; overflow: hidden; }
+.abertos .it { display: flex; align-items: center; gap: .9vw; font-size: 1.25rem; }
+.abertos .it i { width: .8vw; height: .8vw; border-radius: 50%; background: var(--warn); flex: none;
+  box-shadow: 0 0 1vw var(--warn); }
+.abertos .it span { flex: 1; }
+.abertos .it small { color: var(--dim); font-size: .95rem; }
+.abertos .tudo { display: flex; align-items: center; gap: .8vw; margin-top: .9vw; font-size: 1.3rem; color: var(--ok); }
+.abertos .tudo i { width: .8vw; height: .8vw; border-radius: 50%; background: var(--ok); }
+.abertos .resumo { margin-top: auto; padding-top: 1vw; font-size: .95rem; color: var(--faint); }
+
+footer { flex: none; display: flex; justify-content: space-between; align-items: center; padding-top: 1.2vw;
+  font-size: .9rem; color: var(--faint); }

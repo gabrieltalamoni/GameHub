@@ -222,6 +222,11 @@ def tv_page():
     return send_from_directory(app.static_folder, "tv.html")
 
 
+@app.route("/casa")
+def casa_page():
+    return send_from_directory(app.static_folder, "casa.html")
+
+
 @app.route("/api/display", methods=["GET"])
 def api_display_get():
     return jsonify(display=cfg["display"], screens=store.SCREENS, presets=list(store.PRESETS))
@@ -454,6 +459,8 @@ def api_tv_get():
 @app.route("/api/tv", methods=["POST"])
 def api_tv_post():
     data = request.get_json(force=True) or {}
+    if data.get("action") == "casa" and not data.get("url"):
+        data["url"] = f"http://{request.host}/casa"
     try:
         return jsonify(ok=True, message=tv.command(data.get("action", ""), data), tv=tv.status())
     except Exception as e:

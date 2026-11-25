@@ -190,6 +190,12 @@ def command(action, data):
             raise ValueError("App desconhecido")
         _run(_send(lambda r: r.send_launch_app_command(link)))
         return f"Abrindo {data.get('name') or link}"
+    if action == "casa":   # abre a tela enxuta da casa no navegador da TV
+        url = str(data.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")):
+            raise ValueError("Endereço da tela da casa inválido")
+        _run(_send(lambda r: r.send_launch_app_command(url)))
+        return "Abrindo a tela da casa na TV"
     raise ValueError("Comando desconhecido")
 
 
