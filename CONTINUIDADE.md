@@ -2,6 +2,8 @@
 
 Estado em **2026-11-28**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
 
+Repositório privado no GitHub: **https://github.com/gabrieltalamoni/GameHub**, remoto `origin`, branch `master`. O histórico local anterior foi preservado; a versão instalada e o guia foram registrados e enviados em 28/11/2026. `AGENTS.md` é o mapa curto para começar as próximas tarefas.
+
 > Convenção: **✅ verificado** = visto funcionando numa sessão; **⚠️ não verificado** = implementado, mas não testado na prática.
 
 ---

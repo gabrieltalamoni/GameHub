@@ -1,5 +1,7 @@
 # GameHub
 
+Repositório privado: [gabrieltalamoni/GameHub](https://github.com/gabrieltalamoni/GameHub). Branch principal: `master`.
+
 Central pessoal de jogos e automação da casa: Raspberry Pi com API e site, aplicativo Windows e painel Guition ESP32-P4.
 
 ## Por onde começar
