@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # A Tuya grátis não entrega relatório diário, então o GameHub soma a potência lida
-# a cada minuto. O total do dia fica em energy.json (tuya._energy_step) e aqui só
+# a cada cinco minutos. O total do dia fica em energy.json (tuya._energy_step) e aqui só
 # guardamos o fechamento de cada dia, uma linha por tomada, para o gráfico de 15 dias.
 
 import logging
@@ -54,7 +54,7 @@ def record_totals(day, kwh, devices, now=None, force=False):
     global _last_write, _last_day
     now = time.time() if now is None else now
     rows = [(d["id"], str(d["name"])[:100], round(float(kwh.get(d["id"], 0.0)), 4))
-            for d in devices if d.get("meter") and d.get("id")]
+            for d in devices if d.get("meter") and d.get("id") in kwh]
     if not rows:
         return
     if not force and _last_day == day and now - _last_write < WRITE_EVERY:
@@ -95,10 +95,12 @@ def history(devices, tarifa=0, now=None):
     out = []
     for device_id in order:
         d = by_id.get(device_id) or {}
-        series = [{"date": day, "kwh": round(saved.get(device_id, {}).get(day, 0.0), 3)} for day in days]
+        registered = saved.get(device_id, {})
+        series = [{"date": day, "kwh": round(registered.get(day, 0.0), 3), "has_data": day in registered} for day in days]
         total = sum(s["kwh"] for s in series)
         out.append({"id": device_id, "name": d.get("name") or names.get(device_id) or "Tomada",
                     "online": bool(d.get("online")), "present": bool(d),
+                    "has_data": any(s["has_data"] for s in series), "today_has_data": series[-1]["has_data"],
                     "today": series[-1]["kwh"], "total": round(total, 3),
                     "cost": round(total * tarifa, 2), "days": series})
     total_kwh = round(sum(x["total"] for x in out), 3)
@@ -107,4 +109,5 @@ def history(devices, tarifa=0, now=None):
                if out else "Nenhuma tomada com medição de consumo na Tuya.")
     return {"timezone": "America/Sao_Paulo", "today": today, "days": DAYS, "tarifa": tarifa,
             "devices": out, "total_kwh": total_kwh, "total_cost": round(total_kwh * tarifa, 2),
-            "today_kwh": today_kwh, "today_cost": round(today_kwh * tarifa, 2), "message": message}
+            "today_kwh": today_kwh, "today_cost": round(today_kwh * tarifa, 2), "message": message,
+            "has_data": any(d["has_data"] for d in out), "today_has_data": any(d["today_has_data"] for d in out)}

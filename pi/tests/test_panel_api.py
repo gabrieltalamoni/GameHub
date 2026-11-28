@@ -30,6 +30,7 @@ class PanelAPITests(unittest.TestCase):
             "shutdown_all": types.SimpleNamespace(status=lambda cfg: {}),
             "temperature_history": types.SimpleNamespace(history=lambda ids,devices: {"days":15,"sensors":[]}),
             "energy_history": types.SimpleNamespace(history=lambda devices,tarifa: {"days":15,"devices":[]}),
+            "system_control": types.SimpleNamespace(status=lambda: {"can_reboot":False}),
             "cfg": {}, "time": types.SimpleNamespace(time=lambda: 10),
             "lights_on": lambda: [], "jsonify": lambda data: data,
         }

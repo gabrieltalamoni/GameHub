@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 import store
 
 TZ = ZoneInfo("America/Sao_Paulo")
+IMPORT_INTERVAL = 24 * 60 * 60
+IMPORT_PAGES = 3
 _lock = threading.RLock()
 _cache = {}
 _retry = {}
@@ -29,6 +31,9 @@ def database():
           CREATE INDEX IF NOT EXISTS home_temperature_day_only ON home_temperature_samples(day);
           CREATE TABLE IF NOT EXISTS home_temperature_sensors (id TEXT PRIMARY KEY, name TEXT);
           CREATE TABLE IF NOT EXISTS home_temperature_imports (id TEXT PRIMARY KEY, last_end INTEGER);
+          CREATE TABLE IF NOT EXISTS home_temperature_pages (
+            id TEXT PRIMARY KEY, start_ms INTEGER, end_ms INTEGER, cursor TEXT, done INTEGER);
+          CREATE TABLE IF NOT EXISTS home_temperature_attempts (id TEXT PRIMARY KEY, at INTEGER);
         """)
         with con:
             yield con
@@ -76,7 +81,7 @@ def observe(home, now=None):
 def import_if_due(cfg, devices, query, now=None):
     now = time.time() if now is None else now
     today = day_at(now)
-    start = datetime.combine(today-timedelta(days=14),datetime.min.time(),TZ).timestamp()
+    window_start = int(datetime.combine(today-timedelta(days=14),datetime.min.time(),TZ).timestamp()*1000)
     allowed = set(cfg.get("tv_home") or [])
     for device in list(devices):
         identity = device["id"]
@@ -84,18 +89,29 @@ def import_if_due(cfg, devices, query, now=None):
             continue
         with database() as con:
             row=con.execute("SELECT last_end FROM home_temperature_imports WHERE id=?",(identity,)).fetchone()
-        if row and day_at(row[0]) == today and now-row[0]<3600:
+            progress=con.execute("SELECT start_ms,end_ms,cursor,done FROM home_temperature_pages WHERE id=?",(identity,)).fetchone()
+            attempt=con.execute("SELECT at FROM home_temperature_attempts WHERE id=?",(identity,)).fetchone()
+        pending=bool(progress and not progress[3] and progress[1]>=window_start)
+        # A primeira passagem desta versão refaz a janela completa: o código
+        # anterior podia marcar como concluída uma importação de só 50 páginas.
+        if not pending and progress and progress[3] and row and day_at(row[0])==today and now-row[0]<IMPORT_INTERVAL:
             continue
-        if now-_retry.get(identity,0)<3600:
+        if attempt and now-attempt[0]<IMPORT_INTERVAL:
             continue
         _retry[identity]=now
-        start_ms=int(max(start,row[0]-86400 if row else start)*1000)
-        end_ms=int(now*1000)
-        cursor=""
-        newest=0
-        complete=False
+        with database() as con:
+            con.execute("INSERT INTO home_temperature_attempts VALUES (?,?) ON CONFLICT(id) DO UPDATE SET at=excluded.at",(identity,int(now)))
+        if pending:
+            start_ms,end_ms,cursor=progress[:3]
+        else:
+            start_ms=max(window_start,int((row[0]-86400)*1000)) if row and progress and progress[3] else window_start
+            end_ms,cursor=int(now*1000),""
+            with database() as con:
+                con.execute("INSERT INTO home_temperature_pages VALUES (?,?,?,?,0) "
+                            "ON CONFLICT(id) DO UPDATE SET start_ms=excluded.start_ms,end_ms=excluded.end_ms,cursor='',done=0",
+                            (identity,start_ms,end_ms,cursor))
         try:
-            for _ in range(50):
+            for _ in range(IMPORT_PAGES):
                 parameters={"codes":device["temp_code"],"start_time":start_ms,"end_time":end_ms,"size":100}
                 if cursor: parameters["last_row_key"]=cursor
                 response=query(cfg,"GET","/v2.0/cloud/thing/"+identity+"/report-logs",parameters)
@@ -106,24 +122,25 @@ def import_if_due(cfg, devices, query, now=None):
                         moment=int(entry["event_time"])/1000
                     except (ValueError,TypeError,KeyError,ZeroDivisionError): continue
                     readings.append((value,moment))
-                    newest=max(newest,moment)
                 record_samples(identity,device["name"],readings,now=now)
                 if not response.get("has_more"):
-                    complete=True
+                    with database() as con:
+                        con.execute("INSERT INTO home_temperature_imports VALUES (?,?) "
+                                    "ON CONFLICT(id) DO UPDATE SET last_end=MAX(last_end,excluded.last_end)",
+                                    (identity,end_ms//1000))
+                        con.execute("UPDATE home_temperature_pages SET cursor='',done=1 WHERE id=?",(identity,))
                     break
                 following=response.get("last_row_key")
                 if not following or following==cursor:
                     break
                 cursor=following
+                # Só avança depois de salvar as leituras. Se houver uma queda
+                # entre as transações, a repetição é deduplicada na próxima vez.
+                with database() as con:
+                    con.execute("UPDATE home_temperature_pages SET cursor=? WHERE id=?",(cursor,identity))
         except Exception:
             log.warning("Não foi possível completar a importação de temperaturas de %s; os registros locais foram preservados.",device["name"])
-        # Grava o progresso também quando as 50 páginas se esgotam ou a paginação
-        # trava: sem isso a próxima tentativa recomeçaria do mesmo ponto e a
-        # importação nunca avançaria naquele dia.
-        resume=int(now) if complete else int(newest)
-        if resume:
-            with database() as con:
-                con.execute("INSERT INTO home_temperature_imports VALUES (?,?) ON CONFLICT(id) DO UPDATE SET last_end=excluded.last_end",(identity,resume))
+
 
 def history(ids, devices=(), now=None):
     moment = time.time() if now is None else now

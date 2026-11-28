@@ -58,9 +58,10 @@ function energia(E, H) {
   const cost = E?.today_cost ?? kwh * (S.tarifa || 0);
   const wNow = plugs.reduce((s, x) => s + (x.online ? x.w || 0 : 0), 0);
   const tar = S.tarifa || 0;
+  const recorded = E ? E.today_has_data : plugs.some(x => x.online && typeof x.kwh === "number");
   return `<div class="glass energia"><div class="label">Energia hoje</div>
-    <div class="big"><b>${nf(kwh)}</b><span>kWh</span></div>
-    <div class="sub">${tar ? money(cost) : "sem tarifa configurada"}${plugs.length ? ` · <b>${Math.round(wNow).toLocaleString("pt-BR")} W</b> agora` : ""}</div></div>`;
+    <div class="big"><b>${recorded ? nf(kwh) : "—"}</b><span>kWh</span></div>
+    <div class="sub">${recorded ? (tar ? money(cost) : "sem tarifa configurada") : "Sem registro hoje"}${plugs.length ? ` · <b>${Math.round(wNow).toLocaleString("pt-BR")} W</b> agora` : ""}</div></div>`;
 }
 
 function luzes(L) {

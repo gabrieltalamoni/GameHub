@@ -26,6 +26,7 @@ import tv
 import weather
 import energy_history
 import temperature_history
+import system_control
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -351,7 +352,7 @@ def api_lights_post():
         result = tuya.remote_command(cfg, data["remote"])
         return jsonify({**lights_out(), "remote_result": result})
     if data.get("remote_refresh"):
-        tuya.refresh(cfg)
+        tuya.refresh(cfg, force=True)
         remotes = tuya.refresh_remotes(cfg, force=True)
         return jsonify({**lights_out(), "remote_result": {
             "ok": remotes["ok"], "message": remotes["err"] or remotes["message"] or "Controles atualizados."}})
@@ -379,7 +380,7 @@ def api_lights_post():
     elif data.get("tuya"):
         tuya.command(cfg, data["tuya"], data.get("on"), data.get("bri"), code=data.get("code"))
     elif data.get("tuya_refresh"):
-        tuya.refresh(cfg)
+        tuya.refresh(cfg, force=True)
         tuya.refresh_remotes(cfg)
     elif data.get("scene"):
         lights.scene(data["scene"])
@@ -427,6 +428,7 @@ def api_panel():
     cob, ws = lights.state["cob"], lights.state["ws"]
     return jsonify({
         "t": int(time.time()),
+        "system": system_control.status(),
         "temperature_history": temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"]),
         "energy_history": energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)),
         "weather": {"ok": W.get("ok"), "city": W.get("city", ""), "now": W.get("now"),
@@ -508,6 +510,19 @@ def api_console_job_status(job_id):
     return jsonify(consoles.job_status(job_id))
 
 
+@app.route("/api/system/reboot", methods=["POST"])
+def api_system_reboot():
+    data=request.get_json(silent=True)
+    job=shutdown_all.status(cfg).get("job")
+    busy=bool(job and (not job.get("done") or job.get("can_cancel_pc")))
+    try:
+        return jsonify(ok=True,message=system_control.request_reboot(data,busy))
+    except ValueError as e:
+        return jsonify(ok=False,message=str(e)),400
+    except RuntimeError as e:
+        return jsonify(ok=False,message=str(e)),409
+
+
 @app.route("/api/pc", methods=["POST"])
 def api_pc_post():
     data = request.get_json(force=True) or {}
@@ -528,6 +543,20 @@ def api_pc_hello():
         with store.lock:
             store.save_config(cfg)
     return jsonify(commands=cmds, command=cmds[0] if cmds else None)
+
+
+@app.route("/api/pc/monitors", methods=["POST"])
+def api_pc_monitors():
+    job=shutdown_all.status(cfg).get("job")
+    if job and (not job.get("done") or job.get("can_cancel_pc")):
+        return jsonify(ok=False,message="Aguarde a operação de energia em andamento."),409
+    try:
+        message=pc.monitor_command(request.get_json(silent=True))
+        return jsonify(ok=True,message=message,pc=pc.status(cfg))
+    except ValueError as e:
+        return jsonify(ok=False,message=str(e)),400
+    except RuntimeError as e:
+        return jsonify(ok=False,message=str(e)),409
 
 
 @app.route("/api/stats")
@@ -663,22 +692,18 @@ def nintendo_login():
 def tuya_loop():
     while True:
         tuya.refresh(cfg)
-        tuya.refresh_remotes(cfg)
         if tuya.state["ok"]:
+            tuya.refresh_remotes(cfg)
             tuya.home(cfg, cfg.get("tv_home") or [])
-            try:
-                temperature_history.observe(tuya.state["home"])
-            except Exception:
-                log.exception("Não foi possível atualizar o histórico local de temperaturas.")
-        time.sleep(60)
+        time.sleep(tuya.STATUS_INTERVAL)
 
 
 def temperature_import_loop():
-    """A importação diária da nuvem faz até 50 chamadas por sensor. Fica fora do
+    """A importação diária da nuvem faz até três chamadas por sensor. Fica fora do
     laço da Tuya para não atrasar a atualização da Casa."""
     while True:
         try:
-            if tuya.state["ok"] and tuya.state["devices"]:
+            if tuya.state["ok"] and tuya.state["devices"] and time.time() >= tuya.cloud_retry_at(cfg):
                 temperature_history.import_if_due(cfg, tuya.state["devices"], tuya._call)
         except Exception:
             log.exception("Não foi possível completar a importação de temperaturas.")

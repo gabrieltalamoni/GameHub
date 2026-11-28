@@ -23,6 +23,18 @@ import temperature_history
 
 log = logging.getLogger("gamehub")
 
+STATUS_INTERVAL = 5 * 60
+STATUS_MAX_AGE = 2 * STATUS_INTERVAL
+EVENT_INTERVAL = 60 * 60
+EVENT_CHANGE_INTERVAL = 15 * 60
+QUOTA_BACKOFF = 6 * 60 * 60
+_cloud_pause = store.load_json("tuya_cloud_pause.json", {})
+if not isinstance(_cloud_pause, dict): _cloud_pause = {}
+_cloud_lock = threading.RLock()
+_refresh_attempt = 0.0
+_refresh_config = ""
+
+
 REGIONS = {
     "us":   ("Américas (Oeste)", "https://openapi.tuyaus.com"),
     "ueaz": ("Américas (Leste)", "https://openapi-ueaz.tuyaus.com"),
@@ -54,7 +66,7 @@ REMOTE_ALLOWED = {
 RF_SCENE = {"hub_id": "eb96e03492f70c9369hmok", "device_id": "ebb86ef11fb2432395sol7",
             "home_id": "98311721", "scene_id": "mw0SLl4a8KlYTsxR", "key_id": "1742674203",
             "name": "Ligar led fundo"}
-REMOTE_TTL = 15 * 60
+REMOTE_TTL = 6 * 60 * 60
 remote_state = {"configured": False, "ok": False, "err": "", "message": "", "devices": [], "at": 0}
 _remote_keys = {}
 _remote_lock = threading.RLock()
@@ -103,7 +115,7 @@ def _remote_public(cfg):
     devices = []
     for remote in remote_state["devices"] if configured and _remote_config == _remote_config_id(cfg) else []:
         hub = next((d for d in state["devices"] if d["id"] == remote["hub_id"]), None)
-        online = bool(fresh and state["ok"] and time.time() - state["at"] < 180
+        online = bool(fresh and state["ok"] and time.time() - state["at"] < STATUS_MAX_AGE
                       and hub and hub.get("cat") == "wnykq" and hub.get("online"))
         if remote["id"] == RF_SCENE["device_id"]:
             device = _rf_device()
@@ -127,7 +139,7 @@ def _remote_path(hub_id, remote_id=""):
 
 
 def refresh_remotes(cfg, force=False):
-    """Renova o catálogo no máximo a cada 15 min; falha bloqueia códigos antigos."""
+    """Renova o catálogo no máximo a cada seis horas; falha bloqueia códigos antigos."""
     global _remote_config, _remote_attempt, _remote_keys
     # A rede nunca segura o bloqueio usado pelo GET /api/lights.
     with _remote_io_lock:
@@ -142,7 +154,7 @@ def refresh_remotes(cfg, force=False):
             if not cid or not secret:
                 return _remote_public(cfg)
         try:
-            if not state["ok"] or time.time() - state["at"] >= 180:
+            if not state["ok"] or time.time() - state["at"] >= STATUS_MAX_AGE:
                 raise RuntimeError("A lista de aparelhos Tuya está indisponível. Atualize os controles.")
             hubs = [d for d in state["devices"] if d.get("cat") == "wnykq"]
             devices, catalog = [], {}
@@ -276,7 +288,36 @@ def _sign(cid, secret, token, method, path, body=""):
             **({"access_token": token} if token else {}), "Content-Type": "application/json"}
 
 
+def cloud_retry_at(cfg):
+    with _cloud_lock:
+        if _cloud_pause.get("account") == _remote_config_id(cfg):
+            return _cloud_pause.get("until", 0)
+    return 0
+
+
+def _save_cloud_pause():
+    try:
+        store.save_json("tuya_cloud_pause.json", _cloud_pause, private=True)
+    except Exception:
+        log.warning("Não foi possível salvar a pausa de consultas Tuya; ela continua ativa nesta sessão.")
+
+
+def _pause_cloud(cfg):
+    with _cloud_lock:
+        _cloud_pause.update(account=_remote_config_id(cfg), until=int(time.time()+QUOTA_BACKOFF))
+        _save_cloud_pause()
+
+
+def _resume_cloud(cfg):
+    with _cloud_lock:
+        if _cloud_pause.get("account") == _remote_config_id(cfg):
+            _cloud_pause.clear()
+            _save_cloud_pause()
+
+
 def _call(cfg, method, path, query=None, body=None, _retry=True):
+    if time.time() < cloud_retry_at(cfg):
+        raise RuntimeError("Cota Tuya esgotada. Consultas pausadas por até seis horas; após liberar a cota, use Atualizar.")
     cid, secret, base = _creds(cfg)
     if query:
         path = path + "?" + urlencode(sorted(query.items()))
@@ -292,6 +333,9 @@ def _call(cfg, method, path, query=None, body=None, _retry=True):
     r = http.request(method, base + path, data=data or None, headers=_sign(cid, secret, token, method, path, data), timeout=15)
     j = r.json()
     if not j.get("success"):
+        message = str(j.get("msg") or "").casefold()
+        if str(j.get("code")) in {"28841004", "28841104"} or ("quota" in message and ("exhaust" in message or "used up" in message)):
+            _pause_cloud(cfg)
         if j.get("code") in (1010, 1011) and _retry:          # token vencido
             _tok["exp"] = 0
             return _call(cfg, method, path, body=body, _retry=False)
@@ -306,6 +350,8 @@ def _explain(j):
         1106: "Sem permissão: ligue a conta do app ao projeto e autorize as APIs",
         28841101: "Este recurso não está liberado no projeto Tuya (ou o teste grátis venceu)",
         2009: "Access ID não encontrado: confira o ID ou troque o data center",
+        28841004: "Cota de teste Tuya esgotada; consultas automáticas pausadas por seis horas",
+        28841104: "Cota de API Tuya esgotada; consultas automáticas pausadas por seis horas",
     }.get(code, f"Tuya: {msg or code}")
 
 
@@ -388,7 +434,7 @@ def _device(cfg, d):
 
 
 # Consumo do dia: a Tuya grátis não entrega o relatório diário, então o GameHub
-# soma sozinho (potência lida a cada minuto x tempo). Zera à meia-noite.
+# soma sozinho (potência lida a cada cinco minutos x tempo). Zera à meia-noite.
 _energy = store.load_json("energy.json", {"day": "", "kwh": {}, "last": {}})
 
 
@@ -405,7 +451,7 @@ def _energy_step(devices):
         last = _energy["last"].get(d["id"])
         if d["online"] and d["on"] is not False:
             if last:
-                _energy["kwh"][d["id"]] = _energy["kwh"].get(d["id"], 0) + m["w"] * min(now - last, 180) / 3600000
+                _energy["kwh"][d["id"]] = _energy["kwh"].get(d["id"], 0) + m["w"] * min(max(now - last, 0), STATUS_INTERVAL + 60) / 3600000
             _energy["last"][d["id"]] = now
         else:
             _energy["last"].pop(d["id"], None)
@@ -453,13 +499,20 @@ def rename_gangs(cfg, dev_id, names):
     return "Nomes dos botões salvos"
 
 
-def refresh(cfg):
+def refresh(cfg, force=False):
+    global _refresh_attempt, _refresh_config
     cid, secret, _ = _creds(cfg)
     state["configured"] = bool(cid and secret)
     if not state["configured"]:
         state.update(ok=False, err="", devices=[])
         return state
     with _lock:
+        signature = _remote_config_id(cfg)
+        if not force and signature == _refresh_config and time.time()-_refresh_attempt < STATUS_INTERVAL:
+            return state
+        _refresh_config, _refresh_attempt = signature, time.time()
+        if force:
+            _resume_cloud(cfg)
         try:
             devs, last = [], ""
             while True:
@@ -482,14 +535,14 @@ def refresh(cfg):
 # ---------------------------------------------------------------------------
 #  Tela "Casa" da TV: sensores escolhidos no celular, com máxima/mínima do dia,
 #  aberturas, movimento e uma linha do tempo, tudo do histórico da própria Tuya.
-#  O histórico de cada aparelho só é relido quando o estado muda ou a cada
-#  10-15 min, para gastar pouco da cota grátis da API.
+#  Temperaturas usam o SQLite local. Eventos usam cache de uma hora, ou
+#  15 minutos quando o estado muda, com no máximo duas páginas por consulta.
 # ---------------------------------------------------------------------------
 
 _hist = {}     # id -> cache do histórico
 
 
-def _logs(cfg, dev_id, code, start_ms, size=100, pages=6):
+def _logs(cfg, dev_id, code, start_ms, size=100, pages=2):
     """Registros do aparelho, do mais novo para o mais antigo."""
     out, last = [], ""
     for _ in range(pages):
@@ -543,14 +596,19 @@ def home(cfg, ids):
         if "temp" in sn:
             fresh = h.get("day") == day and now - h.get("at", 0) < 600
         else:
-            # mudou de estado: relê, mas no máximo a cada 2 min (sensor oscilando gastaria a cota)
-            fresh = now - h.get("at", 0) < (900 if h.get("sig") == sig else 120)
+            # Histórico de eventos: uma hora; em mudanças, no máximo a cada 15 min.
+            fresh = now - h.get("at", 0) < (EVENT_INTERVAL if h.get("sig") == sig else EVENT_CHANGE_INTERVAL)
         try:
-            if not fresh and d.get("temp_code"):
-                vals = [(int(l["value"]) / d["temp_div"], int(l["event_time"]) // 1000)
-                        for l in _logs(cfg, dev_id, d["temp_code"], midnight * 1000) if str(l.get("value", "")).lstrip("-").isdigit()]
-                h.update(day=day, at=now, min=min(vals, default=None), max=max(vals, default=None))
-                temperature_history.record_samples(dev_id, d["name"], vals)
+            if "temp" in sn:
+                if d["online"]:
+                    temperature_history.record_samples(dev_id, d["name"], [(sn["temp"], now)], "observed", now)
+                rows = temperature_history.history([dev_id], [d], now=now)["sensors"]
+                today = rows[0]["days"][-1] if rows else {}
+                def point(key):
+                    clock = datetime.fromisoformat(day+"T"+today[key+"_time"]).replace(tzinfo=temperature_history.TZ)
+                    return (today[key], int(clock.timestamp()))
+                h.update(day=day, at=now, min=point("min") if today.get("has_data") else None,
+                         max=point("max") if today.get("has_data") else None)
             elif not fresh and "door" in sn:
                 ev = _changes([(int(l["event_time"]) // 1000, str(l["value"]).lower() == "true")
                                for l in _logs(cfg, dev_id, "doorcontact_state", since24)])

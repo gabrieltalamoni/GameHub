@@ -25,8 +25,9 @@ struct ShutdownRow { String name, mode, state, message; };
 struct ShutdownGroup { String id, name, devices; bool canStart, canOn; };
 struct TemperatureDay { String date, minTime, maxTime; bool hasData; float lo, hi; };
 struct TemperatureSensor { String id, name; std::vector<TemperatureDay> days; };
-struct EnergyDay { String date; float kwh; };
-struct EnergyDevice { String id, name; bool online = false, present = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
+struct MonitorPreset { String id, name; bool canApply = false, active = false; };
+struct EnergyDay { String date; float kwh; bool hasData = false; };
+struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
 struct PanelData {
   bool ok = false;
@@ -61,7 +62,13 @@ struct PanelData {
   std::vector<ShutdownGroup> shutdownGroups;
   std::vector<TemperatureSensor> temperatureSensors;
   std::vector<EnergyDevice> energyDevices;
+  std::vector<MonitorPreset> monitorPresets;
+  bool monitorReady = false, piRebootReady = false, piRebootPending = false;
+  String monitorChange, monitorState, monitorMessage, piToken, piError;
+  long monitorExpires = 0;
+  float monitorRemaining = 0;
   float energyTotal = 0, energyToday = 0, energyCost = 0;
+  bool energyHasData = false;
   std::vector<Game> playing, recent;
 };
 
@@ -73,5 +80,5 @@ struct Button { int x, y, w, h; std::function<void()> fn; };
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 
-enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_COUNT };
+enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_PANEL, T_COUNT };
 

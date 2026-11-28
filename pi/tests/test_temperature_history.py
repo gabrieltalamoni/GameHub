@@ -17,6 +17,8 @@ class TemperatureHistoryTests(unittest.TestCase):
         self.dbpatch=patch.object(store,'DB_PATH',str(Path(self.folder.name)/'history.db'))
         self.dbpatch.start();history._cache.clear();history._retry.clear()
         self.now=ts('2026-11-22T16:00:00')
+        timing=patch.multiple(history,IMPORT_INTERVAL=3600,IMPORT_PAGES=50)
+        timing.start();self.addCleanup(timing.stop)
     def tearDown(self):
         self.dbpatch.stop();self.folder.cleanup()
     def data(self): return history.history(['a','b'],now=self.now)
@@ -66,28 +68,77 @@ class TemperatureHistoryTests(unittest.TestCase):
         day=self.data()['sensors'][0]['days'][-2]
         self.assertEqual((day['min'],day['max']),(27,31))
 
-    def test_paginas_esgotadas_gravam_progresso_e_retomam(self):
-        pages=[{'logs':[{'value':'250','event_time':int((self.now-3600-i)*1000)}],
-                'has_more':True,'last_row_key':f'k{i}'} for i in range(50)]
-        query=Mock(side_effect=pages)
-        cfg={'tv_home':['a']}
-        device={'id':'a','name':'Cima','temp_code':'va_temperature','temp_div':10}
-        history.import_if_due(cfg,[device],query,now=self.now)
-        self.assertEqual(query.call_count,50)
+    def paginated_query(self, readings, calls):
+        def query(cfg,method,path,parameters):
+            self.assertEqual(method,'GET')
+            calls.append(dict(parameters))
+            matches=[r for r in readings if parameters['start_time']<=r['event_time']<=parameters['end_time']]
+            offset=int(parameters.get('last_row_key','0'))
+            page=matches[offset:offset+100]
+            following=offset+len(page)
+            return {'logs':page,'has_more':following<len(matches),'last_row_key':str(following)}
+        return query
+
+    def test_mais_de_50_paginas_retomam_apos_reinicio_sem_perder_leituras_antigas(self):
+        readings=[{'value':'250','event_time':int((self.now-60-i*60)*1000)} for i in range(6000)]
+        calls=[]
+        device={'id':'a','name':'Cima','temp_code':'temp','temp_div':10}
+        query=self.paginated_query(readings,calls)
+        history.import_if_due({'tv_home':['a']},[device],query,now=self.now)
+        self.assertEqual(len(calls),50)
         with history.database() as con:
-            saved=con.execute("SELECT last_end FROM home_temperature_imports WHERE id='a'").fetchone()[0]
-        self.assertEqual(saved,int(self.now-3600))
-        query2=Mock(return_value={'logs':[],'has_more':False})
-        history.import_if_due(cfg,[device],query2,now=self.now+3600)
-        self.assertEqual(query2.call_count,1)
+            self.assertEqual(con.execute('SELECT COUNT(*) FROM home_temperature_samples').fetchone()[0],5000)
+            self.assertIsNone(con.execute("SELECT last_end FROM home_temperature_imports WHERE id='a'").fetchone())
+        history._retry.clear()  # simula outro processo: a posição precisa vir do SQLite
+        history.import_if_due({'tv_home':['a']},[device],query,now=self.now+3600)
+        self.assertEqual(calls[50]['last_row_key'],'5000')
+        self.assertEqual(calls[50]['end_time'],calls[0]['end_time'])
+        self.assertEqual(calls[50]['start_time'],calls[0]['start_time'])
         with history.database() as con:
-            self.assertEqual(con.execute("SELECT last_end FROM home_temperature_imports WHERE id='a'").fetchone()[0],int(self.now+3600))
+            self.assertEqual(con.execute('SELECT COUNT(*) FROM home_temperature_samples').fetchone()[0],6000)
+            self.assertEqual(con.execute("SELECT last_end FROM home_temperature_imports WHERE id='a'").fetchone()[0],int(self.now))
+
+    def test_falha_no_meio_preserva_cursor_e_limites(self):
+        device={'id':'a','name':'Cima','temp_code':'temp'}
+        query=Mock(side_effect=[
+            {'logs':[{'value':'25','event_time':int((self.now-60)*1000)}],'has_more':True,'last_row_key':'pagina2'},
+            RuntimeError('sem rede')])
+        history.import_if_due({'tv_home':['a']},[device],query,now=self.now)
+        resume=Mock(return_value={'logs':[],'has_more':False})
+        history.import_if_due({'tv_home':['a']},[device],resume,now=self.now+3600)
+        self.assertEqual(resume.call_args.args[3]['last_row_key'],'pagina2')
+        self.assertEqual(resume.call_args.args[3]['end_time'],int(self.now*1000))
+
+    def test_primeira_passagem_repara_marcador_da_versao_antiga(self):
+        with history.database() as con:
+            con.execute("INSERT INTO home_temperature_imports VALUES ('a',?)",(int(self.now),))
+        device={'id':'a','name':'Cima','temp_code':'temp'}
+        query=Mock(return_value={'logs':[],'has_more':False})
+        history.import_if_due({'tv_home':['a']},[device],query,now=self.now)
+        self.assertEqual(query.call_count,1)
+        self.assertLess(query.call_args.args[3]['start_time'],(self.now-13*86400)*1000)
+        history.import_if_due({'tv_home':['a']},[device],query,now=self.now+60)
+        self.assertEqual(query.call_count,1)
 
     def test_falha_da_nuvem_preserva_registros_locais(self):
         history.record_samples('a','Cima',[(25,self.now)],now=self.now)
         history.import_if_due({'tv_home':['a']},[{'id':'a','name':'Cima','temp_code':'t'}],Mock(side_effect=RuntimeError('SEGREDO')),now=self.now)
         self.assertNotIn('SEGREDO',str(self.data()))
         self.assertEqual(self.data()['sensors'][0]['days'][-1]['min'],25)
+
+    def test_limite_economico_diario_persiste_apos_reinicio(self):
+        device={'id':'a','name':'Cima','temp_code':'temp'}
+        query=Mock(side_effect=[{'logs':[],'has_more':True,'last_row_key':str(i)} for i in range(3)])
+        with patch.multiple(history,IMPORT_INTERVAL=86400,IMPORT_PAGES=3):
+            history.import_if_due({'tv_home':['a']},[device],query,now=self.now)
+            self.assertEqual(query.call_count,3)
+            history._retry.clear()
+            history.import_if_due({'tv_home':['a']},[device],query,now=self.now+3600)
+            self.assertEqual(query.call_count,3)
+            resume=Mock(return_value={'logs':[],'has_more':False})
+            history.import_if_due({'tv_home':['a']},[device],resume,now=self.now+86400)
+            self.assertEqual(resume.call_args.args[3]['last_row_key'],'2')
+            self.assertEqual(resume.call_args.args[3]['end_time'],int(self.now*1000))
 
     def test_rota_consulta_historia_sem_comandos(self):
         from flask import Flask,jsonify

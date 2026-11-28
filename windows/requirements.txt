@@ -1,0 +1,6 @@
+# App de Windows (Python 3.11.0 no PC de desenvolvimento)
+PySide6-Essentials==6.8.1
+requests==2.34.2
+openrgb-python==0.3.3
+# só para gerar o .exe
+pyinstaller==6.11.1

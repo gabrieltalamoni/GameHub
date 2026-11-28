@@ -198,13 +198,15 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.energyTotal = energy["total_kwh"] | 0.0f;
   p.energyToday = energy["today_kwh"] | 0.0f;
   p.energyCost = energy["total_cost"] | 0.0f;
+  p.energyHasData = energy["has_data"] | false;
   for (JsonObject device : energy["devices"].as<JsonArray>()) {
     EnergyDevice item;
     item.id = device["id"] | ""; item.name = device["name"] | "";
     item.online = device["online"] | false; item.present = device["present"] | false;
     item.today = device["today"] | 0.0f; item.total = device["total"] | 0.0f;
+    item.hasData = device["has_data"] | false; item.todayHasData = device["today_has_data"] | false;
     for (JsonObject day : device["days"].as<JsonArray>())
-      item.days.push_back({day["date"] | "", day["kwh"] | 0.0f});
+      item.days.push_back({day["date"] | "", day["kwh"] | 0.0f, day["has_data"] | false});
     p.energyDevices.push_back(item);
   }
   JsonObject w = doc["weather"];
@@ -248,6 +250,17 @@ static bool parsePanel(const String& body, PanelData& p) {
     p.tuya.push_back({t["id"] | "", t["name"] | "", t["on"] | false, t["light"] | false, t["code"] | ""});
   JsonObject pc = doc["pc"];
   p.pcOnline = pc["online"] | false; p.pcWaking = pc["waking"] | false; p.pcName = pc["name"] | "";
+  JsonObject monitors = pc["monitors"];
+  p.monitorReady = monitors["ready"] | false;
+  p.monitorChange = monitors["change"]["id"] | ""; p.monitorState = monitors["change"]["state"] | "";
+  p.monitorMessage = monitors["message"] | "";
+  if (!p.monitorMessage.length()) p.monitorMessage = monitors["change"]["message"] | "";
+  p.monitorExpires = monitors["change"]["expires_at"].as<long>();
+  p.monitorRemaining = monitors["remaining_seconds"].isNull() ? max(0L,p.monitorExpires-p.piTime) : monitors["remaining_seconds"].as<float>();
+  for (JsonObject preset : monitors["presets"].as<JsonArray>())
+    p.monitorPresets.push_back({preset["id"] | "", preset["name"] | "", preset["can_apply"] | false, preset["active"] | false});
+  p.piRebootReady = doc["system"]["can_reboot"] | false; p.piRebootPending = doc["system"]["pending"] | false;
+  p.piToken = doc["system"]["token"] | ""; p.piError = doc["system"]["error"] | "";
   JsonObject metrics = pc["metrics"];
   p.pcMetricsFresh = metrics["available"] | false; p.pcMetricsAt = metrics["sampled_at"] | 0L;
   p.cpuName = metrics["cpu_name"] | ""; p.gpuName = metrics["gpu_name"] | "";
@@ -386,9 +399,16 @@ static bool httpPost(const String& path, const String& body) {
   if (!http.begin(piBase() + path)) { feedback("Não foi possível contatar o Pi."); return false; }
   http.addHeader("Content-Type", "application/json");
   int code = http.POST(body);
-  String reply = code == 200 ? http.getString() : "";
+  String reply = code > 0 ? http.getString() : "";
   http.end();
   if (code != 200) {
+    if (path == "/api/pc/monitors" && reply.length()) {
+      JsonDocument failure;
+      if (!deserializeJson(failure,reply) && failure["message"].is<const char*>()) {
+        feedback(failure["message"].as<String>());
+        return false;
+      }
+    }
     feedback("Resultado não confirmado. Confira o aparelho antes de repetir.");
     return false;
   }
@@ -512,7 +532,10 @@ static void netTask(void*) {
       activeConsoleJob = ""; commandBusy = false; fetchNow = true;
     }
     // 2) resumo do Pi a cada 5 s (ou logo depois de um comando)
-    if (fetchNow || millis() - lastFetch > 5000) {
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    bool monitorFast = D.monitorState=="preview" || D.monitorState=="applying" || D.monitorState=="starting" || D.monitorState=="confirm";
+    xSemaphoreGive(dataMutex);
+    if (fetchNow || millis() - lastFetch > (monitorFast ? 1000 : 5000)) {
       fetchNow = false;
       lastFetch = millis();
       String body;
@@ -725,7 +748,7 @@ static void drawCover(const String& path, int x, int y, int w, int h, uint32_t a
 //  Telas
 // ---------------------------------------------------------------------------
 
-static const char* TAB_NAMES[T_COUNT] = {"Casa", "Luzes", "LEDs", "PC", "TV", "Jogos", "Consoles", "Cenas", "Histórico"};
+static const char* TAB_NAMES[T_COUNT] = {"Casa", "Luzes", "LEDs", "PC", "TV", "Jogos", "Consoles", "Cenas", "Histórico", "Painel"};
 static Tab tab = T_CASA;
 static String toastMsg;
 static uint32_t toastAt = 0;
@@ -1111,7 +1134,8 @@ static void metricBar(int x, int y, int w, float value, bool fresh) {
     if (filled > 0) cv->fillRoundRect(x, y, filled, 8, 4, C_ACCENT);
   }
 }
-static void drawPC() {
+static bool pcScreensView = false;
+static void drawPCMetrics() {
   int x = PAD, y = TOP_H + 24, w = 360, h = H - y - PAD;
   card(x, y, w, h);
   int mx = x + w / 2 - 110, my = y + 30;
@@ -1167,6 +1191,7 @@ static void drawPC() {
   text("Ventoinha: "+metric(D.gpuFan," RPM",fresh),rx+300,y+470,F_M,C_TEXT,280);
   text(metric(D.gpuPower," W",fresh),rx+625,y+470,F_M,C_TEXT,180);
   text(fresh ? "Leitura a cada 5 s · — = sensor indisponível" : "Aguardando leituras recentes do PC",rx,H-43,F_S,C_DIM,rw);
+  drawButton(x+20,H-124,w-40,48,"Telas do PC",C_ACCENT,C_TEXT,[]() {pcScreensView=true;dirty=true;},F_S);
 }
 
 // ---- Consoles ----------------------------------------------------------------
@@ -1562,10 +1587,10 @@ static void drawEnergyHistory() {
   for (const auto& day : device.days) high=max(high,day.kwh);
   card(PAD,TOP_H+146,(W-PAD*2-16)/2,75);
   card(W/2+8,TOP_H+146,(W-PAD*2-16)/2,75);
-  text("Hoje: "+num(device.today,2)+" kWh",PAD+18,TOP_H+156,F_M,0xFFBE46u);
-  text(D.tarifa>0 ? "R$ "+num(device.today*D.tarifa,2) : "Sem tarifa configurada",PAD+18,TOP_H+193,F_S,C_DIM);
-  text("15 dias: "+num(device.total,2)+" kWh",W/2+26,TOP_H+156,F_M,C_TEXT);
-  text(D.tarifa>0 ? "R$ "+num(device.total*D.tarifa,2) : "Sem tarifa configurada",W/2+26,TOP_H+193,F_S,C_DIM);
+  text(device.todayHasData ? "Hoje: "+num(device.today,2)+" kWh" : "Hoje: sem registro",PAD+18,TOP_H+156,F_M,0xFFBE46u);
+  text(!device.todayHasData ? "Aguardando leituras" : D.tarifa>0 ? "R$ "+num(device.today*D.tarifa,2) : "Sem tarifa configurada",PAD+18,TOP_H+193,F_S,C_DIM);
+  text(device.hasData ? "15 dias: "+num(device.total,2)+" kWh" : "15 dias: sem registro",W/2+26,TOP_H+156,F_M,C_TEXT);
+  text(!device.hasData ? "Aguardando leituras" : D.tarifa>0 ? "R$ "+num(device.total*D.tarifa,2) : "Sem tarifa configurada",W/2+26,TOP_H+193,F_S,C_DIM);
   int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
   float dx=pw/14.0f;
   auto ypos=[high,py,ph](float value) {return py+ph-(int)(value/high*ph);};
@@ -1578,16 +1603,17 @@ static void drawEnergyHistory() {
   for (size_t i=0;i<device.days.size() && i<15;i++) {
     const auto& day=device.days[i];
     int xx=px+(int)(i*dx),bar=(int)(day.kwh/high*ph);
-    if (bar>0) cv->fillRoundRect(xx-17,py+ph-bar,34,bar,5,i==energyDay ? 0xFFD98Au : 0xFFBE46u);
+    if (day.hasData && bar>0) cv->fillRoundRect(xx-17,py+ph-bar,34,bar,5,i==energyDay ? 0xFFD98Au : 0xFFBE46u);
+    if (!day.hasData) text("—",xx,py+ph-16,F_S,C_DIM,34,middle_center);
     text(historyDate(day.date),xx,py+ph+18,F_S,i==energyDay ? C_TEXT : C_DIM,76,top_center);
     addButton(xx-(int)dx/2,py-10,(int)dx,ph+58,[i]() {energyDay=i;dirty=true;});
   }
   const auto& day=device.days[energyDay];
   card(PAD,H-133,W-PAD*2,109);
   text(historyDate(day.date),PAD+20,H-116,F_M,C_TEXT);
-  text(num(day.kwh,2)+" kWh",PAD+230,H-108,F_M,0xFFBE46u,440);
-  text(D.tarifa>0 ? "R$ "+num(day.kwh*D.tarifa,2) : "Sem tarifa configurada",W/2+60,H-108,F_M,C_DIM,500);
-  text("Toque no gráfico para escolher o dia · Total das tomadas: "+num(D.energyTotal,2)+" kWh",PAD+20,H-65,F_S,C_DIM,W-PAD*2-40);
+  text(day.hasData ? num(day.kwh,2)+" kWh" : "Sem registro neste dia",PAD+230,H-108,F_M,0xFFBE46u,440);
+  if (day.hasData) text(D.tarifa>0 ? "R$ "+num(day.kwh*D.tarifa,2) : "Sem tarifa configurada",W/2+60,H-108,F_M,C_DIM,500);
+  text(D.energyHasData ? "Estimativa registrada das tomadas: "+num(D.energyTotal,2)+" kWh · Toque para escolher o dia" : "Sem registros das tomadas no período",PAD+20,H-65,F_S,C_DIM,W-PAD*2-40);
 }
 
 static void drawHistory() {
@@ -1595,6 +1621,55 @@ static void drawHistory() {
   drawHistorySwitch();
   if (historyEnergy) drawEnergyHistory();
   else drawTemperatureHistory();
+}
+
+static void drawPCMonitors() {
+  text("Telas do PC",PAD,TOP_H+22,F_L,C_TEXT);
+  drawButton(W-PAD-220,TOP_H+16,220,48,"Ver sensores",C_PANEL2,C_TEXT,[](){pcScreensView=false;dirty=true;},F_S);
+  bool online=D.pcOnline && D.monitorReady && netOk && millis()-D.gotAt<15000 && !commandBusy;
+  int width=(W-PAD*2-32)/3;
+  for (size_t i=0;i<D.monitorPresets.size() && i<7;i++) {
+    const auto& preset=D.monitorPresets[i];
+    bool ready=online && preset.canApply;
+    String id=preset.id;
+    drawButton(PAD+(i%3)*(width+16),TOP_H+88+(i/3)*92,width,76,
+      preset.name+(preset.active ? " · atual" : ""),
+      preset.active ? C_ACCENT : C_PANEL2,ready ? C_TEXT : C_FAINT,
+      [id,ready](){if(ready)sendCommand("/api/pc/monitors","{\"action\":\"apply\",\"preset_id\":"+jsonStr(id)+"}");},F_M);
+  }
+  if(D.monitorPresets.empty()) text("Aguardando o aplicativo Windows atualizado.",PAD,TOP_H+140,F_M,C_DIM,W-PAD*2);
+  text(D.monitorMessage,PAD,H-246,F_M,C_TEXT,W-PAD*2);
+  bool preview=D.monitorState=="preview";
+  if(preview) {
+    long left=max(0L,(long)ceilf(D.monitorRemaining-(millis()-D.gotAt)/1000.0f));
+    text("A imagem ficou boa? "+String(left)+" s para confirmar.",PAD,H-185,F_M,C_TEXT,W-PAD*2);
+    int half=(W-PAD*2-16)/2;
+    for(int i=0;i<2;i++) {
+      String action=i ? "revert" : "confirm",id=D.monitorChange;
+      bool ready=online && (i || left>0);
+      drawButton(PAD+i*(half+16),H-128,half,64,i ? "Voltar à anterior" : "Manter",
+        i ? C_PANEL2 : C_ACCENT,ready ? C_TEXT : C_FAINT,[action,id,ready](){
+          if(ready)sendCommand("/api/pc/monitors","{\"action\":"+jsonStr(action)+",\"change_id\":"+jsonStr(id)+"}");
+        },F_M);
+    }
+  } else text("Sem confirmar em 30 s, o Windows volta à configuração anterior.",PAD,H-130,F_S,C_DIM,W-PAD*2);
+}
+static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
+
+static void drawPanelControl() {
+  text("Painel · Raspberry Pi",PAD,TOP_H+28,F_L,C_TEXT);
+  card(PAD,TOP_H+104,W-PAD*2,370);
+  text("Reiniciar o servidor GameHub",PAD+32,TOP_H+134,F_L,C_TEXT);
+  text("O painel ficará sem conexão durante o reinício e voltará a se conectar.",PAD+32,TOP_H+204,F_M,C_DIM,W-PAD*2-64);
+  bool ready=netOk && millis()-D.gotAt<15000 && D.piRebootReady && !commandBusy;
+  bool asking=confirmKey=="pi-reboot" && millis()-confirmAt<5000;
+  String token=D.piToken;
+  drawButton(PAD+32,TOP_H+282,480,88,asking ? "Confirmar reinício do Pi?" : "Reiniciar Pi",
+    asking ? C_ALERT : C_ACCENT,ready ? C_TEXT : C_FAINT,[token,ready](){
+      if(ready && confirmed("pi-reboot"))
+        sendCommand("/api/system/reboot","{\"confirmed\":true,\"token\":"+jsonStr(token)+"}");
+    },F_M);
+  text(D.piRebootPending ? "Reinício solicitado..." : D.piError, PAD+32,TOP_H+402,F_S,C_DIM,W-PAD*2-64);
 }
 
 static void render() {
@@ -1614,6 +1689,7 @@ static void render() {
     else if (tab == T_CONSOLES) drawConsoles();
     else if (tab == T_SHUTDOWN) drawShutdown();
     else if (tab == T_HISTORY) drawHistory();
+    else if (tab == T_PANEL) drawPanelControl();
     else if (tab == T_TV) drawTV();
     else if (tab == T_LEDS) drawLeds();
     else drawJogos();
@@ -1814,12 +1890,17 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-11-25-historico-consumo\",\"tabs\":") + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-11-28-pi-telas-confirmacao\",\"tabs\":") + String(T_COUNT) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
-             ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") + "}");
+             ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
+             ",\"monitor_state\":" + jsonStr(D.monitorState) +
+             ",\"monitor_left\":" + String(max(0L,(long)ceilf(D.monitorRemaining-(millis()-D.gotAt)/1000.0f))) + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
   web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)
+    if (web.hasArg("telas")) pcScreensView = web.arg("telas").toInt() != 0;
+    if (web.hasArg("consumo")) historyEnergy = web.arg("consumo").toInt() != 0;
+    if (web.hasArg("dia")) historyDay = energyDay = constrain(web.arg("dia").toInt(), 0, 14);
     tab = (Tab)constrain(web.arg("n").toInt(), 0, T_COUNT - 1);
     render();
     web.send(200, "text/plain", "ok");

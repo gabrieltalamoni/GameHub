@@ -22,7 +22,7 @@ function energySeries(data) {
   const devices=data.devices||[], chosen=devices.find(d=>d.id===energyDevice);
   if (chosen) return {name:chosen.name,days:chosen.days};
   const base=devices[0]?.days||[];
-  return {name:"Todas as tomadas",days:base.map((day,i)=>({date:day.date,kwh:devices.reduce((sum,d)=>sum+(d.days[i]?.kwh||0),0)}))};
+  return {name:"Todas as tomadas",days:base.map((day,i)=>({date:day.date,kwh:devices.reduce((sum,d)=>sum+(d.days[i]?.kwh||0),0),has_data:devices.some(d=>d.days[i]?.has_data)}))};
 }
 function energyChart(days) {
   const max=Math.max(0.001,...days.map(d=>d.kwh)), x=i=>60+i*62, base=230, height=200, marks=[];
@@ -32,7 +32,8 @@ function energyChart(days) {
   }
   days.forEach((day,i)=>{
     const bar=Math.max(day.kwh>0?3:0,day.kwh/max*height), top=base-bar;
-    marks.push('<rect x="'+(x(i)-17)+'" y="'+top+'" width="34" height="'+bar+'" rx="5" fill="#ffb45a"><title>'+esc(day.date)+' · '+energyValue(day.kwh)+'</title></rect>');
+    if (day.has_data) marks.push('<rect x="'+(x(i)-17)+'" y="'+top+'" width="34" height="'+bar+'" rx="5" fill="#ffb45a"><title>'+esc(day.date)+' · '+energyValue(day.kwh)+'</title></rect>');
+    else marks.push('<text x="'+x(i)+'" y="225" text-anchor="middle"><title>Sem registro</title>—</text>');
     marks.push('<text x="'+x(i)+'" y="265" text-anchor="middle">'+temperatureDate(day.date)+'</text>');
   });
   return '<div class="energy-plot"><svg class="energy-chart" viewBox="0 0 1000 285" role="img" aria-label="Consumo diário em kWh dos últimos quinze dias">'+marks.join("")+'</svg></div>';
@@ -46,18 +47,20 @@ function drawEnergyHistory(force=false) {
   if (!force && key===energyDrawKey) return;
   energyDrawKey=key;
   const series=energySeries(data), days=series.days, total=days.reduce((sum,d)=>sum+d.kwh,0), todayKwh=days[days.length-1]?.kwh||0;
+  const recorded=days.some(d=>d.has_data), todayRecorded=days[days.length-1]?.has_data;
   const scroll=root.scrollTop, plotScroll=root.querySelector('.energy-plot')?.scrollLeft;
   const html=['<h2>Histórico</h2>'+historySwitchHTML()+'<div class="card temp-history-card">'];
   if (devices.length>1) html.push('<div class="chips">'+[["","Todas as tomadas"]].concat(devices.map(d=>[d.id,d.name])).map(([id,name])=>
     '<button data-device="'+esc(id)+'" style="border-color:var(--accent);'+(id===energyDevice?'background:var(--accent);color:var(--bg)':'color:var(--accent)')+'">'+esc(name)+'</button>').join("")+'</div>');
   html.push('<p class="dim">Últimos 15 dias · Dias de São Paulo · Somado pelo GameHub a cada leitura da Tuya</p>');
-  html.push('<div class="temperature-extremes"><div><small>Hoje</small><b>'+energyValue(todayKwh)+'</b><span>'+(data.tarifa?energyMoney(todayKwh*data.tarifa):'Sem tarifa configurada')+'</span></div>');
-  html.push('<div><small>'+esc(series.name)+' · 15 dias</small><b>'+energyValue(total)+'</b><span>'+(data.tarifa?energyMoney(total*data.tarifa):'Sem tarifa configurada')+'</span></div></div>');
+  html.push('<div class="temperature-extremes"><div><small>Hoje</small><b>'+(todayRecorded?energyValue(todayKwh):'—')+'</b><span>'+(todayRecorded?(data.tarifa?energyMoney(todayKwh*data.tarifa):'Sem tarifa configurada'):'Sem registro')+'</span></div>');
+  html.push('<div><small>'+esc(series.name)+' · 15 dias</small><b>'+(recorded?energyValue(total):'—')+'</b><span>'+(recorded?(data.tarifa?energyMoney(total*data.tarifa):'Sem tarifa configurada'):'Sem registro')+'</span></div></div>');
   html.push(energyChart(days));
   html.push('<div class="temperature-table"><table><thead><tr><th>Dia</th><th>Consumo</th><th>Custo</th></tr></thead><tbody>');
-  days.slice().reverse().forEach(day=>html.push('<tr><td>'+(day.date===data.today?'Hoje · ':'')+temperatureDate(day.date)+'</td><td>'+energyValue(day.kwh)+'</td><td>'+(data.tarifa?energyMoney(day.kwh*data.tarifa):'—')+'</td></tr>'));
+  days.slice().reverse().forEach(day=>html.push('<tr><td>'+(day.date===data.today?'Hoje · ':'')+temperatureDate(day.date)+'</td>'+(day.has_data?'<td>'+energyValue(day.kwh)+'</td><td>'+(data.tarifa?energyMoney(day.kwh*data.tarifa):'—')+'</td>':'<td colspan="2" class="dim">Sem registro</td>')+'</tr>'));
   html.push('</tbody></table></div>');
-  if (!total) html.push('<p>Sem consumo registrado neste período. As próximas leituras serão somadas automaticamente.</p>');
+  if (!recorded) html.push('<p>Sem registros neste período. As próximas leituras serão somadas automaticamente.</p>');
+  html.push('<p class="dim">Totais estimados das leituras disponíveis; dias sem registro não indicam consumo zero.</p>');
   html.push('<p class="dim">'+esc(data.message)+'</p></div>');
   root.innerHTML=html.join("");
   bindHistorySwitch(root);

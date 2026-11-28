@@ -71,6 +71,25 @@ class EnergyHistoryTests(unittest.TestCase):
         self.assertEqual(data['total_kwh'],0)
         self.assertIn('Nenhuma tomada',data['message'])
 
+    def test_zero_medido_e_dia_sem_registro_sao_diferentes(self):
+        energy.record_totals('2026-11-25',{'a':0.0},[self.plugs[0]],now=self.now,force=True)
+        data=self.data()
+        a,b=data['devices']
+        self.assertTrue(a['days'][-1]['has_data'])
+        self.assertEqual(a['days'][-1]['kwh'],0.0)
+        self.assertFalse(a['days'][-2]['has_data'])
+        self.assertFalse(b['days'][-1]['has_data'])
+        self.assertTrue(data['has_data'])
+        self.assertTrue(data['today_has_data'])
+        self.assertFalse(b['has_data'])
+
+    def test_sem_amostras_nao_afirma_consumo_zero(self):
+        energy.record_totals('2026-11-25',{},self.plugs,now=self.now,force=True)
+        data=self.data()
+        self.assertFalse(data['has_data'])
+        self.assertFalse(data['today_has_data'])
+        self.assertTrue(all(not day['has_data'] for device in data['devices'] for day in device['days']))
+
     def test_rota_consulta_consumo_sem_comandos(self):
         from flask import Flask,jsonify
         path=Path(__file__).resolve().parents[1]/'gamehub/app.py'

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Único comando de manutenção concedido ao serviço GameHub.
+[ "$#" -eq 0 ] || exit 64
+exec /usr/bin/systemctl --no-wall reboot

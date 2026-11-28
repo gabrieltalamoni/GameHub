@@ -11,6 +11,10 @@ import socket
 import threading
 import time
 import pc_metrics
+import pc_displays
+import json
+import uuid
+import math
 
 log = logging.getLogger("gamehub")
 
@@ -19,6 +23,7 @@ state = {"seen": 0, "name": "", "ip": "", "mac": "", "pending": [], "last": "", 
          "rgb": {"on": True, "color": "teal", "hex": "00b4aa", "bri": 45}}
 _lock = threading.Lock()
 _global_shutdown = {}
+_monitor_pending = {}
 
 
 def online():
@@ -30,11 +35,21 @@ def hello(info, cfg):
     with _lock:
         state.update(seen=time.time(), name=info.get("name", ""), ip=info.get("ip", ""), waking=0)
         state["metrics"] = pc_metrics.clean(info.get("metrics"))
+        state["monitors"] = pc_displays.clean(info.get("monitors"),from_client=True)
         mac = (info.get("mac") or "").upper().replace("-", ":")
         if len(mac) == 17 and mac != cfg.get("pc_mac"):
             cfg["pc_mac"] = mac             # aprende sozinho o endereço da placa de rede
             state["mac_changed"] = True
         cmds, state["pending"] = state["pending"], []
+        if _monitor_pending:
+            if time.time() < _monitor_pending["expires"]:
+                delivered=dict(_monitor_pending)
+                client=info.get("monitors")
+                stamp=client.get("at") if isinstance(client,dict) else None
+                if type(stamp) in (int,float) and math.isfinite(stamp) and stamp>0:
+                    delivered["expires"]=stamp+max(0,_monitor_pending["expires"]-time.time())
+                cmds.append("monitor:"+json.dumps(delivered,separators=(",",":")))
+            _monitor_pending.clear()
         if _global_shutdown.get("state") == "queued":
             if time.monotonic() >= _global_shutdown["expires"]:
                 _global_shutdown["state"] = "expired"
@@ -114,7 +129,37 @@ def status(cfg):
     return {"online": online(), "seen": int(state["seen"]), "name": state["name"], "ip": state["ip"],
             "mac": cfg.get("pc_mac", ""), "waking": bool(state["waking"] and time.time() - state["waking"] < 120),
             "last": state["last"], "rgb": state["rgb"],
-            "metrics": pc_metrics.status(state.get("metrics"), online())}
+            "metrics": pc_metrics.status(state.get("metrics"), online()),
+            "monitors": pc_displays.status(state.get("monitors"),online())}
+
+
+def monitor_command(data):
+    if not isinstance(data,dict) or not isinstance(data.get("action"),str) or data["action"] not in {"apply","confirm","revert"}:
+        raise ValueError("Comando de telas inválido")
+    current=pc_displays.status(state.get("monitors"),online())
+    if not current["ready"]:
+        raise RuntimeError("O aplicativo Windows precisa estar conectado e atualizado.")
+    action=data["action"]
+    request={"action":action,"request_id":uuid.uuid4().hex,"expires":time.time()+20}
+    if action=="apply":
+        preset=next((p for p in current["presets"] if p["id"]==data.get("preset_id")),None)
+        if not preset or not preset["can_apply"]:raise ValueError("Esta combinação de telas está indisponível.")
+        request["preset_id"]=preset["id"]
+    else:
+        change=current["change"]
+        if data.get("change_id")==change.get("id") and action=="confirm" and change.get("state") in {"confirm","saving","kept"}:
+            return "Confirmação já recebida pelo Windows."
+        if change.get("state")!="preview" or data.get("change_id")!=change.get("id"):
+            raise ValueError("Esta troca já terminou ou foi revertida.")
+        if action=="confirm" and time.time()>=change.get("expires_at",0):raise ValueError("O prazo para confirmar terminou.")
+        request["change_id"]=change["id"]
+    with _lock:
+        if _monitor_pending and _monitor_pending["expires"]>time.time():
+            if action in {"confirm","revert"} and _monitor_pending.get("action")==action and _monitor_pending.get("change_id")==request.get("change_id"):
+                return "Confirmação já enviada."
+            raise RuntimeError("Aguarde a entrega do comando anterior.")
+        _monitor_pending.clear();_monitor_pending.update(request)
+    return "Pedido enviado ao Windows."
 
 
 def queue_global_shutdown(job_id):

@@ -23,6 +23,12 @@ rm -rf "$APP"
 cp -r gamehub "$APP"
 chown -R root:root "$APP"
 
+# O serviço pode solicitar apenas este comando fixo, sem argumentos.
+install -o root -g root -m 755 gamehub-reboot /usr/local/sbin/gamehub-reboot
+printf '%s\n' "$USER_NAME ALL=(root) NOPASSWD: /usr/local/sbin/gamehub-reboot \"\"" > /etc/sudoers.d/gamehub-reboot
+chmod 440 /etc/sudoers.d/gamehub-reboot
+visudo -cf /etc/sudoers.d/gamehub-reboot
+
 # Servidor: busca os dados e serve o painel na porta 8080.
 cat > /etc/systemd/system/gamehub.service <<EOF
 [Unit]

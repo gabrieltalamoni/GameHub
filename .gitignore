@@ -7,3 +7,30 @@ build/
 *.log
 .DS_Store
 Thumbs.db
+
+# Artefatos de compilação e dados locais
+dist/
+*.exe
+*.bin
+*.db
+*.db-*
+.env
+config.json
+ps5_credentials.json
+xbox_oauth.json
+psn_token.json
+state.json
+energy.json
+*.key
+*.pem
+
+tuya_cloud_pause.json
+
+# Configuração local e cópias de segurança
+.env.*
+!.env.example
+gamehub.ini
+config.ini
+backup/
+*.zip
+*.tgz
