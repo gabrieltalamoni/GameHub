@@ -1,0 +1,4 @@
+# API local, com identificação passiva e uma tentativa de autenticação.
+tplinkrouterc6u==5.43.0
+pycryptodome==4.6.0
+macaddress==2.0.2

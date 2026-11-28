@@ -16,6 +16,7 @@ if ! test -x /opt/gamehub-venv/bin/python; then
   }
 fi
 /opt/gamehub-venv/bin/python -m pip install -r requirements-consoles.lock
+/opt/gamehub-venv/bin/python -m pip install -r requirements-network.txt
 
 install -d -o "$USER_NAME" -g "$USER_NAME" "$DATA"
 chmod 700 "$DATA"

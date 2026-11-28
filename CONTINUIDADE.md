@@ -1,6 +1,6 @@
 # GameHub — documento de continuidade
 
-Estado em **2026-11-28**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
+Estado em **2026-11-28**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-REDE-2026-11-28.md**, com a aba Rede instalada e aguardando o cadastro da senha local do AX53 para validar os dados reais. Atualização anterior: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
 
 Repositório privado no GitHub: **https://github.com/gabrieltalamoni/GameHub**, remoto `origin`, branch `master`. O histórico local anterior foi preservado; a versão instalada e o guia foram registrados e enviados em 28/11/2026. `AGENTS.md` é o mapa curto para começar as próximas tarefas.
 
@@ -97,6 +97,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - Toque real nos chips e barras da Guition (verificado só por renderização).
 
 ### Incompletas
+- **Rede AX53 + EX511:** API e aba web instaladas. Protocolo SG do AX53 identificado em 192.168.3.1 sem login. O dono deve cadastrar a senha local em Rede → Conectar roteador; lista real e contadores ainda não validados. Consultas a cada 60 segundos; falha de autenticação pausa novas tentativas. Ver ATUALIZACAO-REDE-2026-11-28.md.
+
 - **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
 - Comando de **desligar a TV**: o Pi responde ok, a TV continua ligada.
@@ -155,7 +157,7 @@ Logs: `sudo journalctl -u gamehub -f`. Backup feito em 25/11: `/opt/gamehub-back
 ```bash
 cd pi && python -m unittest discover -s tests -q
 ```
-**144 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
+**155 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
 
 ### Guition
 ```bash

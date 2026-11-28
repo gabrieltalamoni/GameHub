@@ -27,6 +27,7 @@ import weather
 import energy_history
 import temperature_history
 import system_control
+import network_monitor
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -575,6 +576,22 @@ def api_refresh():
     return jsonify(ok=True)
 
 
+@app.route("/api/network", methods=["GET"])
+def api_network_get():
+    return jsonify(network_monitor.status(cfg))
+
+
+@app.route("/api/network/config", methods=["GET", "POST"])
+def api_network_config():
+    if request.method == "GET":
+        return jsonify(network_monitor.settings(cfg))
+    try:
+        settings = network_monitor.configure(cfg, request.get_json(silent=True))
+        return jsonify(ok=True, settings=settings)
+    except ValueError as error:
+        return jsonify(ok=False, message=str(error)), 400
+
+
 @app.route("/api/config", methods=["GET"])
 def api_config_get():
     out = {}
@@ -752,6 +769,7 @@ lights.on_scene = lambda name: pc.queue(pc.rgb_cmd(colors=lights.COLORS, **light
 
 def main():
     consoles.start(cfg)
+    threading.Thread(target=network_monitor.loop, args=(lambda: cfg,), daemon=True).start()
     threading.Thread(target=fetch_loop, daemon=True).start()
     threading.Thread(target=fetchers.switch1_loop, args=(lambda: cfg.get("sw1_ip", ""),), daemon=True).start()
     threading.Thread(target=sw1_watch, daemon=True).start()

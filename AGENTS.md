@@ -10,6 +10,7 @@
 ## Mapa
 
 - `pi/gamehub/app.py`: API Flask e rotinas do servidor.
+- `pi/gamehub/network_monitor.py`: leitura local do AX53/EasyMesh, cache de um minuto e senha privada. Falha de autenticação pausa a coleta até nova configuração.
 - `pi/gamehub/static/`: site, Casa e interface para TV.
 - `pi/gamehub/tuya.py`: Tuya e cache; `temperature_history.py` e `energy_history.py`: históricos SQLite.
 - `pi/gamehub/lights.py`, `consoles.py`, `tv.py`, `shutdown_all.py`: dispositivos e cenas.

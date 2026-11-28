@@ -333,3 +333,15 @@ body.tv .tab { padding: 1.4em 1.6em 1em; overflow: hidden; }
 .shutdown-choice span { min-width: 0; overflow-wrap: anywhere; }
 [data-shutdown-selected] { margin-top: 1em; }
 @media (max-width: 440px) { .shutdown-scenes { grid-template-columns: 1fr; } }
+
+/* Rede: cartões e lista de aparelhos. */
+.network-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.network-heading h2 { margin:0; }
+.network-summary { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin:16px 0; }
+.network-nodes { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:16px 0; }
+.network-table { overflow-x:auto; }
+.network-table table { width:100%; border-collapse:collapse; }
+.network-table th,.network-table td { padding:14px 10px; text-align:left; border-bottom:1px solid var(--line,#333); vertical-align:top; }
+.network-table td { overflow-wrap:anywhere; }
+#network .card { min-width:0; padding:20px; }
+@media(max-width:600px) { .network-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .network-heading { align-items:flex-start; flex-direction:column; } }
