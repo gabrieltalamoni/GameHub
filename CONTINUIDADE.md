@@ -1,6 +1,6 @@
 # GameHub — documento de continuidade
 
-Estado em **2026-11-26**. O projeto agora está em **Git** (`C:\Users\gabri\Desktop\novo gamehub`, branch `master`, último commit `7c596e8`). Este documento substitui o `CONTINUIDADE.md` de 2026-11-09, que descrevia a entrega em ZIP e uma pasta sem versionamento.
+Estado em **2026-11-28**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
 
 > Convenção: **✅ verificado** = visto funcionando numa sessão; **⚠️ não verificado** = implementado, mas não testado na prática.
 
@@ -58,9 +58,9 @@ pi/
     shutdown_all.py     desligar tudo, com exclusões e cancelamento
     static/             index.html+app.js+style.css (celular) · tv.html+tv.js+tv.css (TV)
                         casa.html+casa.js+casa.css (tela enxuta) · energy.js · temperatures.js
-  tests/                118 testes (unittest)
+  tests/                130 testes (unittest)
 firmware/Painel/        Guition ESP32-P4: Painel.ino, Model.h, board_hal, src/lcd, src/touch
-windows/                app nativo (não copiado para este repositório)
+windows/                app nativo recuperado, incluindo cenas, histórico e fontes do coletor
 ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 ```
 
@@ -78,6 +78,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - ✅ Previsão Open-Meteo (Tambaú, SP).
 - ✅ PC: Wake-on-LAN confirmado pelo dono; comandos chegam ao app do Windows.
 - ✅ LEDs do PC via OpenRGB.
+- ✅ **PS5 e Xbox Series X:** pareados; ciclos de repouso/suspensão e acionamento de rede foram confirmados pelo dono nas sessões anteriores. PS5 precisa de repouso e rede habilitada para acordar; Xbox configurado em Suspensão e Sempre ativo. Os drivers e as credenciais existentes foram preservados.
+- ✅ **Cenas:** Ligar à esquerda e Desligar à direita, dez grupos, seleção individual e Desligar tudo. LED TV e mesa por RF e Led total com Power alternante continuam fora das cenas seguras.
 - ✅ **Histórico de temperaturas**: 15 dias, mínima/máxima com horário, em dias de São Paulo. No site, na Guition e no Windows. Retenção de 30 dias.
 - ✅ **Histórico de consumo**: total diário por tomada em `energy_daily`, 90 dias guardados e 15 exibidos, custo pela `tarifa` (1,15). Em `/api/energy`, `/api/state`, `/api/panel`, no site (aba Histórico → Consumo) e na Guition.
 - ✅ **Tela enxuta `/casa`**: clima, temperatura da casa, energia de hoje, luzes acesas, janelas e portões. Escala por `--u = min(1vw, 1.7778vh)`, medida em 1920x1080, 3840x2160 e 3840x1600 sem overflow.
@@ -93,16 +95,18 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - Toque real nos chips e barras da Guition (verificado só por renderização).
 
 ### Incompletas
-- **Controle RF/IR Tuya** (hub "Controle Universal"): hub fora do ar e serviço IR Control Hub não autorizado.
+- **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
+- **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
 - Comando de **desligar a TV**: o Pi responde ok, a TV continua ligada.
 - Teclas da TV: funcionaram em alguns momentos (Home) e não em outros.
 
 ### Não iniciadas
 - Câmera / DVR Intelbras.
-- Xbox Series X (exige app no Azure).
 - Integração com Alexa ou Google Home.
 
 ## 5. Problemas conhecidos
+
+**Em 27/11/2026:** a Tuya retornou IoT Core trial quota is exhausted. As leituras atuais estão indisponíveis até liberar a cota; os históricos locais continuam acessíveis. A primeira recuperação com a paginação corrigida depende dessa liberação.
 
 1. **`gamehub.local` resolve para IPv6 link-local no Windows** → ~2 s por requisição. Usar o IP.
 2. **IP do Pi por DHCP:** hoje **192.168.3.107** (cabo). Achar por `arp -a` e o MAC `b8-27-eb` (Raspberry Pi Foundation). Sugestão: reserva de DHCP.
@@ -120,13 +124,20 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 
 ## 6. Decisões técnicas e restrições
 
+- Economia Tuya: estados a cada cinco minutos; catálogo IR a cada seis horas; eventos em cache por uma hora ou 15 minutos após mudanças. Temperaturas da Casa usam o banco local.
+- Cota esgotada: a camada de nuvem pausa por seis horas e salva a pausa em tuya_cloud_pause.json; reiniciar não recomeça as tentativas. Atualização manual permite testar após liberar a cota.
+- Energia é estimada com amostras de cinco minutos; não somar períodos offline longos. Históricos continuam mostrando lacunas como sem registro.
+
 - Pi é o **cérebro**; celular, TV, Guition e Windows só consomem a API. Sem Home Assistant.
 - Sem build de frontend. **Nada de `filter: blur` CSS** na TV da sala (quebra no GPU do Pi).
 - Imagens sempre pelo proxy `/img`; novos hosts entram em `IMG_HOSTS`.
 - Segredos só no `config.json` do Pi; `/api/config` devolve segredos apenas como booleanos.
 - Portões e fechaduras (`SECURITY_CATS`) nunca recebem comando.
 - Dias e horários sempre em `America/Sao_Paulo` (`temperature_history.TZ`), nunca no fuso do sistema.
-- Retenção e importação rodam fora do laço crítico da Tuya (thread própria, purge diário).
+- Importação de temperaturas em thread própria, tentativas com intervalo mínimo de 24 horas e até três páginas por sensor por passagem. Cursor e limites do intervalo ficam no SQLite; last_end avança só ao concluir todo o intervalo. Uma primeira passagem refaz a janela disponível para reparar marcadores da versão anterior.
+- Purge de temperaturas uma vez por dia, com índice por data; retenção de 30 dias.
+- Consumo: has_data distingue registro de 0 kWh de ausência de linha diária. Site, /casa e Guition mostram sem registro nas lacunas. Totais somam somente registros disponíveis e são estimativas da integração de potência; não representam medição contínua durante períodos offline.
+- Windows recuperado com o mesmo código da última versão instalada: monitoramento atual do PC, histórico de temperaturas e cenas. O histórico de consumo novo continua no site e na Guition; não foi adicionado à interface nativa nesta revisão.
 - Acesso SSH só por chave (`~/.ssh/gamehub_pi`), usuário `gamehub`.
 
 ## 7. Comandos
@@ -142,7 +153,7 @@ Logs: `sudo journalctl -u gamehub -f`. Backup feito em 25/11: `/opt/gamehub-back
 ```bash
 cd pi && python -m unittest discover -s tests -q
 ```
-118 testes, 108 ok. Os 10 erros são de `test_consoles` por falta do módulo `ps5_remoteplay` no Windows — limitação do ambiente, não do código.
+**144 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
 
 ### Guition
 ```bash
@@ -180,9 +191,13 @@ TV em **192.168.3.172**, `TCL Smart TV Pro`, pareada.
 
 🔒 = segredo (`SECRET_FIELDS` em `store.py`).
 
-## 9. Próxima tarefa
+## 9. Organização e próxima tarefa
 
-Nenhuma pendente por decisão do dono. Candidatas, em ordem sugerida:
+A pasta principal é este repositório. `AGENTS.md` fornece o mapa curto para as próximas alterações; `README.md` reúne os pontos de entrada. As mudanças instaladas até 28/11/2026 estão registradas no Git como versão estável. Para as próximas melhorias, usar commits por tarefa e atualizar este documento; evitar reconstruir o contexto pela conversa inteira.
+
+O executável iniciado pelo Windows permanece na pasta antiga, conforme a nota ATUALIZACAO-PI-TELAS-2026-11-28.md. Essa exceção de instalação não muda a pasta principal das fontes.
+
+As correções de paginação, distinção entre ausência/zero e recuperação das fontes Windows foram concluídas nesta revisão. Candidatas para a próxima melhoria:
 
 1. **Snapshot do DVR Intelbras** no cartão da casa (`/api/camera/<canal>.jpg` + `<img>` trocando a cada 1–2 s). Precisa do IP e do usuário do DVR; a senha vai pela página Config.
 2. **Filtro de picos** nas leituras de temperatura (uma leitura falsa dentro de −50…100 °C vira a máxima do dia).
