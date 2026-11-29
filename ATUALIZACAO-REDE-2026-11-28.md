@@ -35,6 +35,12 @@ Falha na autenticação pausa novas tentativas, inclusive após reiniciar o serv
 - Backup antes da instalação: `/var/backups/gamehub-before-rede-20261128-160803.tgz`.
 - Backup antes dos campos de download/upload: `/var/backups/gamehub-before-rede-rates-20261128-161019.tgz`.
 
-**Pendente:** o dono cadastrar a senha local no GameHub para verificar a lista real, o EX511 e os contadores fornecidos pelo seu firmware. Ainda não há tela dedicada dessa integração na Guition nem no aplicativo Windows; a primeira etapa está no site, acessível também pelo navegador do PC.
+**Funcionamento confirmado pelo dono.** Em 29/11/2026, o cache do Pi informou 31 aparelhos com taxas de download/upload e contadores de tráfego acumulado. Ainda não há tela dedicada dessa integração na Guition nem no aplicativo Windows; a primeira etapa está no site, acessível também pelo navegador do PC.
 
 Nenhuma configuração de Wi-Fi, mesh, DHCP ou firmware foi alterada. A economia Tuya foi preservada.
+
+## Ordenação — 29/11/2026
+
+A lista começa pelo maior uso atual, somando download e upload. Em Ordenar por, também é possível escolher o maior tráfego acumulado. Ambas as opções seguem do maior para o menor, com desempate pelo nome e valores indisponíveis no final. A escolha fica salva no navegador e continua nas atualizações da lista.
+
+A ordenação usa os dados já carregados; não cria novas consultas ao roteador. O período do contador acumulado continua sendo definido pelo firmware. Interface verificada em celular e desktop, incluindo mudança de opção, persistência e leituras ausentes.

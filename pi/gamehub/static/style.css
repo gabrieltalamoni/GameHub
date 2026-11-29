@@ -345,3 +345,8 @@ body.tv .tab { padding: 1.4em 1.6em 1em; overflow: hidden; }
 .network-table td { overflow-wrap:anywhere; }
 #network .card { min-width:0; padding:20px; }
 @media(max-width:600px) { .network-summary { grid-template-columns:repeat(2,minmax(0,1fr)); } .network-heading { align-items:flex-start; flex-direction:column; } }
+
+.network-order { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px 0; }
+.network-order label { flex:none; }
+.network-order select { flex:1 1 240px; min-width:0; width:auto; max-width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line,#333); border-radius:10px; padding:10px; font:inherit; }
+.network-order span { font-size:.85em; }
