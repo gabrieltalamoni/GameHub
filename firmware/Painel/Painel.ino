@@ -12,6 +12,7 @@
 
 #include "board_hal.h"
 #include "Model.h"
+#include "PanelOta.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -34,12 +35,22 @@ struct Settings {
   String pi = "gamehub.local";   // nome ou IP do Raspberry Pi
   String piIp = "192.168.3.107"; // último IP que funcionou
   int    bright = 80;            // %
-  int    dimMin = 3;             // minutos sem toque até escurecer (0 = nunca)
   bool   flip = false;
   bool   panelV2 = true;
 } cfgS;
 
 static Preferences prefs;
+static PanelOta panelOta;
+static Tab tab = T_CASA;
+static constexpr uint32_t IDLE_CLOCK_MS = 15UL * 60UL * 1000UL;
+static bool idleClock = false;
+static uint32_t lastInteractionAt = 0;
+static LGFX_Sprite* cameraSprite = nullptr;
+static int cameraSelected = 1;
+static String cameraRequestedPath, cameraMessage;
+static bool cameraPending = false;
+static uint32_t cameraRequestedAt = 0, cameraImageAt = 0;
+
 
 static void loadSettings() {
   prefs.begin("painel", true);
@@ -48,7 +59,6 @@ static void loadSettings() {
   cfgS.pi      = prefs.getString("pi", cfgS.pi);
   cfgS.piIp    = prefs.getString("piip", cfgS.piIp);
   cfgS.bright  = prefs.getInt("bright", cfgS.bright);
-  cfgS.dimMin  = prefs.getInt("dim", cfgS.dimMin);
   cfgS.flip    = prefs.getBool("flip", false);
   cfgS.panelV2 = prefs.getBool("v2", true);
   prefs.end();
@@ -97,7 +107,6 @@ static void saveSettings() {
   prefs.putString("pi", cfgS.pi);
   prefs.putString("piip", cfgS.piIp);
   prefs.putInt("bright", cfgS.bright);
-  prefs.putInt("dim", cfgS.dimMin);
   prefs.putBool("flip", cfgS.flip);
   prefs.putBool("v2", cfgS.panelV2);
   prefs.end();
@@ -211,6 +220,10 @@ static bool parsePanel(const String& body, PanelData& p) {
   }
   JsonObject w = doc["weather"];
   p.wOk = w["ok"] | false;
+  p.wAt = w["at"] | 0L;
+  p.cameraConfigured = (doc["camera"]["configured"] | false) && !(doc["camera"]["paused"] | false);
+  for (int channel : doc["camera"]["channels"].as<JsonArray>())
+    if(channel>=1 && channel<=32) p.cameraChannels.push_back(channel);
   p.city = w["city"] | "";
   p.wTemp = w["now"]["temp"] | 0.0f;
   p.wText = w["now"]["text"] | "";
@@ -487,6 +500,7 @@ static void netTask(void*) {
   uint32_t lastFetch = 0, lastResolve = 0;
   int fails = 0;
   for (;;) {
+    if(panelOta.uploading) { delay(100); continue; }
     if (WiFi.status() != WL_CONNECTED) {
       netOk = false; netErr = "Sem Wi-Fi";
       xSemaphoreTake(dataMutex, portMAX_DELAY);
@@ -561,6 +575,7 @@ static void netTask(void*) {
     xSemaphoreTake(dataMutex, portMAX_DELAY);
     if (!imgWanted.empty()) { want = imgWanted.front(); imgWanted.erase(imgWanted.begin()); }
     xSemaphoreGive(dataMutex);
+    if (want.startsWith("/api/camera/") && (idleClock || tab!=T_CAMERAS)) { cameraPending=false; continue; }
     if (want.length()) {
       uint8_t* buf = nullptr;
       size_t len = 0;
@@ -709,6 +724,24 @@ static void processImages() {
   ready.swap(imgReady);
   xSemaphoreGive(dataMutex);
   for (auto& r : ready) {
+    if(r.path.startsWith("/api/camera/")) {
+      cameraPending=false;
+      if(r.path==cameraRequestedPath && tab==T_CAMERAS && !idleClock) {
+        if(r.buf) {
+          if(!cameraSprite) {
+            cameraSprite=new LGFX_Sprite(&display); cameraSprite->setPsram(true); cameraSprite->setColorDepth(16);
+            if(!cameraSprite->createSprite(832,468)) { delete cameraSprite; cameraSprite=nullptr; }
+          }
+          if(cameraSprite) {
+            cameraSprite->fillSprite(C_PANEL2);
+            if(cameraSprite->drawJpg(r.buf,r.len,0,0,832,468,0,0,0.0f,0.0f,middle_center)) { cameraImageAt=millis(); cameraMessage=""; }
+            else cameraMessage="A captura recebida não pôde ser exibida.";
+          }
+        } else cameraMessage="Captura indisponível. Confira o acesso na aba Câmeras do site.";
+        dirty=true;
+      }
+      free(r.buf); continue;
+    }
     for (auto& t : thumbs) {
       if (t.path != r.path || t.spr) continue;
       if (!r.buf) { t.bad = true; continue; }
@@ -748,8 +781,7 @@ static void drawCover(const String& path, int x, int y, int w, int h, uint32_t a
 //  Telas
 // ---------------------------------------------------------------------------
 
-static const char* TAB_NAMES[T_COUNT] = {"Casa", "Luzes", "LEDs", "PC", "TV", "Jogos", "Consoles", "Cenas", "Histórico", "Painel"};
-static Tab tab = T_CASA;
+static const char* TAB_NAMES[T_COUNT] = {"Casa", "Luzes", "LEDs", "PC", "TV", "Jogos", "Consoles", "Cenas", "Histórico", "Painel", "Câmeras"};
 static String toastMsg;
 static uint32_t toastAt = 0;
 static String confirmKey;            // botão que pediu "toque de novo para confirmar"
@@ -1656,24 +1688,11 @@ static void drawPCMonitors() {
 }
 static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
 
-static void drawPanelControl() {
-  text("Painel · Raspberry Pi",PAD,TOP_H+28,F_L,C_TEXT);
-  card(PAD,TOP_H+104,W-PAD*2,370);
-  text("Reiniciar o servidor GameHub",PAD+32,TOP_H+134,F_L,C_TEXT);
-  text("O painel ficará sem conexão durante o reinício e voltará a se conectar.",PAD+32,TOP_H+204,F_M,C_DIM,W-PAD*2-64);
-  bool ready=netOk && millis()-D.gotAt<15000 && D.piRebootReady && !commandBusy;
-  bool asking=confirmKey=="pi-reboot" && millis()-confirmAt<5000;
-  String token=D.piToken;
-  drawButton(PAD+32,TOP_H+282,480,88,asking ? "Confirmar reinício do Pi?" : "Reiniciar Pi",
-    asking ? C_ALERT : C_ACCENT,ready ? C_TEXT : C_FAINT,[token,ready](){
-      if(ready && confirmed("pi-reboot"))
-        sendCommand("/api/system/reboot","{\"confirmed\":true,\"token\":"+jsonStr(token)+"}");
-    },F_M);
-  text(D.piRebootPending ? "Reinício solicitado..." : D.piError, PAD+32,TOP_H+402,F_S,C_DIM,W-PAD*2-64);
-}
+#include "PanelScreens.h"
 
 static void render() {
   buttons.clear();
+  if(idleClock) { drawIdleClock(); present(); dirty=false; return; }
   for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
   drawTop();
   if (apMode) {
@@ -1690,6 +1709,7 @@ static void render() {
     else if (tab == T_SHUTDOWN) drawShutdown();
     else if (tab == T_HISTORY) drawHistory();
     else if (tab == T_PANEL) drawPanelControl();
+    else if (tab == T_CAMERAS) drawCameras();
     else if (tab == T_TV) drawTV();
     else if (tab == T_LEDS) drawLeds();
     else drawJogos();
@@ -1730,7 +1750,7 @@ static void handleRoot() {
        (cfgS.pass.length() ? "(salva - deixe vazio para manter)" : "") + "'>";
   h += "<label>Endereço do Raspberry Pi</label><input name=pi value=\"" + htmlEscape(cfgS.pi) + "\" placeholder='gamehub.local'>";
   h += "<label>Brilho da tela (%)</label><input name=bright type=number min=5 max=100 value=" + String(cfgS.bright) + ">";
-  h += "<label>Escurecer após (minutos sem toque, 0 = nunca)</label><input name=dim type=number min=0 max=120 value=" + String(cfgS.dimMin) + ">";
+  h += "<p>Após 15 minutos sem toque, a Guition mostra o relógio com clima. Toque para voltar.</p><p><a href=/ota style='color:#66c0f4'>Atualizar firmware pela rede</a></p>";
   h += String("<label><input type=checkbox name=flip style='width:auto'") + (cfgS.flip ? " checked" : "") + "> Tela de cabeça para baixo</label>";
   h += F("<button>Salvar e reiniciar</button></form>");
   if (scanText.length()) h += "<h3>Redes que o painel enxerga</h3><ul style='color:#8b93a7'>" + scanText + "</ul>"
@@ -1743,7 +1763,6 @@ static void handleSave() {
   if (web.arg("pass").length()) cfgS.pass = web.arg("pass");
   if (web.arg("pi").length()) cfgS.pi = web.arg("pi");
   cfgS.bright = constrain(web.arg("bright").toInt(), 5, 100);
-  cfgS.dimMin = constrain(web.arg("dim").toInt(), 0, 120);
   cfgS.flip = web.hasArg("flip");
   saveSettings();
   web.send(200, "text/html; charset=utf-8", "<meta charset=utf-8><p style='font-family:system-ui'>Salvo! O painel vai reiniciar.</p>");
@@ -1887,17 +1906,22 @@ void setup() {
 
   dataMutex = xSemaphoreCreateMutex();
   startWifi();
+  lastInteractionAt=millis();
+  panelOta.setup(web,[](){return !commandBusy;},[](){dirty=true; if(panelOta.uploading)render();});
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-11-28-pi-telas-confirmacao\",\"tabs\":") + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-11-29-ota-relogio-cameras-r2\",\"tabs\":") + String(T_COUNT) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
              ",\"monitor_state\":" + jsonStr(D.monitorState) +
-             ",\"monitor_left\":" + String(max(0L,(long)ceilf(D.monitorRemaining-(millis()-D.gotAt)/1000.0f))) + "}");
+             ",\"monitor_left\":" + String(max(0L,(long)ceilf(D.monitorRemaining-(millis()-D.gotAt)/1000.0f))) +
+             ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
   web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)
+    idleClock=false; lastInteractionAt=millis();
+    if(web.hasArg("relogio") && web.arg("relogio")=="1")showIdleClock();
     if (web.hasArg("telas")) pcScreensView = web.arg("telas").toInt() != 0;
     if (web.hasArg("consumo")) historyEnergy = web.arg("consumo").toInt() != 0;
     if (web.hasArg("dia")) historyDay = energyDay = constrain(web.arg("dia").toInt(), 0, 14);
@@ -1920,27 +1944,27 @@ void setup() {
 void loop() {
   static bool touching = false;
   static int sx = 0, sy = 0;
-  static uint32_t lastTouch = millis(), lastMinute = 0, lastStatus = 0;
-  static bool dimmed = false;
+  static uint32_t lastMinute = 0, lastStatus = 0;
+  static bool consumeTouch = false;
 
   Board.update();
   auto t = Board.Touch.getDetail();
-  if (t.wasPressed()) { touching = true; sx = t.x; sy = t.y; }
+  if (t.wasPressed()) {
+    touching=true; sx=t.x; sy=t.y; lastInteractionAt=millis();
+    consumeTouch=idleClock;
+    if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
+  }
   else if (touching && !t.held) {
     touching = false;
-    lastTouch = millis();
-    if (dimmed) {                       // o primeiro toque só acende a tela
-      dimmed = false;
-      display.setBrightness(cfgS.bright * 255 / 100);
-    } else {
+    lastInteractionAt=millis();
+    if(consumeTouch) { consumeTouch=false; } else {
       for (auto& b : buttons)
         if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx; tapY = sy; b.fn(); dirty = true; break; }
     }
   }
-  if (cfgS.dimMin > 0 && !dimmed && millis() - lastTouch > (uint32_t)cfgS.dimMin * 60000) {
-    dimmed = true;
-    display.setBrightness(max(8, cfgS.bright * 255 / 100 / 6));
-  }
+  if(!apMode && !idleClock && !touching && !panelOta.active() && !panelOta.uploading && !commandBusy &&
+     (uint32_t)(millis()-lastInteractionAt)>=IDLE_CLOCK_MS) { idleClock=true; confirmKey=""; dirty=true; }
+  if(panelOta.tick())dirty=true;
 
   String message;
   xSemaphoreTake(dataMutex, portMAX_DELAY);
@@ -1949,20 +1973,23 @@ void loop() {
   xSemaphoreGive(dataMutex);
   if (message.length()) toast(message);
   static uint32_t lastConsoleTick = 0;
-  if ((tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC) && millis() - lastConsoleTick > 1000) {
+  if ((tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC || tab == T_PANEL || tab == T_CAMERAS) && millis() - lastConsoleTick > 1000) {
     lastConsoleTick = millis(); dirty = true;
   }
 
   web.handleClient();
   if (apMode) dns.processNextRequest();
 
-  // Comandos pelo cabo USB: "tela" (foto da tela), "aba N" (trocar aba), "consumo 0|1" (Temperaturas/Consumo)
-  if (Serial.available()) {
-    String c = Serial.readStringUntil('\n');
-    c.trim();
-    if (c.startsWith("aba ")) { tab = (Tab)constrain(c.substring(4).toInt(), 0, T_COUNT - 1); render(); Serial.println("ok"); }
-    else if (c.startsWith("consumo ")) { historyEnergy = c.substring(8).toInt() != 0; render(); Serial.println("ok"); }
-    else if (c.startsWith("tela")) serialScreenshot(c.length() > 5 ? constrain(c.substring(5).toInt(), 1, 4) : 4);
+  // Comandos de diagnóstico pelo USB (não expor o código no HTTP).
+  if(Serial.available()) {
+    String command=Serial.readStringUntil('\n'); command.trim();
+    if(command=="ota" && !commandBusy) {
+      tab=T_PANEL; idleClock=false; lastInteractionAt=millis(); panelOta.enable();
+      Serial.println("OTA_CODE="+panelOta.code()); dirty=true;
+    } else if(command=="relogio")showIdleClock();
+    else if(command.startsWith("aba ")) { idleClock=false; lastInteractionAt=millis(); tab=(Tab)constrain(command.substring(4).toInt(),0,T_COUNT-1); dirty=true; }
+    else if(command.startsWith("consumo ")) { historyEnergy=command.substring(8).toInt()!=0; dirty=true; }
+    else if(command.startsWith("tela"))serialScreenshot(command.length()>5?constrain(command.substring(5).toInt(),1,4):4);
   }
 
   // Modo configuração: continua tentando a rede de casa; quando ela volta, reinicia normal.
@@ -2003,7 +2030,7 @@ void loop() {
     dirty = true;
   }
   processImages();
-  if (millis() - lastMinute > 30000) { lastMinute = millis(); dirty = true; }   // relógio e "há X min"
+  if (millis() - lastMinute > (idleClock ? 1000 : 30000)) { lastMinute = millis(); dirty = true; }   // relógio e "há X min"
   if (toastMsg.length() && millis() - toastAt > 4000) { toastMsg = ""; dirty = true; }
   if (confirmKey.length() && millis() - confirmAt > 5000) { confirmKey = ""; dirty = true; }
   if (millis() - lastStatus > 30000) {

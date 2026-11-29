@@ -33,6 +33,8 @@ struct PanelData {
   bool ok = false;
   long piTime = 0;
   uint32_t gotAt = 0;
+  bool cameraConfigured = false; std::vector<int> cameraChannels;
+  long wAt = 0;
   bool wOk = false; String city, wText; float wTemp = 0; std::vector<Day> days;
   std::vector<Temp> temps; std::vector<Door> doors; std::vector<Plug> plugs;
   bool hasMotion = false; String motionName; long lastSeen = 0; std::vector<long> motionToday;
@@ -80,5 +82,5 @@ struct Button { int x, y, w, h; std::function<void()> fn; };
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 
-enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_PANEL, T_COUNT };
+enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_PANEL, T_CAMERAS, T_COUNT };
 

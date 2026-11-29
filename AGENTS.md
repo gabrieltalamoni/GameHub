@@ -10,6 +10,7 @@
 ## Mapa
 
 - `pi/gamehub/app.py`: API Flask e rotinas do servidor.
+- `pi/gamehub/camera.py`: snapshots Digest do DVR, cache em memória e senha privada; captura sob demanda.
 - `pi/gamehub/network_monitor.py`: leitura local do AX53/EasyMesh, cache de um minuto e senha privada. Falha de autenticação pausa a coleta até nova configuração.
 - `pi/gamehub/static/`: site, Casa e interface para TV.
 - `pi/gamehub/tuya.py`: Tuya e cache; `temperature_history.py` e `energy_history.py`: históricos SQLite.
@@ -26,6 +27,7 @@
 - Preservar a economia Tuya: estados a cada 5 minutos, catálogo IR a cada 6 horas, importação de temperatura limitada e pausa persistente de 6 horas quando esgota a cota.
 - Histórico de temperaturas de 15 dias inclui sensores da casa; não incluir sensores do PC.
 - Reiniciar Pi aparece somente na Guition, com confirmação. Não reiniciar equipamentos como teste automático.
+- Guition usa relógio com clima após 15 minutos sem toque; o primeiro toque apenas retorna ao painel. Atualizações de firmware agora podem usar OTA, com janela local e código temporário. A partição ativa pode ser app1; não presumir que gravar app0 pelo USB atualiza o aplicativo em execução.
 - Presets usam os três monitores físicos; excluir VDD. Preservar confirmação de 30 segundos e reversão em processo independente.
 - Preservar a calibração da tela 2160×1440 do Pi e as credenciais existentes.
 - Segredos e dados de execução ficam fora do Git. Nunca imprimir tokens, chaves, senhas ou arquivos privados.

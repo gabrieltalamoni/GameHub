@@ -1,6 +1,6 @@
 # GameHub — documento de continuidade
 
-Estado em **2026-11-29**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-REDE-2026-11-28.md**, com a aba Rede conectada ao AX53 e ao EX511. O dono confirmou o funcionamento; em 29/11 foram lidos 31 aparelhos com taxas e contadores de tráfego. A lista permite ordenar por maior uso atual (download + upload) ou maior tráfego acumulado, com preferência salva no navegador. Atualização anterior: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
+Estado em **2026-11-29**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-OTA-RELOGIO-CAMERAS-2026-11-29.md**. Guition com OTA testada por envio real e relógio com clima após 15 minutos sem toque; DVR MHDX localizado em 192.168.3.25, com cadastro privado e visualização de snapshots no site e na Guition. O cadastro das credenciais do DVR ainda depende do dono. A ordenação da aba Rede e sua confirmação estão em **ATUALIZACAO-REDE-2026-11-28.md**. Atualização anterior: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
 
 Repositório privado no GitHub: **https://github.com/gabrieltalamoni/GameHub**, remoto `origin`, branch `master`. O histórico local anterior foi preservado; a versão instalada e o guia foram registrados e enviados em 28/11/2026. `AGENTS.md` é o mapa curto para começar as próximas tarefas.
 
@@ -73,6 +73,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 ## 4. Situação das funcionalidades
 
 ### Concluídas e verificadas
+- ✅ **OTA da Guition:** firmware recebido pela rede, nova versão `2026-11-29-ota-relogio-cameras-r2` iniciou em `app1`. Envio sem código e arquivo de outro chip foram recusados. A janela de autorização abre pelo painel por cinco minutos; não há rota HTTP para abri-la.
+- ✅ **Relógio com clima:** visual conferido por captura da tela física. Temporizador fixo de 15 minutos sem toque; primeiro toque retorna à aba anterior e é consumido. O decurso completo de 15 minutos e o toque físico ainda não foram confirmados pelo dono.
 - ✅ **Rede AX53 + EX511:** o dono confirmou o funcionamento. Leitura de 31 aparelhos com download/upload e tráfego acumulado em 29/11/2026. Ordenação por maior uso atual ou maior tráfego, salva no navegador. Consultas locais a cada minuto; credenciais privadas no Pi. Ver ATUALIZACAO-REDE-2026-11-28.md.
 - ✅ 6 plataformas buscando dados; MiSTer só com simulador.
 - ✅ TV da sala: telas Casa, Painel, Foco, Conquistas, Galeria, Semana, Relógio; presets pelo celular.
@@ -98,6 +100,7 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - Toque real nos chips e barras da Guition (verificado só por renderização).
 
 ### Incompletas
+- **DVR Intelbras MHDX:** snapshot HTTP respondeu 401 Digest em 192.168.3.25. API/cache e abas Câmeras instaladas; aguarda o dono cadastrar usuário, senha e canais pelo site. Não afirmar que a imagem real foi validada antes desse cadastro.
 
 - **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
@@ -105,7 +108,6 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - Teclas da TV: funcionaram em alguns momentos (Home) e não em outros.
 
 ### Não iniciadas
-- Câmera / DVR Intelbras.
 - Integração com Alexa ou Google Home.
 
 ## 5. Problemas conhecidos
@@ -157,7 +159,7 @@ Logs: `sudo journalctl -u gamehub -f`. Backup feito em 25/11: `/opt/gamehub-back
 ```bash
 cd pi && python -m unittest discover -s tests -q
 ```
-**155 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
+**165 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
 
 ### Guition
 ```bash
