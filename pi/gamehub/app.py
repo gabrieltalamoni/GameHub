@@ -591,6 +591,26 @@ def api_camera_config():
         return jsonify(ok=False, message=str(error)), 400
 
 
+@app.route("/api/camera/mosaic.jpg", methods=["GET"])
+def api_camera_mosaic():
+    try:
+        at, image, busy, refresh_in, failed = camera.mosaic_snapshot(cfg)
+        result = send_file(io.BytesIO(image), mimetype="image/jpeg", max_age=0)
+        result.headers["Cache-Control"] = "no-store"
+        result.headers["X-Snapshot-At"] = str(at)
+        result.headers["X-Camera-Refreshing"] = "1" if busy else "0"
+        result.headers["X-Camera-Refresh-In"] = str(refresh_in)
+        result.headers["X-Camera-Failed"] = str(failed)
+        return result
+    except camera.CameraPending as error:
+        result = jsonify(ok=False, loading=True, message=str(error))
+        result.headers["X-Camera-Refreshing"] = "1"
+        result.headers["X-Camera-Refresh-In"] = "2"
+        return result, 503
+    except camera.CameraError as error:
+        return jsonify(ok=False, message=str(error)), 503
+
+
 @app.route("/api/camera/<int:channel>.jpg", methods=["GET"])
 def api_camera_snapshot(channel):
     try:

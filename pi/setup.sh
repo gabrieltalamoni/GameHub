@@ -17,6 +17,7 @@ if ! test -x /opt/gamehub-venv/bin/python; then
 fi
 /opt/gamehub-venv/bin/python -m pip install -r requirements-consoles.lock
 /opt/gamehub-venv/bin/python -m pip install -r requirements-network.txt
+/opt/gamehub-venv/bin/python -m pip install --no-user --only-binary=:all: -r requirements-camera.txt
 
 install -d -o "$USER_NAME" -g "$USER_NAME" "$DATA"
 chmod 700 "$DATA"

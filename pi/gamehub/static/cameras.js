@@ -1,54 +1,73 @@
-let cameraData = null, cameraChannel = 0, cameraBusy = false, cameraConfigOpen = false, cameraObjectURL = null;
-let cameraViewGeneration = 0;
+let cameraData=null, cameraBusy=false, cameraConfigOpen=false, cameraObjectURL=null;
+let cameraViewGeneration=0, cameraNextAt=0, cameraTimer=null;
 function clearCameraPreview() {
   cameraViewGeneration++;
-  if(cameraObjectURL) URL.revokeObjectURL(cameraObjectURL);
+  clearTimeout(cameraTimer);cameraTimer=null;cameraNextAt=0;
+  if(cameraObjectURL)URL.revokeObjectURL(cameraObjectURL);
   cameraObjectURL=null;
 }
+function scheduleCameras(delay) {
+  clearTimeout(cameraTimer);
+  cameraNextAt=performance.now()+delay;
+  cameraTimer=setTimeout(drawCameras,delay);
+}
 async function drawCameras() {
-  if (cameraBusy || cameraConfigOpen) return;
-  cameraBusy = true;
-  const requestGeneration = cameraViewGeneration;
+  if(tab!=='cameras' || document.hidden || cameraConfigOpen) {clearTimeout(cameraTimer);return;}
+  if(cameraBusy)return;
+  if(performance.now()<cameraNextAt) {clearTimeout(cameraTimer);cameraTimer=setTimeout(drawCameras,cameraNextAt-performance.now());return;}
+  cameraBusy=true;
+  const generation=cameraViewGeneration;
+  const controller=new AbortController(), timeout=setTimeout(()=>controller.abort(),12000);
+  let delay=30000;
   try {
-    const response = await fetch('/api/camera');
-    if (!response.ok) throw Error('Não foi possível consultar o Pi.');
-    const data = await response.json();
-    if (tab !== 'cameras' || cameraConfigOpen || requestGeneration !== cameraViewGeneration) return;
-    cameraData = data;
-    if (!cameraData.channels.includes(cameraChannel)) cameraChannel = cameraData.channels[0];
-    if (!$('#camera-preview')) renderCameras();
-    if (!cameraData.configured || cameraData.paused || document.hidden) return;
-    const channel = cameraChannel;
-    const generation = cameraViewGeneration;
-    const image = await fetch('/api/camera/' + channel + '.jpg', {cache:'no-store'});
-    if (!image.ok) {
-      const error = await image.json();
-      throw Error(error.message || 'Captura indisponível.');
+    const response=await fetch('/api/camera',{signal:controller.signal});
+    if(!response.ok)throw Error('Não foi possível consultar o Pi.');
+    const data=await response.json();
+    if(tab!=='cameras' || cameraConfigOpen || generation!==cameraViewGeneration)return;
+    cameraData=data;
+    if(!$('#camera-preview'))renderCameras();
+    if(!data.configured || data.paused) {
+      $('#camera-message').textContent=data.paused?'Coleta pausada. Confira o acesso em Configurar.':'Cadastre o acesso ao DVR para carregar o quadro.';
+      return;
     }
-    const blob = await image.blob();
-    if (tab !== 'cameras' || cameraConfigOpen || channel !== cameraChannel || generation !== cameraViewGeneration) return;
-    const url = URL.createObjectURL(blob), previous = cameraObjectURL;
-    cameraObjectURL = url;
-    $('#camera-image').src = url;
-    if (previous) URL.revokeObjectURL(previous);
-    $('#camera-message').textContent = 'Captura de ' + new Date(Number(image.headers.get('X-Snapshot-At'))*1000).toLocaleTimeString('pt-BR');
-  } catch (error) {
-    if (tab === 'cameras' && requestGeneration === cameraViewGeneration && $('#camera-message')) $('#camera-message').textContent = error.message;
-  } finally { cameraBusy = false; }
+    const responseImage=await fetch('/api/camera/mosaic.jpg',{cache:'no-store',signal:controller.signal});
+    if(!responseImage.ok) {
+      const result=await responseImage.json();
+      if(result.loading)delay=2000;
+      throw Error(result.message || 'Não foi possível atualizar. A última imagem foi mantida.');
+    }
+    const refreshing=responseImage.headers.get('X-Camera-Refreshing')==='1';
+    const remaining=Number(responseImage.headers.get('X-Camera-Refresh-In'));
+    delay=refreshing?2000:Number.isFinite(remaining)&&remaining>0?Math.min(30000,Math.max(2000,remaining*1000)):30000;
+    const blob=await responseImage.blob();
+    if(tab!=='cameras' || cameraConfigOpen || generation!==cameraViewGeneration)return;
+    const url=URL.createObjectURL(blob), preview=new Image();
+    preview.src=url;
+    try {await preview.decode();}catch(error){URL.revokeObjectURL(url);throw Error('Não foi possível exibir o quadro. A última imagem foi mantida.');}
+    if(tab!=='cameras' || cameraConfigOpen || generation!==cameraViewGeneration){URL.revokeObjectURL(url);return;}
+    const previous=cameraObjectURL;cameraObjectURL=url;
+    $('#camera-image').src=url;
+    if(previous)URL.revokeObjectURL(previous);
+    const at=Number(responseImage.headers.get('X-Snapshot-At'));
+    const failed=Number(responseImage.headers.get('X-Camera-Failed')) || 0;
+    $('#camera-message').textContent='Quadro de '+new Date(at*1000).toLocaleTimeString('pt-BR')+
+      (failed?' · '+failed+(failed===1?' canal sem nova captura':' canais sem nova captura'):'')+
+      (refreshing?' · atualizando...':'');
+  } catch(error) {
+    if(tab==='cameras' && generation===cameraViewGeneration && $('#camera-message'))$('#camera-message').textContent=error.name==='AbortError'?'Conexão lenta. A última imagem foi mantida.':error.message;
+  } finally {
+    cameraBusy=false;
+    clearTimeout(timeout);
+    if(tab==='cameras' && !cameraConfigOpen && generation===cameraViewGeneration)scheduleCameras(delay);
+  }
 }
 function renderCameras() {
-  if (!cameraData) return;
-  $('#cameras').innerHTML = `<div class="network-heading"><div><h2>Câmeras da casa</h2><p class="dim">Capturas do DVR Intelbras</p></div><button class="btn" id="camera-settings">${cameraData.configured?'Configurar':'Conectar DVR'}</button></div>
-    <div class="card" id="camera-preview"><label for="camera-channel">Câmera</label><select id="camera-channel">${cameraData.channels.map(c=>`<option value="${c}"${c===cameraChannel?' selected':''}>Canal ${c}</option>`).join('')}</select>
-    <div class="camera-frame"><img id="camera-image" alt="Captura da câmera selecionada"></div><p class="dim" id="camera-message">${!cameraData.configured?'Cadastre o acesso ao DVR para carregar a imagem.':cameraData.paused?'Coleta pausada. Confira o acesso em Configurar.':'Carregando captura...'}</p><p class="dim">Atualiza a cada 5 segundos enquanto esta aba está visível.</p></div>`;
-  $('#camera-settings').onclick = cameraConfig;
-  $('#camera-channel').onchange = () => {
-    cameraChannel=Number($('#camera-channel').value);
-    clearCameraPreview();
-    $('#camera-image').removeAttribute('src');
-    $('#camera-message').textContent='Carregando captura...';
-    setTimeout(drawCameras,200);
-  };
+  if(!cameraData)return;
+  $('#cameras').innerHTML=`<div class="network-heading"><div><h2>Câmeras da casa</h2><p class="dim">Quadro com os quatro canais selecionados · atualização automática a cada 30 segundos</p></div><button class="btn" id="camera-settings">${cameraData.configured?'Configurar':'Conectar DVR'}</button></div>
+    <div class="card" id="camera-preview"><div class="camera-frame"><img id="camera-image" alt="Quadro com os canais ${cameraData.channels.slice(0,4).join(', ')}"></div>
+    <p class="dim" id="camera-message">${!cameraData.configured?'Cadastre o acesso ao DVR para carregar o quadro.':cameraData.paused?'Coleta pausada. Confira o acesso em Configurar.':'Preparando as quatro capturas...'}</p>
+    <p class="dim">As quatro imagens são publicadas juntas. Quando um canal falha, sua última captura válida é mantida e sinalizada.</p></div>`;
+  $('#camera-settings').onclick=cameraConfig;
 }
 function cameraConfig() {
   clearCameraPreview();
@@ -59,10 +78,9 @@ function cameraConfig() {
     <label>Porta HTTP</label><input name="port" type="number" min="1" max="65535" value="${d.port}" required>
     <label>Usuário</label><input name="username" value="${esc(d.username)}" required autocomplete="off">
     <label>Senha do DVR</label><input name="password" type="password" autocomplete="new-password" placeholder="${d.configured?'Salva — deixe vazio para manter':'Senha usada para acessar o DVR'}"${d.configured?'':' required'}>
-    <label>Canais, separados por vírgula</label><input name="channels" value="${d.channels.join(', ')}" placeholder="1, 2, 3, 4" required>
+    <label>Até quatro canais, separados por vírgula</label><input name="channels" value="${d.channels.join(', ')}" placeholder="1, 2, 3, 4" required>
     <button class="btn" type="submit">Conectar</button> <button class="btn" type="button" id="camera-back">Voltar</button>
     ${d.configured?'<button class="btn" type="button" id="camera-disconnect">Desconectar</button>':''}<p role="status" id="camera-save-message"></p></div></form>`;
-  $('#camera-back').onclick=()=>{cameraConfigOpen=false;renderCameras();drawCameras();};
   const save=async disconnect=>{
     const form=$('#camera-form'), msg=$('#camera-save-message');
     const payload=Object.fromEntries(new FormData(form));
@@ -75,7 +93,6 @@ function cameraConfig() {
       form.elements.password.value='';
       cameraData=result.settings;
       cameraConfigOpen=false;
-      cameraChannel=cameraData.channels[0];
       renderCameras();
       setTimeout(drawCameras,200);
     } catch(error){msg.textContent=error.message;form.querySelectorAll('button').forEach(button=>button.disabled=false);}

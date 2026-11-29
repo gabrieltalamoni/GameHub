@@ -1,0 +1,2 @@
+# Quadro único do substream RTSP quando o snapshot HTTP não responde.
+av==14.2.0
