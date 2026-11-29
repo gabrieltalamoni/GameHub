@@ -10,7 +10,7 @@
 ## Mapa
 
 - `pi/gamehub/app.py`: API Flask e rotinas do servidor.
-- `pi/gamehub/camera.py`: snapshots Digest do DVR, cache em memória e senha privada; captura sob demanda.
+- `pi/gamehub/camera.py`: quadro 2×2 do DVR com ciclo compartilhado de 30 segundos, HTTP Digest e alternativa RTSP de um quadro; cache em memória e senha privada. PyAV em `pi/requirements-camera.txt`.
 - `pi/gamehub/network_monitor.py`: leitura local do AX53/EasyMesh, cache de um minuto e senha privada. Falha de autenticação pausa a coleta até nova configuração.
 - `pi/gamehub/static/`: site, Casa e interface para TV.
 - `pi/gamehub/tuya.py`: Tuya e cache; `temperature_history.py` e `energy_history.py`: históricos SQLite.
@@ -30,6 +30,7 @@
 - Guition usa relógio com clima após 15 minutos sem toque; o primeiro toque apenas retorna ao painel. Atualizações de firmware agora podem usar OTA, com janela local e código temporário. A partição ativa pode ser app1; não presumir que gravar app0 pelo USB atualiza o aplicativo em execução.
 - Presets usam os três monitores físicos; excluir VDD. Preservar confirmação de 30 segundos e reversão em processo independente.
 - Preservar a calibração da tela 2160×1440 do Pi e as credenciais existentes.
+- Câmeras usam os canais 1, 5, 7 e 8, publicados juntos no site e na Guition. Manter a última imagem válida e seu horário em caso de falha; não voltar às consultas individuais de 5/10 segundos. Capturar apenas quando houver visualização, sem vídeo contínuo.
 - Segredos e dados de execução ficam fora do Git. Nunca imprimir tokens, chaves, senhas ou arquivos privados.
 
 ## Validação

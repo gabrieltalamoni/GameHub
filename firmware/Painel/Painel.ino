@@ -50,6 +50,9 @@ static int cameraSelected = 1;
 static String cameraRequestedPath, cameraMessage;
 static bool cameraPending = false;
 static uint32_t cameraRequestedAt = 0, cameraImageAt = 0;
+static uint32_t cameraWaitMs = 2000;
+static bool cameraPreparing = false;
+static long cameraSnapshotAt = 0;
 
 
 static void loadSettings() {
@@ -472,8 +475,19 @@ static bool httpBytes(const String& path, uint8_t*& buf, size_t& len) {
   HTTPClient http;
   http.setTimeout(8000);
   if (!http.begin(piBase() + path)) return false;
+  bool mosaic=path=="/api/camera/mosaic.jpg";
+  const char* cameraHeaders[]={"X-Camera-Refreshing","X-Camera-Refresh-In","X-Snapshot-At"};
+  if(mosaic)http.collectHeaders(cameraHeaders,3);
   bool ok = false;
-  if (http.GET() == 200) {
+  int code=http.GET();
+  if(mosaic) {
+    cameraPreparing=http.header("X-Camera-Refreshing")=="1";
+    float seconds=http.header("X-Camera-Refresh-In").toFloat();
+    cameraWaitMs=cameraPreparing?2000:(uint32_t)(constrain(seconds,2.0f,30.0f)*1000);
+    if(!seconds && !cameraPreparing)cameraWaitMs=30000;
+    if(code==200)cameraSnapshotAt=http.header("X-Snapshot-At").toInt();
+  }
+  if (code == 200) {
     int n = http.getSize();
     if (n > 0 && n < 400000) {
       buf = (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
@@ -730,14 +744,14 @@ static void processImages() {
         if(r.buf) {
           if(!cameraSprite) {
             cameraSprite=new LGFX_Sprite(&display); cameraSprite->setPsram(true); cameraSprite->setColorDepth(16);
-            if(!cameraSprite->createSprite(832,468)) { delete cameraSprite; cameraSprite=nullptr; }
+            if(!cameraSprite->createSprite(992,558)) { delete cameraSprite; cameraSprite=nullptr; }
           }
           if(cameraSprite) {
             cameraSprite->fillSprite(C_PANEL2);
-            if(cameraSprite->drawJpg(r.buf,r.len,0,0,832,468,0,0,0.0f,0.0f,middle_center)) { cameraImageAt=millis(); cameraMessage=""; }
+            if(cameraSprite->drawJpg(r.buf,r.len,0,0,992,558,0,0,0.0f,0.0f,middle_center)) { cameraImageAt=millis(); cameraMessage=""; }
             else cameraMessage="A captura recebida não pôde ser exibida.";
           }
-        } else cameraMessage="Captura indisponível. Confira o acesso na aba Câmeras do site.";
+        } else cameraMessage=cameraPreparing?"Preparando o quadro de câmeras...":"Sem nova captura. A última imagem foi mantida.";
         dirty=true;
       }
       free(r.buf); continue;
@@ -1911,7 +1925,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-11-29-ota-relogio-cameras-r2\",\"tabs\":") + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-11-29-cameras-quadro-30s\",\"tabs\":") + String(T_COUNT) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
              ",\"monitor_state\":" + jsonStr(D.monitorState) +

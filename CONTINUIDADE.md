@@ -1,6 +1,6 @@
 # GameHub — documento de continuidade
 
-Estado em **2026-11-29**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-OTA-RELOGIO-CAMERAS-2026-11-29.md**. Guition com OTA testada por envio real e relógio com clima após 15 minutos sem toque; DVR MHDX localizado em 192.168.3.25, com cadastro privado e visualização de snapshots no site e na Guition. O cadastro das credenciais do DVR ainda depende do dono. A ordenação da aba Rede e sua confirmação estão em **ATUALIZACAO-REDE-2026-11-28.md**. Atualização anterior: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
+Estado em **2026-11-29**. Projeto em Git em **C:\Users\gabri\Desktop\novo gamehub**, branch master. Atualização mais recente: **ATUALIZACAO-CAMERAS-QUADRO-2026-11-29.md**. DVR Intelbras cadastrado: quadro 2×2 dos canais 1, 5, 7 e 8 no site e na Guition, com ciclo compartilhado de 30 segundos e alternativa RTSP de um quadro para o canal 7. Guition atualizada por OTA para `2026-11-29-cameras-quadro-30s`, em `app0`. OTA e relógio com clima após 15 minutos sem toque estão documentados em **ATUALIZACAO-OTA-RELOGIO-CAMERAS-2026-11-29.md**. A ordenação da aba Rede e sua confirmação estão em **ATUALIZACAO-REDE-2026-11-28.md**. Atualização anterior: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
 
 Repositório privado no GitHub: **https://github.com/gabrieltalamoni/GameHub**, remoto `origin`, branch `master`. O histórico local anterior foi preservado; a versão instalada e o guia foram registrados e enviados em 28/11/2026. `AGENTS.md` é o mapa curto para começar as próximas tarefas.
 
@@ -33,7 +33,7 @@ Requisitos acumulados:
 | Pi — TV da sala | cage 0.3.1 + Chromium 156 (Wayland, quiosque) | — |
 | Frontend | HTML/CSS/JS puro, sem build; fontes Outfit/Inter | — |
 | Windows | Python 3.11.0, PySide6-Essentials 6.8.1, openrgb-python 0.3.3, PyInstaller 6.11.1 | `windows/requirements.txt` |
-| Guition | ESP32-P4, arduino-esp32 3.3.12, LovyanGFX | compila em 84% da flash |
+| Guition | ESP32-P4, arduino-esp32 3.3.12, LovyanGFX | compila em 85% da partição |
 | Banco | SQLite (`history.db`), tabelas criadas na abertura — **sem migrações** | — |
 
 ## 3. Estrutura
@@ -60,7 +60,7 @@ pi/
     shutdown_all.py     desligar tudo, com exclusões e cancelamento
     static/             index.html+app.js+style.css (celular) · tv.html+tv.js+tv.css (TV)
                         casa.html+casa.js+casa.css (tela enxuta) · energy.js · temperatures.js
-  tests/                130 testes (unittest)
+  tests/                173 testes (unittest)
 firmware/Painel/        Guition ESP32-P4: Painel.ino, Model.h, board_hal, src/lcd, src/touch
 windows/                app nativo recuperado, incluindo cenas, histórico e fontes do coletor
 ref/mm/                 código de terceiros (MiSTer Monitor), não usado
@@ -73,7 +73,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 ## 4. Situação das funcionalidades
 
 ### Concluídas e verificadas
-- ✅ **OTA da Guition:** firmware recebido pela rede, nova versão `2026-11-29-ota-relogio-cameras-r2` iniciou em `app1`. Envio sem código e arquivo de outro chip foram recusados. A janela de autorização abre pelo painel por cinco minutos; não há rota HTTP para abri-la.
+- ✅ **Câmeras Intelbras:** quadro 2×2 dos canais 1, 5, 7 e 8 no site e na Guition; ciclo compartilhado de 30 segundos e manutenção da última imagem válida por canal. Canal 7 usa um quadro RTSP quando o snapshot HTTP expira. Credenciais cadastradas e imagens reais verificadas; ver ATUALIZACAO-CAMERAS-QUADRO-2026-11-29.md.
+- ✅ **OTA da Guition:** firmware recebido pela rede, versão atual `2026-11-29-cameras-quadro-30s` iniciou em `app0` após envio a partir de `app1`. Envio sem código e arquivo de outro chip foram recusados. A janela de autorização abre pelo painel por cinco minutos; não há rota HTTP para abri-la.
 - ✅ **Relógio com clima:** visual conferido por captura da tela física. Temporizador fixo de 15 minutos sem toque; primeiro toque retorna à aba anterior e é consumido. O decurso completo de 15 minutos e o toque físico ainda não foram confirmados pelo dono.
 - ✅ **Rede AX53 + EX511:** o dono confirmou o funcionamento. Leitura de 31 aparelhos com download/upload e tráfego acumulado em 29/11/2026. Ordenação por maior uso atual ou maior tráfego, salva no navegador. Consultas locais a cada minuto; credenciais privadas no Pi. Ver ATUALIZACAO-REDE-2026-11-28.md.
 - ✅ 6 plataformas buscando dados; MiSTer só com simulador.
@@ -100,7 +101,6 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - Toque real nos chips e barras da Guition (verificado só por renderização).
 
 ### Incompletas
-- **DVR Intelbras MHDX:** snapshot HTTP respondeu 401 Digest em 192.168.3.25. API/cache e abas Câmeras instaladas; aguarda o dono cadastrar usuário, senha e canais pelo site. Não afirmar que a imagem real foi validada antes desse cadastro.
 
 - **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
@@ -159,7 +159,7 @@ Logs: `sudo journalctl -u gamehub -f`. Backup feito em 25/11: `/opt/gamehub-back
 ```bash
 cd pi && python -m unittest discover -s tests -q
 ```
-**165 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
+**173 testes passaram** no ambiente do Pi, em cópia isolada com aparelhos simulados. No Windows sem as dependências dos consoles, a suíte completa pode falhar por falta de ps5_remoteplay; isso não substitui a validação feita no Pi. Os 9 testes de monitores Windows também passaram em 28/11/2026.
 
 ### Guition
 ```bash
@@ -205,7 +205,7 @@ O executável iniciado pelo Windows permanece na pasta antiga, conforme a nota A
 
 As correções de paginação, distinção entre ausência/zero e recuperação das fontes Windows foram concluídas nesta revisão. Candidatas para a próxima melhoria:
 
-1. **Snapshot do DVR Intelbras** no cartão da casa (`/api/camera/<canal>.jpg` + `<img>` trocando a cada 1–2 s). Precisa do IP e do usuário do DVR; a senha vai pela página Config.
+1. **Câmeras no cartão da Casa**, caso solicitado: reutilizar o quadro/cache de 30 segundos já instalado. Não aumentar consultas individuais ao DVR.
 2. **Filtro de picos** nas leituras de temperatura (uma leitura falsa dentro de −50…100 °C vira a máxima do dia).
 3. **Fallback de fuso** quando a imagem do Pi não tiver `tzdata`.
 4. **Investigar o comando de desligar a TV**, que responde ok sem efeito.

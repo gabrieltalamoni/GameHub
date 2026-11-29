@@ -31,29 +31,19 @@ static void drawIdleClock() {
 }
 
 static void drawCameras() {
-  text("Câmeras · canal "+String(cameraSelected),PAD,TOP_H+10,F_L,C_TEXT);
+  text("Quadro de câmeras",PAD,TOP_H+6,F_L,C_TEXT);
+  text("Atualização automática · 30 segundos",W-PAD,TOP_H+24,F_S,C_DIM,440,middle_right);
   if(!D.cameraConfigured || D.cameraChannels.empty()) {
     text("Cadastre o acesso ao DVR na aba Câmeras do site GameHub.",W/2,H/2,F_M,C_DIM,W-120,middle_center);
     return;
   }
-  bool selected=false;
-  for(int channel:D.cameraChannels)if(channel==cameraSelected)selected=true;
-  if(!selected)cameraSelected=D.cameraChannels.front();
-  int count=D.cameraChannels.size(), gap=8, width=min(115,(W-PAD*2-gap*(count-1))/count);
-  for(int i=0;i<count;i++) {
-    int channel=D.cameraChannels[i];
-    drawButton(PAD+i*(width+gap),TOP_H+64,width,40,String(channel),channel==cameraSelected?C_ACCENT:C_PANEL2,C_TEXT,[channel](){
-      cameraSelected=channel; cameraImageAt=0; cameraRequestedPath="";
-      delete cameraSprite; cameraSprite=nullptr; cameraMessage=""; dirty=true;
-    },F_S);
-  }
-  const int x=(W-832)/2,y=TOP_H+116;
+  const int x=(W-992)/2,y=TOP_H+60;
   if(cameraSprite)cameraSprite->pushSprite(cv,x,y);
-  else { cv->fillRoundRect(x,y,832,468,12,C_PANEL);text("Carregando captura...",W/2,y+234,F_M,C_DIM,760,middle_center); }
-  text(cameraMessage.length()?cameraMessage:cameraImageAt?"Captura recebida há "+String((millis()-cameraImageAt)/1000)+" s":"Buscando imagem no DVR...",W/2,H-28,F_S,C_DIM,W-80,middle_center);
-  if(!cameraPending && (!cameraRequestedPath.length() || millis()-cameraRequestedAt>=10000)) {
-    cameraRequestedAt=millis(); cameraPending=true;
-    cameraRequestedPath="/api/camera/"+String(cameraSelected)+".jpg";
+  else {cv->fillRoundRect(x,y,992,558,12,C_PANEL);text("Preparando as quatro capturas...",W/2,y+279,F_M,C_DIM,900,middle_center);}
+  String message=cameraMessage.length()?cameraMessage:cameraSnapshotAt?"Quadro das "+hhmm(cameraSnapshotAt)+(cameraPreparing?" · atualizando...":""):"Buscando imagens do DVR...";
+  text(message,W/2,H-12,F_S,C_DIM,W-80,middle_center);
+  if(!cameraPending && (!cameraRequestedPath.length() || millis()-cameraRequestedAt>=cameraWaitMs)) {
+    cameraRequestedAt=millis();cameraPending=true;cameraRequestedPath="/api/camera/mosaic.jpg";
     xSemaphoreTake(dataMutex,portMAX_DELAY);imgWanted.push_back(cameraRequestedPath);xSemaphoreGive(dataMutex);
   }
 }
