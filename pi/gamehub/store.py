@@ -28,6 +28,8 @@ DEFAULT_CONFIG = {
     "tuya_id": "", "tuya_secret": "", "tuya_region": "us",
     "city": "",        # previsão do tempo na tela Casa
     "tarifa": 0,       # R$ por kWh (0 = não mostra o custo)
+    "camera_host": "192.168.3.25", "camera_port": 80, "camera_username": "admin",
+    "camera_password": "", "camera_channels": [1], "camera_paused": False,
     "network_host": "192.168.3.1", "network_password": "", "network_paused": False,
     "pc_mac": "B0:82:E2:4B:7F:9D",   # placa de rede do PC (Wake-on-LAN); o app do Windows atualiza sozinho
     "consoles": {},    # identidades e endereços; credenciais ficam em arquivos privados separados
@@ -67,7 +69,7 @@ DEFAULT_LIGHTS = {"ceiling_ip": "", "cob_ip": "192.168.3.200", "ws_mac": "36:63:
                   "auto_play": False, "play_scene": "jogar", "auto_off": False}
 
 # Campos que nunca voltam para a página (só "salvo" / "não salvo").
-SECRET_FIELDS = {"steam_key", "ra_key", "xbl_key", "psn_npsso", "nx_session", "tuya_secret", "network_password"}
+SECRET_FIELDS = {"steam_key", "ra_key", "xbl_key", "psn_npsso", "nx_session", "tuya_secret", "network_password", "camera_password"}
 
 lock = threading.RLock()
 

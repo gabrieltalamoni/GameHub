@@ -28,6 +28,7 @@ import energy_history
 import temperature_history
 import system_control
 import network_monitor
+import camera
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -430,9 +431,10 @@ def api_panel():
     return jsonify({
         "t": int(time.time()),
         "system": system_control.status(),
+        "camera": camera.settings(cfg),
         "temperature_history": temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"]),
         "energy_history": energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)),
-        "weather": {"ok": W.get("ok"), "city": W.get("city", ""), "now": W.get("now"),
+        "weather": {"ok": W.get("ok"), "at": W.get("at", 0), "city": W.get("city", ""), "now": W.get("now"),
                     "days": [{k: d[k] for k in ("date", "text", "max", "min", "rain")} for d in W.get("days", [])[:3]]},
         "home": tuya.state.get("home", []),
         "events": tuya.state.get("events", [])[:6],
@@ -574,6 +576,31 @@ def api_temperatures():
 def api_refresh():
     refresh_now.set()
     return jsonify(ok=True)
+
+
+@app.route("/api/camera", methods=["GET"])
+def api_camera_get():
+    return jsonify(camera.status(cfg))
+
+
+@app.route("/api/camera/config", methods=["POST"])
+def api_camera_config():
+    try:
+        return jsonify(ok=True, settings=camera.configure(cfg, request.get_json(silent=True)))
+    except ValueError as error:
+        return jsonify(ok=False, message=str(error)), 400
+
+
+@app.route("/api/camera/<int:channel>.jpg", methods=["GET"])
+def api_camera_snapshot(channel):
+    try:
+        at, image = camera.snapshot(channel, cfg)
+        result = send_file(io.BytesIO(image), mimetype="image/jpeg", max_age=0)
+        result.headers["Cache-Control"] = "no-store"
+        result.headers["X-Snapshot-At"] = str(at)
+        return result
+    except camera.CameraError as error:
+        return jsonify(ok=False, message=str(error)), 503
 
 
 @app.route("/api/network", methods=["GET"])

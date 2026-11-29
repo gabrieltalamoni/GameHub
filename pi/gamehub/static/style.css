@@ -350,3 +350,9 @@ body.tv .tab { padding: 1.4em 1.6em 1em; overflow: hidden; }
 .network-order label { flex:none; }
 .network-order select { flex:1 1 240px; min-width:0; width:auto; max-width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--line,#333); border-radius:10px; padding:10px; font:inherit; }
 .network-order span { font-size:.85em; }
+
+#cameras .card { padding:20px; }
+#camera-channel { margin:0 0 14px 12px; padding:10px; border-radius:10px; font:inherit; background:var(--panel2); color:var(--text); }
+.camera-frame { aspect-ratio:16/9; max-width:960px; background:#060911; border-radius:12px; overflow:hidden; display:flex; align-items:center; justify-content:center; }
+.camera-frame img { max-width:100%; max-height:100%; object-fit:contain; }
+.camera-frame img:not([src]) { visibility:hidden; }

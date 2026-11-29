@@ -67,7 +67,7 @@ function show(t) {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { idle(); show(b.dataset.tab); $("#" + b.dataset.tab).scrollTop = 0; });
 
 function render() {
-  ({ network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
+  ({ cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
      config: drawConfig, detail: () => {}, board: drawBoard, summary: drawSummary })[tab]();
 }
 
@@ -813,6 +813,7 @@ async function poll() {
     S.temperature_history = r.temperature_history;
     S.energy_history = r.energy_history;
     S.pc = r.pc;
+    if (tab === "cameras" && r.version === lastVersion) drawCameras();
     if (tab === "network" && r.version === lastVersion) drawNetwork();
     if (tab === "pcmonitors" && r.version === lastVersion) drawPCMonitors();
     if (tab === "temperatures" && r.version === lastVersion) drawHistory();
