@@ -45,3 +45,9 @@ A conferência final por leitura manteve o build anterior em app0, com 11 abas. 
 Somente depois de instalar: guardar captura física de Início (`/aba?n=11`, `/tela.bmp?s=1`) e menus, comparar com a referência lado a lado e ajustar se necessário. Até lá, não declarar toque/visual físico da 2.3 verificado. Para retorno, binário original acima e branch de segurança estão disponíveis; qualquer gravação também exige autorização. Não usar reset --hard nem force push.
 
 O pedido anterior de Casa inteligente tem rascunhos em `work/smart-home` no workspace externo, não instalados nem misturados nesta branch. A implementação dessas automações continua pendente.
+
+## Retomada de instalação em 30/11/2026
+
+O pequeno acréscimo `home_status` da API foi instalado no Pi após seis testes de contrato e conferência de ausência de operações de energia/monitores. Backup: `/var/backups/gamehub-before-guition-v23-api-20261130-170740.tgz`. API nova conferida, canais e credenciais preservados.
+
+O envio OTA não chegou a ser executado: a revisão automática rejeitou a autorização genérica “continue” diante da restrição anterior de instalar somente após aprovação explícita. Foi apresentada ao dono uma pergunta específica de autorização. Guition conferida ainda em `2026-11-29-cameras-quadro-30s`; nenhum firmware novo gravado. Não repetir a tentativa sem receber essa autorização.
