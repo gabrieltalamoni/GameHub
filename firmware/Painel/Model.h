@@ -6,7 +6,7 @@
 
 #include "board_hal.h"   // LGFX_Sprite (e a ordem certa FS -> M5GFX)
 
-struct Temp   { String name; bool online; float temp, min, max; int hum; long minAt, maxAt; };
+struct Temp   { String name; bool online; float temp, min, max; int hum; long minAt, maxAt; String id; };
 struct Door   { String name; bool online, open, gate; long since, lastOpen; };
 struct Plug   { String name; bool online, on; float w, kwh; };
 struct Event  { long t; String icon, text; bool open; };
@@ -30,6 +30,7 @@ struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
 struct PanelData {
+  bool homeFresh = false, motionOnline = false, tvPowerKnown = false;
   bool ok = false;
   long piTime = 0;
   uint32_t gotAt = 0;
@@ -52,7 +53,7 @@ struct PanelData {
   float tarifa = 0;
   // TV do quarto (Google TV)
   bool tvConfigured = false, tvPaired = false, tvConnected = false, tvOn = false, tvMuted = false;
-  String tvApp, tvModel, tvErr;
+  String tvApp, tvModel, tvErr, tvActiveInput; // opcional: entrada efetivamente observada
   int tvVol = 0, tvVolMax = 0;
   std::vector<String> tvInputs, tvApps;
   std::vector<Remote> remotes;   // LEDs do Controle Universal (IR/RF)
@@ -70,7 +71,7 @@ struct PanelData {
   long monitorExpires = 0;
   float monitorRemaining = 0;
   float energyTotal = 0, energyToday = 0, energyCost = 0;
-  bool energyHasData = false;
+  bool energyHasData = false, energyTodayHasData = false;
   std::vector<Game> playing, recent;
 };
 
@@ -82,5 +83,5 @@ struct Button { int x, y, w, h; std::function<void()> fn; };
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 
-enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_PANEL, T_CAMERAS, T_COUNT };
+enum Tab { T_CASA, T_LUZES, T_LEDS, T_PC, T_TV, T_JOGOS, T_CONSOLES, T_SHUTDOWN, T_HISTORY, T_PANEL, T_CAMERAS, T_HOME, T_CASA_MENU, T_EQUIP_MENU, T_COUNT };
 

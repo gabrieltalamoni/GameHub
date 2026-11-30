@@ -41,7 +41,7 @@ struct Settings {
 
 static Preferences prefs;
 static PanelOta panelOta;
-static Tab tab = T_CASA;
+static Tab tab = T_HOME;
 static constexpr uint32_t IDLE_CLOCK_MS = 15UL * 60UL * 1000UL;
 static bool idleClock = false;
 static uint32_t lastInteractionAt = 0;
@@ -198,6 +198,8 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.ok = true;
   p.piTime = doc["t"] | 0L;
   p.gotAt = millis();
+  long homeAt=doc["home_status"]["at"]|0L;
+  p.homeFresh=(doc["home_status"]["ok"]|false) && homeAt>0 && p.piTime>=homeAt && p.piTime-homeAt<=600;
   for (JsonObject sensor : doc["temperature_history"]["sensors"].as<JsonArray>()) {
     TemperatureSensor item;
     item.id = sensor["id"] | ""; item.name = sensor["name"] | "";
@@ -211,6 +213,7 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.energyToday = energy["today_kwh"] | 0.0f;
   p.energyCost = energy["total_cost"] | 0.0f;
   p.energyHasData = energy["has_data"] | false;
+  p.energyTodayHasData = energy["today_has_data"] | false;
   for (JsonObject device : energy["devices"].as<JsonArray>()) {
     EnergyDevice item;
     item.id = device["id"] | ""; item.name = device["name"] | "";
@@ -228,15 +231,15 @@ static bool parsePanel(const String& body, PanelData& p) {
   for (int channel : doc["camera"]["channels"].as<JsonArray>())
     if(channel>=1 && channel<=32) p.cameraChannels.push_back(channel);
   p.city = w["city"] | "";
-  p.wTemp = w["now"]["temp"] | 0.0f;
+  p.wTemp = w["now"]["temp"] | NAN;
   p.wText = w["now"]["text"] | "";
   for (JsonObject d : w["days"].as<JsonArray>())
-    p.days.push_back({d["date"] | "", d["text"] | "", d["max"] | 0.0f, d["min"] | 0.0f, d["rain"] | 0});
+    p.days.push_back({d["date"] | "", d["text"] | "", d["max"] | NAN, d["min"] | NAN, d["rain"] | 0});
   for (JsonObject h : doc["home"].as<JsonArray>()) {
     String k = h["kind"] | "";
     if (k == "temp")
-      p.temps.push_back({h["name"] | "", h["online"] | false, h["temp"] | 0.0f, h["min"] | 0.0f, h["max"] | 0.0f,
-                         h["hum"] | -1, h["min_at"] | 0L, h["max_at"] | 0L});
+      p.temps.push_back({h["name"] | "", h["online"] | false, h["temp"] | NAN, h["min"] | 0.0f, h["max"] | 0.0f,
+                         h["hum"] | -1, h["min_at"] | 0L, h["max_at"] | 0L,h["id"]|""});
     else if (k == "window" || k == "gate")
       p.doors.push_back({h["name"] | "", h["online"] | false, h["open"] | false, k == "gate",
                          h["since"] | 0L, h["last_open"] | 0L});
@@ -244,6 +247,7 @@ static bool parsePanel(const String& body, PanelData& p) {
       p.plugs.push_back({h["name"] | "", h["online"] | false, h["on"] | false, h["w"] | 0.0f, h["kwh"] | 0.0f});
     else if (k == "motion") {
       p.hasMotion = true;
+      p.motionOnline=h["online"]|false;
       p.motionName = h["name"] | "";
       p.lastSeen = h["last_seen"] | 0L;
       for (long t : h["today"].as<JsonArray>()) p.motionToday.push_back(t);
@@ -289,7 +293,8 @@ static bool parsePanel(const String& body, PanelData& p) {
   JsonObject tv = doc["tv"];
   p.tvConfigured = tv["configured"] | false; p.tvPaired = tv["paired"] | false;
   p.tvConnected = tv["connected"] | false; p.tvOn = tv["on"] | false;
-  p.tvApp = tv["app_name"] | ""; p.tvModel = tv["model"] | ""; p.tvErr = tv["err"] | "";
+  p.tvPowerKnown=tv["on"].is<bool>();
+  p.tvApp = tv["app_name"] | ""; p.tvActiveInput = tv["active_input"] | ""; p.tvModel = tv["model"] | ""; p.tvErr = tv["err"] | "";
   p.tvVol = tv["volume"]["level"] | 0; p.tvVolMax = tv["volume"]["max"] | 0; p.tvMuted = tv["volume"]["muted"] | false;
   for (const char* s : tv["inputs"].as<JsonArray>()) p.tvInputs.push_back(s);
   for (const char* s : tv["apps"].as<JsonArray>()) p.tvApps.push_back(s);
@@ -336,10 +341,6 @@ static bool parsePanel(const String& body, PanelData& p) {
       p.consoles.push_back(item);
     }
   }
-  for (JsonObject g : doc["playing"].as<JsonArray>())
-    p.playing.push_back({g["pf"] | "", g["name"] | "", g["title"] | "", g["sub"] | "", g["img"] | "", 0, 0});
-  for (JsonObject g : doc["recent"].as<JsonArray>())
-    p.recent.push_back({g["pf"] | "", "", g["title"] | "", "", g["img"] | "", g["last"] | 0L, g["min"] | 0});
   return true;
 }
 
@@ -667,9 +668,9 @@ static String fitText(const String& s, int maxW) {
 }
 
 static void text(const String& s, int x, int y, const lgfx::IFont* f, uint32_t color, int maxW = 0,
-                 textdatum_t datum = top_left, float size = 1.0f) {
+                 textdatum_t datum = top_left, float size = 1.0f, float stretch = 1.0f) {
   cv->setFont(f);
-  cv->setTextSize(size);
+  cv->setTextSize(size*stretch,size);
   cv->setTextColor(color);
   cv->setTextDatum(datum);
   String clean = sanitizeText(s, f);
@@ -795,40 +796,12 @@ static void drawCover(const String& path, int x, int y, int w, int h, uint32_t a
 //  Telas
 // ---------------------------------------------------------------------------
 
-static const char* TAB_NAMES[T_COUNT] = {"Casa", "Luzes", "LEDs", "PC", "TV", "Jogos", "Consoles", "Cenas", "Histórico", "Painel", "Câmeras"};
 static String toastMsg;
 static uint32_t toastAt = 0;
 static String confirmKey;            // botão que pediu "toque de novo para confirmar"
 static uint32_t confirmAt = 0;
 
 static void toast(const String& m) { toastMsg = m; toastAt = millis(); dirty = true; }
-
-static void drawTop() {
-  cv->fillRect(0, 0, W, TOP_H, 0x0A0E1Cu);
-  // logo: quadradinho colorido + nome
-  const uint32_t cs[] = {0x66C0F4u, 0x3D8BFFu, 0xB98CFFu, 0xFF2D3Du, 0xF5B400u};
-  for (int i = 0; i < 5; i++) cv->fillRect(PAD + i * 8, 24, 8, 28, cs[i]);
-  text("GameHub", PAD + 52, TOP_H / 2, F_M, C_TEXT, 0, middle_left);
-  const int tx0 = 220, tw = (W - tx0 - 180) / T_COUNT;
-  for (int i = 0; i < T_COUNT; i++) {
-    int x = tx0 + i * tw;
-    bool on = i == tab;
-    text(TAB_NAMES[i], x + tw / 2, TOP_H / 2, F_S, on ? C_TEXT : C_DIM, 0, middle_center);
-    if (on) cv->fillRoundRect(x + 30, TOP_H - 8, tw - 60, 5, 2, C_ACCENT);
-    addButton(x, 0, tw, TOP_H, [i]() { tab = (Tab)i; confirmKey = ""; dirty = true; });
-  }
-  time_t now = time(nullptr);
-  if (now > 1700000000) {
-    struct tm lt;
-    localtime_r(&now, &lt);
-    char b[8];
-    snprintf(b, sizeof b, "%02d:%02d", lt.tm_hour, lt.tm_min);
-    text(b, W - PAD, TOP_H / 2, F_L, C_TEXT, 0, middle_right);
-  }
-  // bolinha de conexão com o Pi
-  cv->fillCircle(W - 150, TOP_H / 2, 7, netOk ? C_OK : C_ALERT);
-  cv->drawFastHLine(0, TOP_H - 1, W, C_LINE);
-}
 
 // ---- Peças de desenho do visual novo ------------------------------------------
 
@@ -936,11 +909,13 @@ static void tempCard(int x, int y, int w, int h, const Temp* t, bool withWeather
   card(x, y, w, h);
   label(t ? t->name : String("Lá fora"), x + 22, y + 18, t ? tempColor(t->temp) : C_ACCENT);
   int ty = y + 56;
-  if (t) {
+  if (t && isfinite(t->temp)) {
     uint32_t c = t->online ? tempColor(t->temp) : C_FAINT;
     bigNum(num(t->temp), x + 22, ty, F_NUM_L, c, true);
     if (t->hum >= 0) text("umidade " + String(t->hum) + "%", x + 26, ty + 82, F_M, C_DIM);
-  } else if (D.wOk) {
+  } else if (t) {
+    text("Sem leitura",x+22,ty,F_M,C_DIM);
+  } else if (D.wOk && isfinite(D.wTemp)) {
     bigNum(num(D.wTemp), x + 22, ty, F_NUM_L, C_TEXT, true);
   }
   if (withWeather && D.wOk) {
@@ -948,7 +923,7 @@ static void tempCard(int x, int y, int w, int h, const Temp* t, bool withWeather
     text(D.wText, x + w - 22, ty + 82, F_S, C_DIM, w / 2, top_right);
   }
   int by = ty + 126;
-  if (t && t->max > t->min - 0.01f) {
+  if (t && isfinite(t->temp) && isfinite(t->min) && isfinite(t->max) && t->max > t->min - 0.01f) {
     // mínima -> máxima do dia, com a posição atual
     int bx = x + 22, bw = w - 44;
     for (int i = 0; i < bw; i++) cv->drawFastVLine(bx + i, by, 8, mix(tempColor(t->min), tempColor(t->max), (float)i / bw));
@@ -968,7 +943,7 @@ static void tempCard(int x, int y, int w, int h, const Temp* t, bool withWeather
       int fx = x + 22 + i * (fw + 8);
       cv->fillRoundRect(fx, fy, fw, 48, 10, C_PANEL2);
       text(i == 0 ? "Hoje" : i == 1 ? "Amanhã" : "Depois", fx + 10, fy + 4, F_S, C_DIM);
-      text(String((int)round(d.max)) + "° / " + String((int)round(d.min)) + "°", fx + 10, fy + 24, F_S, C_TEXT);
+      text(isfinite(d.max)&&isfinite(d.min)?String((int)round(d.max)) + "° / " + String((int)round(d.min)) + "°":String("-- / --"), fx + 10, fy + 24, F_S, C_TEXT);
       if (d.rain >= 30) cv->fillCircle(fx + fw - 14, fy + 34, 6, 0x7FB8FFu);   // chance de chuva
     }
   }
@@ -1703,12 +1678,14 @@ static void drawPCMonitors() {
 static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
 
 #include "PanelScreens.h"
+#include "PanelHomeV2.h"
 
 static void render() {
   buttons.clear();
   if(idleClock) { drawIdleClock(); present(); dirty=false; return; }
-  for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
-  drawTop();
+  if(g2FullScreen(tab))cv->fillScreen(G2_BG);
+  else for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
+  drawTopV2();
   if (apMode) {
     text("Configure o painel pelo celular", W / 2, 220, F_L, C_TEXT, 0, top_center);
     text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", W / 2, 320, F_M, C_DIM, 0, top_center);
@@ -1716,7 +1693,10 @@ static void render() {
   } else if (!D.ok) {
     text(netErr, W / 2, H / 2, F_M, C_DIM, W - 100, middle_center);
   } else {
-    if (tab == T_CASA) drawCasa();
+    if (tab == T_HOME || tab == T_JOGOS) drawHomeV2(); // Jogos não é mais acessível.
+    else if (tab == T_CASA_MENU) drawCasaMenuV2();
+    else if (tab == T_EQUIP_MENU) drawEquipMenuV2();
+    else if (tab == T_CASA) drawCasa();
     else if (tab == T_LUZES) drawLuzes();
     else if (tab == T_PC) drawPC();
     else if (tab == T_CONSOLES) drawConsoles();
@@ -1726,7 +1706,7 @@ static void render() {
     else if (tab == T_CAMERAS) drawCameras();
     else if (tab == T_TV) drawTV();
     else if (tab == T_LEDS) drawLeds();
-    else drawJogos();
+    else drawHomeV2();
   }
   if (toastMsg.length() && millis() - toastAt < 4000) {
     int tw = 700, tx = (W - tw) / 2, ty = H - 86;
@@ -1925,7 +1905,8 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-11-29-cameras-quadro-30s\",\"tabs\":") + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-11-30-guition-v2.3\",\"tabs\":") + String(T_COUNT) +
+             ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
              ",\"monitor_state\":" + jsonStr(D.monitorState) +
@@ -1939,7 +1920,7 @@ void setup() {
     if (web.hasArg("telas")) pcScreensView = web.arg("telas").toInt() != 0;
     if (web.hasArg("consumo")) historyEnergy = web.arg("consumo").toInt() != 0;
     if (web.hasArg("dia")) historyDay = energyDay = constrain(web.arg("dia").toInt(), 0, 14);
-    tab = (Tab)constrain(web.arg("n").toInt(), 0, T_COUNT - 1);
+    if(web.hasArg("n")){tab = (Tab)constrain(web.arg("n").toInt(), 0, T_COUNT - 1); if(tab==T_JOGOS)tab=T_HOME;confirmKey="";}
     render();
     web.send(200, "text/plain", "ok");
   });
@@ -1987,7 +1968,7 @@ void loop() {
   xSemaphoreGive(dataMutex);
   if (message.length()) toast(message);
   static uint32_t lastConsoleTick = 0;
-  if ((tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC || tab == T_PANEL || tab == T_CAMERAS) && millis() - lastConsoleTick > 1000) {
+  if ((tab == T_HOME || tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC || tab == T_PANEL || tab == T_CAMERAS) && millis() - lastConsoleTick > 1000) {
     lastConsoleTick = millis(); dirty = true;
   }
 
@@ -2001,7 +1982,7 @@ void loop() {
       tab=T_PANEL; idleClock=false; lastInteractionAt=millis(); panelOta.enable();
       Serial.println("OTA_CODE="+panelOta.code()); dirty=true;
     } else if(command=="relogio")showIdleClock();
-    else if(command.startsWith("aba ")) { idleClock=false; lastInteractionAt=millis(); tab=(Tab)constrain(command.substring(4).toInt(),0,T_COUNT-1); dirty=true; }
+    else if(command.startsWith("aba ")) { idleClock=false; lastInteractionAt=millis(); tab=(Tab)constrain(command.substring(4).toInt(),0,T_COUNT-1); if(tab==T_JOGOS)tab=T_HOME; confirmKey="";dirty=true; }
     else if(command.startsWith("consumo ")) { historyEnergy=command.substring(8).toInt()!=0; dirty=true; }
     else if(command.startsWith("tela"))serialScreenshot(command.length()>5?constrain(command.substring(5).toInt(),1,4):4);
   }

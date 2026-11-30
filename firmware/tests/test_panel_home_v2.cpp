@@ -1,0 +1,151 @@
+// Validação de lógica de navegação e comandos em host sem ESP32.
+// Mock deliberadamente sem rede, SPI, tela física ou chamadas a dispositivos.
+// Este teste não substitui a compilação Arduino nem a captura do painel real.
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <cctype>
+#include <cstdint>
+#include <ctime>
+#include <cstdio>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+using std::max; using std::min; using std::isfinite;
+template<typename T> T constrain(T v,T lo,T hi){return std::max(lo,std::min(v,hi));}
+class String {
+  std::string s;
+public:
+  String()=default; String(const char* x):s(x?x:""){} String(const std::string& x):s(x){}
+  String(int x):s(std::to_string(x)){} String(unsigned int x):s(std::to_string(x)){}
+  String(long x):s(std::to_string(x)){} String(unsigned long x):s(std::to_string(x)){}
+  size_t length()const{return s.size();} const char* c_str()const{return s.c_str();}
+  void toLowerCase(){for(char &x:s)x=std::tolower(static_cast<unsigned char>(x));}
+  void trim(){auto a=s.find_first_not_of(" \t\r\n");if(a==std::string::npos){s.clear();return;}s=s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);}
+  int indexOf(const char* x)const{auto a=s.find(x);return a==std::string::npos?-1:(int)a;}
+  bool startsWith(const char* x)const{return s.rfind(x,0)==0;}
+  void replace(const char* a,const char* b){size_t i=0;while((i=s.find(a,i))!=std::string::npos){s.replace(i,std::string(a).size(),b);i+=std::string(b).size();}}
+  friend String operator+(String a,const String& b){a.s+=b.s;return a;}
+  friend bool operator==(const String& a,const String& b){return a.s==b.s;}
+  friend bool operator!=(const String& a,const String& b){return !(a==b);}
+  friend std::ostream& operator<<(std::ostream& o,const String& a){return o<<a.s;}
+};
+struct LGFX_Sprite {};
+#include "ModelForHost.h"
+enum textdatum_t { top_left,top_right,top_center,middle_left,middle_right,middle_center };
+namespace lgfx{struct IFont{};}
+namespace fonts{lgfx::IFont a,b,c,n;}
+#define F_S (&fonts::a)
+#define F_M (&fonts::b)
+#define F_L (&fonts::c)
+#define F_NUM_L (&fonts::n)
+struct Canvas {
+  float scale=1;
+  void setFont(const lgfx::IFont*){}
+  void setTextSize(float x){scale=x;}
+  void setTextSize(float x,float){scale=x;}
+  template<class... A> void setTextColor(A...){}
+  template<class... A> void setTextDatum(A...){}
+  template<class... A> void drawString(A...){}
+  template<class... A> void drawCircle(A...){}
+  template<class... A> void fillCircle(A...){}
+  template<class... A> void fillRoundRect(A...){}
+  template<class... A> void drawRoundRect(A...){}
+  template<class... A> void drawWideLine(A...){}
+  template<class... A> void fillTriangle(A...){}
+  template<class... A> void fillRect(A...){}
+  template<class... A> void drawFastHLine(A...){}
+  template<class... A> void drawFastVLine(A...){}
+  int textWidth(const String& s){return static_cast<int>(s.length()*40*scale);}
+};
+Canvas frame,*cv=&frame;
+const int W=1280,H=720;
+PanelData D;
+bool netOk=true,commandBusy=false,dirty=true,pcScreensView=false,shutdownResult=false,historyEnergy=false;
+Tab tab=T_HOME;
+String confirmKey;uint32_t confirmAt=0,mockMillis=20000;
+uint32_t millis(){return mockMillis;}
+long nowPi(){return 1796049120L;}
+String hhmm(long){return "14:32";}
+String ago(long){return "há 4 min";}
+String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,(double)f);String s(buf);s.replace(".",",");return s;}
+String metric(float f,const String& u,bool fresh){return fresh&&isfinite(f)?num(f,0)+u:String("--");}
+String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="standby"?"Em repouso":c.power=="off"?"Desligado":"Estado desconhecido";}
+bool consoleFresh(const Console& c){return netOk&&millis()-D.gotAt<15000&&c.at>0&&nowPi()-c.at<=120;}
+String jsonStr(const String& s){return String("\"")+s+"\"";}
+void toast(const String&){dirty=true;}
+bool confirmed(const String& k){
+ if(confirmKey==k&&millis()-confirmAt<5000){confirmKey="";return true;}
+ confirmKey=k;confirmAt=millis();return false;
+}
+struct Action{String path,body;};
+std::vector<Action> sent;std::vector<Button> buttons;std::vector<String> labels;
+bool sendCommand(const String& p,const String& b){sent.push_back({p,b});return true;}
+void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_back({x,y,w,h,fn});}
+void text(const String& s,int,int,const lgfx::IFont*,uint32_t,int,textdatum_t,float,float=1){labels.push_back(s);}
+#include "PanelHomeV2.h"
+static void renderMock(){buttons.clear();labels.clear();drawTopV2();drawHomeV2();}
+static bool click(int x,int y){
+ for(auto& b:buttons){if(x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h){b.fn();return true;}}
+ return false;
+}
+static void checkGeometry(){
+ for(size_t i=0;i<buttons.size();i++){
+   auto& a=buttons[i];assert(a.w>0&&a.h>0&&a.x>=0&&a.y>=0&&a.x+a.w<=W&&a.y+a.h<=H);
+   for(size_t j=i+1;j<buttons.size();j++){
+     auto& b=buttons[j];bool overlap=a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;assert(!overlap);
+   }
+ }
+}
+static bool contains(const char* s){for(const auto& l:labels)if(l==s)return true;return false;}
+int main(){
+ D.ok=true;D.homeFresh=true;D.motionOnline=true;D.tvPowerKnown=true;D.gotAt=millis();
+ D.temps={{"Sala de jogos",true,25.6f,21,27,58,0,0,""},{"Cima Fora",true,27.4f,19,30,62,0,0,""}};
+ const Temp *a,*b;g2Sensors(a,b);assert(a&&b&&a->name=="Cima Fora"&&b->name=="Sala de jogos");
+ D.wOk=true;D.wAt=nowPi()-60;D.wTemp=26;D.wText="Quase limpo";D.days.push_back({"2026-11-30","Quase limpo",30,19,10});
+ D.plugs={{"PC",true,true,182,2.08},{"TV",true,true,74,.44},{"Consoles",true,true,12,.12}};
+ D.energyTodayHasData=true;D.energyToday=2.64;D.tarifa=1.15;
+ D.doors={{"Sala",true,true,false,0,0},{"Sala de jogos",true,false,false,0,0},{"Eletrônico",true,false,true,0,0},{"Social",true,false,true,0,0}};
+ D.hasMotion=true;D.motionName="Escada";D.lastSeen=nowPi()-240;
+ D.cobOk=D.cobOn=D.wsOk=D.wsOn=D.ceilingConfigured=D.ceilingOk=true;D.cobBri=65;D.wsBri=40;
+ D.pcOnline=D.pcMetricsFresh=true;D.pcMetricsAt=nowPi()-5;D.cpuTemp=48;D.gpuTemp=55;
+ D.tvConnected=D.tvOn=true;D.tvApp="Entrada de TV";assert(g2TvSource()=="Entrada não informada");
+ D.tvActiveInput="HDMI 1";assert(g2TvSource()=="Entrada HDMI 1");
+ D.consoleApi=true;Console ps,xbox;ps.id="ps5";ps.power="standby";ps.at=nowPi()-5;xbox.id="xbox";xbox.power="off";xbox.at=ps.at;D.consoles={ps,xbox};
+ D.shutdownApi=D.shutdownCanStart=true;
+ renderMock();checkGeometry();assert(buttons.size()==25);
+ assert(contains("Cima Fora")&&contains("Sala de jogos")&&contains("Entrada HDMI 1")&&contains("CPU 48° · GPU 55°"));
+ assert(contains("2 portões fechados"));
+ assert(contains("26° · Quase limpo")&&contains("19° / 30°"));
+ D.days[0].date="2026-11-29";renderMock();assert(!contains("19° / 30°")&&contains("-- / --"));D.days[0].date="2026-11-30";renderMock();
+ // A janela/portão é somente leitura: abre Casa sem qualquer POST.
+ assert(click(1000,190));assert(tab==T_CASA&&sent.empty());
+ g2Go(T_HOME);renderMock();assert(click(95,480));assert(sent.size()==1&&sent.back().path=="/api/lights");
+ assert(sent.back().body=="{\"dev\":\"cob\",\"on\":false}");
+ sent.clear();g2Go(T_HOME);renderMock();
+ // Comando crítico: primeira ação exige confirmação. Segunda efetivamente dispara.
+ assert(click(1150,656));assert(sent.empty()&&confirmKey=="shutdown-all");
+ mockMillis+=5100;D.gotAt=millis();renderMock();assert(click(1150,656));assert(sent.empty()&&confirmKey=="shutdown-all");
+ renderMock();assert(click(1150,656));assert(sent.size()==1&&sent.back().path=="/api/shutdown/jobs"&&tab==T_SHUTDOWN);
+ sent.clear();g2Go(T_HOME);renderMock();assert(click(755,650)&&tab==T_PC&&pcScreensView);
+ g2Go(T_HOME);renderMock();assert(click(1050,465)&&tab==T_TV);
+ // Sem conexão: sem comandos, sem estados positivos falsos.
+ netOk=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));assert(click(95,480));assert(click(1150,656));assert(sent.empty());
+ netOk=true;D.gotAt=millis();D.doors[2].online=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));
+ D.tvActiveInput="";D.tvApp="Netflix";assert(g2TvSource()=="App: Netflix");
+ D.tvApp="HDMI 1";assert(g2TvSource()=="App: HDMI 1");
+ // Não confundir outro sensor com Cima Fora.
+ D.temps={{"Sala de jogos",true,25.6f,21,27,58,0,0,""},{"Garagem",true,27.4f,19,30,62,0,0,""}};
+ g2Sensors(a,b);assert(a==nullptr&&b&&b->name=="Sala de jogos");
+ assert(g2Group(T_JOGOS)==0&&g2Group(T_EQUIP_MENU)==2&&g2Group(T_CASA_MENU)==1);
+ buttons.clear();drawTopV2();drawCasaMenuV2();checkGeometry();
+ buttons.clear();drawTopV2();drawEquipMenuV2();checkGeometry();
+ // Identidade confirmada prevalece sobre renomeação e ordem da API.
+ D.temps[0].id="eb3b16681c19b099a9jtzm";D.temps[0].name="Sensor renomeado";
+ D.temps[1].id="eb606b8989e5d3ddc2oe3u";D.temps[1].name="Externo renomeado";
+ g2Sensors(a,b);assert(a&&b&&a->id=="eb606b8989e5d3ddc2oe3u"&&b->id=="eb3b16681c19b099a9jtzm");
+ D.homeFresh=false;renderMock();assert(!contains("2 portões fechados")&&contains("-- W"));
+ D.tvPowerKnown=false;renderMock();assert(g2TvSource()=="Entrada indisponível");
+ std::cout<<"OK: layout em 1280x720, 25 alvos sem sobreposição, seleção de sensores, TV, segurança e comandos simulados.\n";
+}

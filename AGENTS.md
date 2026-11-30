@@ -18,11 +18,13 @@
 - `pi/gamehub/pc.py`, `pc_displays.py`, `system_control.py`: Windows, presets e reinício do Pi.
 - `windows/gamehub_app/`: aplicativo PySide6; monitores em `monitors.py` e `display_native.py`.
 - `firmware/Painel/`: Guition ESP32-P4; interface em `Painel.ino`, estruturas em `Model.h`.
+- `firmware/Painel/PanelHomeV2.h`: interface 2.3 de 1280×720, cinco áreas e Início; testes C++ em `firmware/tests/`. Referência e validação em `ATUALIZACAO-GUITION-2.3-2026-11-30.md`.
 - `pi/tests/` e `windows/tests/`: regressões com dispositivos simulados.
 
 ## Decisões a preservar
 
 - Portões e fechaduras são somente leitura. Não enviar comandos.
+- Guition 2.3 está preparada em branch de trabalho, **não instalada**. O dono proibiu instalar firmware novo antes de autorização explícita. Não executar OTA, upload USB ou reinício como teste. O pequeno campo novo `home_status` da API também aguarda liberação; sem ele o painel novo mostra sensores sem leitura.
 - LED TV e mesa por RF foi cancelado por conflito com a controladora do PC; não reativar nem testar.
 - Preservar a economia Tuya: estados a cada 5 minutos, catálogo IR a cada 6 horas, importação de temperatura limitada e pausa persistente de 6 horas quando esgota a cota.
 - Histórico de temperaturas de 15 dias inclui sensores da casa; não incluir sensores do PC.
