@@ -1,6 +1,6 @@
-# Guition 2.3 — preparada, compilada e ainda não instalada
+# Guition 2.3 — implementada, instalada e conferida
 
-Pedido do dono em 30/11/2026: implementar o pacote e usar a imagem aprovada como alvo, preservando fontes/binário/branch de retorno. **Nenhum upload OTA/USB ou reinício foi autorizado nesta tarefa.** O Pi de produção e a Guition continuam na versão anterior.
+Pedido do dono em 30/11/2026: implementar o pacote e usar a imagem aprovada como alvo, preservando fontes/binário/branch de retorno. Na preparação não houve gravação. Depois da revisão, o dono autorizou explicitamente a instalação e informou que o painel estava conectado por USB. A API foi instalada no Pi e a Guition foi atualizada em seguida, preservando a versão anterior.
 
 ## Origem e proteção anterior
 
@@ -21,7 +21,7 @@ Modo de verificação do script e `git apply --check` passaram; script aplicado 
 - Os cinco cartões conservam os retângulos da referência: (18,94,407,254), (437,94,330,254), (779,94,483,254), (18,362,610,340), (640,362,622,340). Navegação e alvos seguem a distribuição aprovada em 1280×720.
 - Fontes LovyanGFX existentes, com escalas horizontal/vertical e sobreposição de traços para aproximar o peso da referência; números e graus continuam vetores/bitmaps nativos. Sem fontes externas no firmware, novas imagens ou sprites.
 - Sensores confirmados no registro da API local `/api/temperatures`: **Cima fora** (`eb606b8989e5d3ddc2oe3u`) e **Sala de jogos** (`eb3b16681c19b099a9jtzm`). Seleção por identidade, independente da ordem; fallback apenas pelo nome exato confirmado quando não há ID. Não usar Quarto fictício ou temperatura da internet como sensor.
-- Pequeno acréscimo compatível no Pi: `home_status: {ok, at}` em `/api/panel`, sem consulta adicional. O firmware exige leitura Tuya com até dez minutos para temperatura, umidade, potência e estados de abertura. API antiga sem esse campo resulta em “sem leitura”, portanto **publicar também esse acréscimo no Pi na liberação da 2.3**. Este arquivo ainda não foi instalado no serviço de produção.
+- Pequeno acréscimo compatível no Pi: `home_status: {ok, at}` em `/api/panel`, sem consulta adicional. O firmware exige leitura Tuya com até dez minutos para temperatura, umidade, potência e estados de abertura. API antiga sem esse campo resulta em “sem leitura”, portanto **publicar também esse acréscimo no Pi na liberação da 2.3**. Esse acréscimo foi instalado e validado no serviço de produção antes do firmware.
 - Temperatura e umidade ausentes não viram zero; leituras offline não viram fechado. Potência soma apenas tomadas online com amostra recente; o consumo acumulado do dia sinaliza parcial quando há falta de dados. Previsão mínima/máxima só para o dia local correto.
 - TV: revisão da integração existente confirmou retorno do pacote do aplicativo, sem observador de HDMI específico. A TV estava desconectada na API; não foi acionada. `tv.active_input` permanece opcional e não foi inventado. “Entrada de TV” resulta em “Entrada não informada”; aplicativo observado pode ser exibido. Estado de energia nulo também é desconhecido. Potência e extremos ausentes são marcados sem leitura, inclusive nos detalhes; o nome de um aplicativo HDMI não é inferido como entrada ativa. PC sem app conectado não é chamado de desligado.
 - Preservados: RGB/brilho/Tuya nos detalhes, cenas, PC/TV/consoles, monitores físicos com reversão, câmeras 2×2 em 30 s, último quadro válido, manutenção/OTA com janela local e relógio após 15 minutos. Segurança continua somente leitura e RF cancelado permanece excluído.
@@ -34,20 +34,29 @@ Modo de verificação do script e `git apply --check` passaram; script aplicado 
 - Quatro prévias simuladas executam as funções reais de `PanelHomeV2.h`; o rasterizador lê os bitmaps das fontes instaladas LovyanGFX e aproxima RGB565. Início com fixture, Início sem leituras e menus Casa/Equipamentos conferidos. São **simulações**, não capturas da Guition. Dados ilustrativos não foram adicionados ao firmware.
 - Roteiro de geração e artefatos estão no workspace externo: `work/guition_native_preview.py` e `outputs/guition-2.3/`. A rasterização aproxima o arredondamento do LovyanGFX; aparência física e precisão final de fontes exigem captura após autorização.
 
-## Liberação e retorno — pendentes de autorização
+## Instalação concluída após autorização
 
-Binário candidato: `outputs/guition-2.3/GameHub-Guition-2.3-2026-11-30.bin` no workspace externo; manifesto com SHA-256 e tamanho ao lado. Não versionar builds, fotos reais da casa, backups ou dados privados.
+- Autorização explícita recebida após a revisão automática pedir confirmação. A indicação do dono sobre USB foi incorporada à instalação. O bloqueio anterior não foi contornado.
+- API instalada com seis testes de contrato aprovados; backup: `/var/backups/gamehub-before-guition-v23-api-20261130-170740.tgz`. Credenciais e canais 1/5/7/8 preservados; nenhum reinício do sistema operacional do Pi.
+- As tentativas OTA por Windows e pela rede do Pi encerraram a conexão sem confirmar gravação. O build e a partição anteriores foram conferidos antes da alternativa pelo cabo; não repetir envio às cegas.
+- Instalação por USB COM9, ESP32-P4 revisão 1.3, MAC 80:f1:b2:d3:5d:97. Ferramentas oficiais Espressif v5.5.2 (`otatool.py`, `parttool.py`) usando o esptool Arduino 5.3.1. Referência: https://docs.espressif.com/projects/esp-idf/en/v5.3/esp32p4/api-reference/system/ota.html .
+- Mapa real conferido: `app0` 0x10000/0x300000, `app1` 0x310000/0x300000, `otadata` 0xe000/0x2000. Somente app1 e o seletor OTA foram escritos. Não houve coleta ou alteração de NVS, bootloader, senhas ou calibração.
+- App1 foi lida de volta e o trecho do candidato conferiu por SHA-256: `c080a312845b32e7e9e96b8c17ee54e28ca21f8d2a01a268534249335a4f3d78` (2.723.552 bytes de arquivo). Metadados OTA anteriores preservados fora do Git. Em seguida app1 foi selecionada com a ferramenta oficial.
+- API confirmou build **`2026-11-30-guition-v2.3`**, partição **`app1`**, cinco áreas principais, Início=11 e janela OTA fechada. App0 mantém a versão anterior.
 
-Depois da autorização explícita: revisar o estado atual e o diff, instalar o pequeno acréscimo da API com backup, abrir a janela OTA local pelo fluxo já existente, conferir partição ativa, enviar o candidato e verificar build. Esperado, se nada mudar desde esta sessão: app0→app1, **sempre confirmar novamente**. Não expor o PIN.
+## Validação física após instalar
 
-A conferência final por leitura manteve o build anterior em app0, com 11 abas. Uma janela temporária OTA aberta foi observada após a retomada; nenhum envio foi feito, pois abrir a janela não substitui a autorização explícita do dono.
+- Capturas BMP reais de **1280×720** obtidas por HTTP a partir do Pi, em cerca de 3–7 segundos cada. Esta via foi mais estável que a transferência direta pelo Windows e que o diagnóstico serial lento.
+- Início, Casa e Equipamentos conferidos visualmente. A primeira sequência sofreu interferência de navegação; foi refeita sem toques e os arquivos finais correspondem às páginas solicitadas.
+- Os cinco retângulos foram medidos na borda da captura RGB565 e ficaram dentro de ±2 pixels do layout. Dados reais diferem dos exemplos da referência. Fontes nativas e cores RGB565 foram mantidas; rótulos longos usam reticências para respeitar o limite dos cartões.
+- Também conferidos por navegação: Histórico com os registros locais de 15 dias, sete presets físicos dos monitores e quadro de câmeras 2×2. Nenhuma combinação de monitores nem comando de luz, console, TV, tomada ou portão foi executado pelos testes.
+- Tuya permanece com a cota esgotada e as consultas pausadas. Sensores/potência/segurança sem amostra recente aparecem como sem leitura. O clima estava indisponível na API e aparece como tal; nenhuma previsão fictícia foi preenchida. O histórico anterior continua acessível.
+- Navegação terminou em Início. Toque físico, decurso integral de 15 minutos até o relógio e ações reais dos aparelhos não são declarados como testados nesta atualização; seus fluxos foram preservados e a lógica de comandos foi verificada nos mocks.
 
-Somente depois de instalar: guardar captura física de Início (`/aba?n=11`, `/tela.bmp?s=1`) e menus, comparar com a referência lado a lado e ajustar se necessário. Até lá, não declarar toque/visual físico da 2.3 verificado. Para retorno, binário original acima e branch de segurança estão disponíveis; qualquer gravação também exige autorização. Não usar reset --hard nem force push.
+Artefatos externos: `outputs/guition-2.3/Instalacao-2.3-confirmada.json`, `Firmware-2.3-manifesto.json`, `Validacao-real-2.3.json`, `Comparacao-referencia-real.png` e imagens em `real/`. Capturas privadas, binários, leitura de verificação e backups ficam **fora do Git**.
+
+## Retorno
+
+App0 original, binário anterior e branch local/remota de segurança continuam preservados. Para retorno autorizado, confirmar a partição atual e selecionar app0 com a ferramenta oficial; a cópia original também permite regravação assistida. Não apagar NVS nem reinstalar bootloader/particionamento. Não usar reset --hard ou force push.
 
 O pedido anterior de Casa inteligente tem rascunhos em `work/smart-home` no workspace externo, não instalados nem misturados nesta branch. A implementação dessas automações continua pendente.
-
-## Retomada de instalação em 30/11/2026
-
-O pequeno acréscimo `home_status` da API foi instalado no Pi após seis testes de contrato e conferência de ausência de operações de energia/monitores. Backup: `/var/backups/gamehub-before-guition-v23-api-20261130-170740.tgz`. API nova conferida, canais e credenciais preservados.
-
-O envio OTA não chegou a ser executado: a revisão automática rejeitou a autorização genérica “continue” diante da restrição anterior de instalar somente após aprovação explícita. Foi apresentada ao dono uma pergunta específica de autorização. Guition conferida ainda em `2026-11-29-cameras-quadro-30s`; nenhum firmware novo gravado. Não repetir a tentativa sem receber essa autorização.
