@@ -60,6 +60,18 @@ class PanelAPITests(unittest.TestCase):
         for key in ("home", "weather", "lights", "pc", "tv", "remotes", "recent", "playing", "tuya"):
             self.assertIn(key, result)
 
+    def test_status_da_casa_nao_inventa_leitura_antes_da_primeira_coleta(self):
+        result=self.namespace['api_panel']()
+        self.assertEqual(result['home_status'],{'ok':False,'at':0})
+
+    def test_falha_tuya_preserva_horario_sem_confundir_com_pi_conectado(self):
+        self.namespace['tuya'].state.update(ok=False,at=123)
+        result=self.namespace['api_panel']()
+        self.assertFalse(result['home_status']['ok'])
+        self.assertEqual(result['home_status']['at'],123)
+        self.namespace['tuya'].state['ok']=True
+        self.assertTrue(self.namespace['api_panel']()['home_status']['ok'])
+
 
 if __name__ == "__main__":
     unittest.main()

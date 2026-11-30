@@ -437,6 +437,7 @@ def api_panel():
         "weather": {"ok": W.get("ok"), "at": W.get("at", 0), "city": W.get("city", ""), "now": W.get("now"),
                     "days": [{k: d[k] for k in ("date", "text", "max", "min", "rain")} for d in W.get("days", [])[:3]]},
         "home": tuya.state.get("home", []),
+        "home_status": {"ok": bool(tuya.state.get("ok")), "at": tuya.state.get("at", 0)},
         "events": tuya.state.get("events", [])[:6],
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
