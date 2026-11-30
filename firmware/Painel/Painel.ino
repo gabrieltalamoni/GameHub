@@ -238,13 +238,13 @@ static bool parsePanel(const String& body, PanelData& p) {
   for (JsonObject h : doc["home"].as<JsonArray>()) {
     String k = h["kind"] | "";
     if (k == "temp")
-      p.temps.push_back({h["name"] | "", h["online"] | false, h["temp"] | NAN, h["min"] | 0.0f, h["max"] | 0.0f,
+      p.temps.push_back({h["name"] | "", h["online"] | false, h["temp"] | NAN, h["min"] | NAN, h["max"] | NAN,
                          h["hum"] | -1, h["min_at"] | 0L, h["max_at"] | 0L,h["id"]|""});
     else if (k == "window" || k == "gate")
       p.doors.push_back({h["name"] | "", h["online"] | false, h["open"] | false, k == "gate",
                          h["since"] | 0L, h["last_open"] | 0L});
     else if (k == "plug")
-      p.plugs.push_back({h["name"] | "", h["online"] | false, h["on"] | false, h["w"] | 0.0f, h["kwh"] | 0.0f});
+      p.plugs.push_back({h["name"] | "", h["online"] | false, h["on"] | false, h["w"] | NAN, h["kwh"] | NAN});
     else if (k == "motion") {
       p.hasMotion = true;
       p.motionOnline=h["online"]|false;
@@ -909,7 +909,7 @@ static void tempCard(int x, int y, int w, int h, const Temp* t, bool withWeather
   card(x, y, w, h);
   label(t ? t->name : String("Lá fora"), x + 22, y + 18, t ? tempColor(t->temp) : C_ACCENT);
   int ty = y + 56;
-  if (t && isfinite(t->temp)) {
+  if (t && t->online && D.homeFresh && isfinite(t->temp)) {
     uint32_t c = t->online ? tempColor(t->temp) : C_FAINT;
     bigNum(num(t->temp), x + 22, ty, F_NUM_L, c, true);
     if (t->hum >= 0) text("umidade " + String(t->hum) + "%", x + 26, ty + 82, F_M, C_DIM);
@@ -965,19 +965,22 @@ static void drawCasa() {
   int ex = PAD + (w3 + 16) * 2;
   card(ex, y1, w3, h1);
   label("Energia", ex + 22, y1 + 18, C_GOLD);
-  float wNow = 0, kwh = 0, top = 50;
-  for (auto& p : D.plugs) { if (p.online) wNow += p.w; kwh += p.kwh; top = max(top, p.w); }
-  int nw = bigNum(String((int)round(wNow)), ex + 22, y1 + 56, F_NUM_L, C_GOLD);
+  float wNow = 0, kwh = 0, top = 50;int validPower=0,validEnergy=0;
+  for (auto& p : D.plugs) {
+    if (D.homeFresh && p.online && isfinite(p.w) && p.w>=0) {wNow+=p.w;top=max(top,p.w);validPower++;}
+    if(isfinite(p.kwh) && p.kwh>=0) {kwh+=p.kwh;validEnergy++;}
+  }
+  int nw = bigNum(validPower?String((int)round(wNow)):String("--"), ex + 22, y1 + 56, F_NUM_L, C_GOLD);
   text("W", ex + 30 + nw, y1 + 92, F_M, C_GOLD);
-  text("hoje " + num(kwh, 2) + " kWh" + (D.tarifa > 0 ? " · R$ " + num(kwh * D.tarifa, 2) : String("")),
+  text(validEnergy?"hoje " + num(kwh, 2) + " kWh" + (D.tarifa > 0 ? " · R$ " + num(kwh * D.tarifa, 2) : String("")):String("Consumo sem leitura"),
        ex + 26, y1 + 138, F_S, C_DIM, w3 - 44);
   int py = y1 + 178;
   for (auto& p : D.plugs) {
     if (py + 44 > y1 + h1) break;
     text(p.name, ex + 22, py, F_S, p.online ? C_TEXT : C_FAINT, w3 - 150);
-    text(p.online ? String((int)round(p.w)) + " W" : "fora", ex + w3 - 22, py, F_S, p.online ? C_TEXT : C_FAINT, 0, top_right);
+    text(!D.homeFresh||!isfinite(p.w)?String("sem leitura"):p.online ? String((int)round(p.w)) + " W" : String("fora"), ex + w3 - 22, py, F_S, p.online ? C_TEXT : C_FAINT, 0, top_right);
     cv->fillRoundRect(ex + 22, py + 26, w3 - 44, 8, 4, C_PANEL2);
-    if (p.online && p.w > 0) cv->fillRoundRect(ex + 22, py + 26, max(8, (int)(p.w / top * (w3 - 44))), 8, 4, C_ORANGE);
+    if (D.homeFresh && p.online && isfinite(p.w) && p.w > 0) cv->fillRoundRect(ex + 22, py + 26, max(8, (int)(p.w / top * (w3 - 44))), 8, 4, C_ORANGE);
     py += 46;
   }
 
@@ -990,21 +993,23 @@ static void drawCasa() {
   for (auto& d : D.doors) {
     if (d.gate) continue;
     int cx = PAD + 22 + i * winW + winW / 2;
-    drawWindow(cx - 33, y2 + 72, d.open, night);
+    if(D.homeFresh && d.online)drawWindow(cx - 33, y2 + 72, d.open, night);
+    else text("?",cx,y2+100,F_L,C_DIM,0,middle_center);
     text(d.name, cx, y2 + 160, F_S, C_TEXT, winW - 4, top_center);
-    text(d.open ? "Aberta" : "Fechada", cx, y2 + 186, F_S, d.open ? C_OPEN : C_DIM, winW - 4, top_center);
+    text(!D.homeFresh||!d.online?"Sem leitura":d.open ? "Aberta" : "Fechada", cx, y2 + 186, F_S, D.homeFresh&&d.online&&d.open ? C_OPEN : C_DIM, winW - 4, top_center);
     i++;
   }
   int gx = PAD + 22 + (nwin ? w2 / 2 : 0), gw = PAD + w2 - 22 - gx, gy = y2 + 60;
   for (auto& d : D.doors) {
     if (!d.gate || gy + 92 > y2 + h2) continue;
-    bool alert = d.open && ((d.since && nowPi() - d.since > 600) || lt.tm_hour < 6);
-    uint32_t cc = alert ? C_ALERT : d.open ? C_OPEN : C_DIM;
+    bool known=D.homeFresh && d.online;
+    bool alert = known && d.open && ((d.since && nowPi() - d.since > 600) || lt.tm_hour < 6);
+    uint32_t cc = alert ? C_ALERT : known&&d.open ? C_OPEN : C_DIM;
     cv->fillRoundRect(gx, gy, gw, 92, 14, C_PANEL2);
     if (alert) for (int k = 0; k < 3; k++) cv->drawRoundRect(gx + k, gy + k, gw - 2 * k, 92 - 2 * k, 14, C_ALERT);
     text(d.name, gx + 16, gy + 12, F_M, C_TEXT, gw - 32);
     cv->fillCircle(gx + 24, gy + 64, 7, cc);
-    String sub = d.open ? "Aberto " + ago(d.since)
+    String sub = !known?String("Sem leitura"):d.open ? "Aberto " + ago(d.since)
                         : (d.lastOpen ? "Fechado · abriu " + (nowPi() - d.lastOpen < 86400 ? "às " + hhmm(d.lastOpen) : ago(d.lastOpen))
                                       : String("Fechado"));
     text(sub, gx + 40, gy + 52, F_S, cc, gw - 56);
@@ -1016,9 +1021,9 @@ static void drawCasa() {
   label(D.hasMotion ? "Movimento · " + D.motionName : String("Últimos eventos"), mx + 22, y2 + 18, C_OPEN);
   int ly = y2 + 56;
   if (D.hasMotion) {
-    bool recent = D.lastSeen && nowPi() - D.lastSeen < 120;
+    bool recent = D.homeFresh && D.motionOnline && D.lastSeen && nowPi() - D.lastSeen < 120;
     cv->fillCircle(mx + 34, ly + 26, 10, recent ? C_OPEN : C_FAINT);
-    String big = D.lastSeen ? ago(D.lastSeen) : "Sem registro";
+    String big = !D.homeFresh||!D.motionOnline?String("Sem leitura"):D.lastSeen ? ago(D.lastSeen) : String("Sem registro");
     if (big.length()) big[0] = toupper(big[0]);
     text(big, mx + 56, ly, F_L, C_TEXT, w2 / 2 - 60);
     text(D.lastSeen ? "às " + hhmm(D.lastSeen) + " · " + String(D.motionToday.size()) + " vezes hoje" : String(""),

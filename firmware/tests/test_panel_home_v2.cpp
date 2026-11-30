@@ -147,5 +147,6 @@ int main(){
  g2Sensors(a,b);assert(a&&b&&a->id=="eb606b8989e5d3ddc2oe3u"&&b->id=="eb3b16681c19b099a9jtzm");
  D.homeFresh=false;renderMock();assert(!contains("2 portões fechados")&&contains("-- W"));
  D.tvPowerKnown=false;renderMock();assert(g2TvSource()=="Entrada indisponível");
+ D.homeFresh=true;D.plugs={{"Sem potência",true,true,NAN,NAN}};renderMock();assert(contains("-- W"));
  std::cout<<"OK: layout em 1280x720, 25 alvos sem sobreposição, seleção de sensores, TV, segurança e comandos simulados.\n";
 }
