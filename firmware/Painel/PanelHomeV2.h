@@ -300,14 +300,16 @@ static void g2SecurityTile(int x,int y,int w,int h,bool gate) {
     total++;if(d.online){known++;if(d.open){open++;last=d.name;}}
   }
   String name;uint32_t col=G2_DIM;String detail;
-  if(!known)name=gate?"Portões · sem leitura":"Janelas · sem leitura";
+  // O rótulo acima já diz "Janelas"/"Portões"; aqui só o estado curto, para
+  // caber ao lado do detalhe sem truncar nem colidir.
+  if(!known)name=gate?"Sem leitura":"Sem leitura";
   else if(open){
-    name=String(open)+(gate?(open==1?" portão aberto":" portões abertos"):(open==1?" janela aberta":" janelas abertas"));
+    name=String(open)+(gate?(open==1?" aberto":" abertos"):(open==1?" aberta":" abertas"));
     col=G2_AMBER;if(total>known)detail=String(total-known)+" sem leitura";else if(open==1)detail=last;
   }else if(known==total){
-    name=String(known)+(gate?(known==1?" portão fechado":" portões fechados"):(known==1?" janela fechada":" janelas fechadas"));col=G2_GREEN;
+    name=String(known)+(gate?(known==1?" fechado":" fechados"):(known==1?" fechada":" fechadas"));col=G2_GREEN;
   }else {
-    name=gate?"Portões · parcial":"Janelas · parcial";detail=String(total-known)+" sem leitura";
+    name="Parcial";detail=String(total-known)+" sem leitura";
   }
   cv->fillRoundRect(x+18,y+12,42,43,10,0x253549u);g2Icon(gate?G2_DOOR:G2_WINDOW,x+39,y+33,col,0.8f);
   g2Text(gate?"Portões":"Janelas",x+72,y+14,20,G2_DIM,w-92);

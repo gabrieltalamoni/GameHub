@@ -125,7 +125,7 @@ int main(){
  D.shutdownApi=D.shutdownCanStart=true;
  renderMock();checkGeometry();assert(buttons.size()==30);
  assert(contains("Cima Fora")&&contains("Sala de jogos")&&contains("Entrada HDMI 1")&&contains("CPU 48° · GPU 55°"));
- assert(contains("2 portões fechados"));
+ assert(contains("2 fechados")&&contains("Portões"));
  assert(contains("26°")&&contains("Quase limpo")&&contains("Mín. 19°")&&contains("Máx. 30°"));
  D.days[0].date="2026-11-29";renderMock();assert(!contains("Mín. 19°")&&contains("Mín. --"));D.days[0].date="2026-11-30";renderMock();
  // A janela/portão é somente leitura: abre Casa sem qualquer POST.
