@@ -222,8 +222,10 @@ static void g2Spark(int x,int y,int w,int h,const ChartSeries* series,uint32_t c
 static void g2Slider(int x,int y,int w,int h,int val,uint32_t col,std::function<void(int)> set) {
   int r=h/2;
   cv->fillRoundRect(x,y,w,h,r,0x2A3345u);
-  int fw=constrain(w*constrain(val,0,100)/100,h,w);
-  cv->fillRoundRect(x,y,fw,h,r,col);
+  // O preenchimento segue a porcentagem real: o raio encolhe junto para a
+  // barra não parecer cheia em valores baixos (12% desenhava 33%).
+  int fw=w*constrain(val,0,100)/100;
+  if(fw>0)cv->fillRoundRect(x,y,fw,h,max(1,min(r,fw/2)),col);
   int kx=constrain(x+fw,x+8,x+w-8);
   cv->fillRoundRect(kx-5,y+8,10,h-16,5,0xFFFFFFu);
   addButton(x-10,y-8,w+20,h+16,[set,x,w](){set(constrain((tapX-x)*100/max(1,w),5,100));});
@@ -233,7 +235,7 @@ static void g2Slider(int x,int y,int w,int h,int val,uint32_t col,std::function<
 
 static void g2TempTile(int x,int y,int w,int h,const char* fallback,uint32_t accent,const Temp* sensor) {
   g2Panel(x,y,w,h);
-  cv->fillCircle(x+36,y+35,22,0x2A2F3A);g2Icon(G2_THERMO,x+36,y+35,accent,1.15f);
+  cv->fillCircle(x+36,y+35,22,0x2A2F3Au);g2Icon(G2_THERMO,x+36,y+35,accent,1.15f);
   String name=sensor&&sensor->name.length()?sensor->name:String(fallback);
   g2Text(name,x+84,y+16,22,G2_DIM,w-110,top_left,true);
   g2Icon(G2_ARROW,x+w-23,y+35,G2_SOFT,0.9f);
@@ -270,19 +272,19 @@ static void g2WeatherTile(int x,int y,int w,int h) {
 }
 static void g2EnergyTile(int x,int y,int w,int h) {
   g2Panel(x,y,w,h);
-  cv->fillCircle(x+36,y+35,22,0x2A2F3A);g2Icon(G2_BOLT,x+36,y+35,G2_VIOLET,1.15f);
+  cv->fillCircle(x+36,y+35,22,0x2A2F3Au);g2Icon(G2_BOLT,x+36,y+35,G2_VIOLET,1.15f);
   g2Text("Consumo",x+66,y+16,22,G2_DIM,w-100,top_left,true);
   g2Icon(G2_ARROW,x+w-23,y+35,G2_SOFT,0.9f);
   float watts=0;int valid=0;
   if(g2Fresh()&&D.homeFresh)for(const auto& p:D.plugs)if(p.online&&isfinite(p.w)&&p.w>=0){watts+=p.w;valid++;}
   bool partial=valid>0&&(size_t)valid<D.plugs.size();
   if(valid) {
-    int nw=g2Number(num(watts,0),x+18,y+66,54,G2_AMBER,140);
+    int nw=g2Number(num(watts,0),x+18,y+66,54,G2_AMBER,104);
     g2Text("W",x+24+nw,y+86,30,G2_AMBER,40,top_left,true);
-  } else g2Text("-- W",x+18,y+66,48,G2_SOFT,140,top_left,true);
+  } else g2Text("-- W",x+18,y+66,48,G2_SOFT,104,top_left,true);
   g2Text(partial?"Agora · parcial":"Agora",x+18,y+124,19,G2_DIM,w-38);
   g2Spark(x+162,y+68,116,70,&D.charts.energy,G2_VIOLET);
-  g2Text("Hoje",x+220,y+138,17,G2_SOFT,60,top_center);
+  g2Text("Hoje",x+220,y+140,17,G2_SOFT,60,top_center);
   cv->drawFastHLine(x+18,y+166,w-36,G2_BORDER);
   const bool hasToday=g2Fresh()&&D.energyTodayHasData&&isfinite(D.energyToday);
   bool dayPartial=!D.homeFresh;
@@ -332,7 +334,7 @@ static void g2LightTile(int x,int y,int w,int h,const String& name,const String&
   bool known=g2Fresh()&&configured&&ok;
   bool active=known&&on;
   g2Tile(x,y,w,h,active?0x203044u:G2_TILE);
-  cv->fillCircle(x+38,y+40,22,0x2A2F3A);g2Icon(G2_LIGHT,x+38,y+40,active?accent:G2_SOFT,1.05f);
+  cv->fillCircle(x+38,y+40,22,0x2A2F3Au);g2Icon(G2_LIGHT,x+38,y+40,active?accent:G2_SOFT,1.05f);
   g2Text(name,x+74,y+26,26,G2_TEXT,w-90,top_left,true);
   String status=!configured?"Indisponível":!known?"Sem leitura":active?String(constrain(bri,0,100))+"% · Acesa":String("0% · Apagada");
   g2Text(status,x+74,y+62,20,active?G2_GREEN:G2_DIM,w-90,top_left,true);

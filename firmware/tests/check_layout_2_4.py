@@ -6,6 +6,7 @@ posições da referência, dentro de 1280x800 e sem sobreposição entre alvos.
 Gráficos e sliders são conferidos como deslocamento dentro do próprio cartão.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -68,6 +69,11 @@ def main():
         problems.append("ui_inset da referência não é zero")
     if "static constexpr int G2_TOP=76;" not in source:
         problems.append("G2_TOP não é 76")
+    # LovyanGFX converte int32_t como RGB565 e uint32_t como RGB888: um literal
+    # de cor sem sufixo u é truncado e sai com cor errada no painel.
+    for match in re.finditer(r"0x[0-9A-Fa-f]{6}(?![0-9A-Fa-fuU])", source):
+        line = source[:match.start()].count("\n") + 1
+        problems.append(f"linha {line}: cor {match.group(0)} sem sufixo u (seria truncada para RGB565)")
     if problems:
         print("FALHOU")
         for problem in problems:

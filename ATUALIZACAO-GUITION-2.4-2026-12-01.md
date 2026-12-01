@@ -58,7 +58,7 @@ Branch `codex/guition-v2.4-92ef489` enviada ao `origin` no commit `1ebf760`.
 
 | Verificação | Comando | Resultado |
 |---|---|---|
-| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.729.914 bytes (86%), RAM 50.288 (15%) |
+| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.729.960 bytes (86%), RAM 50.288 (15%) |
 | Layout estático | `python firmware/tests/check_layout_2_4.py` | OK: 26 retângulos e 4 âncoras, sem sobreposição |
 | Teste de host | `test_panel_home_v2.exe` | OK: 30 alvos sem sobreposição, comandos simulados |
 | Backend | `test_home_charts.py` (8), `test_panel_api.py` (7), `test_energy_history.py` (9) | OK |
@@ -81,6 +81,11 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 - `Sem série` centralizado na borda esquerda do minigráfico, sobrepondo o número da temperatura e o `W` do consumo.
 - `Estado desco...` truncado no cartão do PS5.
 - `1 janela abertalJanela 3`: nome do estado e detalhe colidiam no cartão de 81 px.
+- **Círculos dos ícones em verde-limão.** As cores literais `0x2A2F3A` foram escritas sem o sufixo `u`; o LovyanGFX converte `int32_t` como RGB565 (`convert_rgb565`) e `uint32_t` como RGB888 (`convert_rgb888`), então o valor era truncado para `0x2F3A` e saía verde. Corrigido para `0x2A2F3Au`; o pixel medido passou de `(40,236,32)` para `(40,44,56)`.
+- **Slider não correspondia à porcentagem.** O preenchimento usava `constrain(w*val/100, h, w)`, com mínimo igual à altura, então 12% desenhava cerca de 33%. Agora o raio encolhe junto e 12%, 42% e 92% batem com a barra.
+- **`302 W` colidia com `Sem série`** no cartão de consumo; o número passou a ser limitado a 104 px.
+
+`check_layout_2_4.py` agora falha se qualquer cor de seis dígitos aparecer sem o sufixo `u`, para o defeito de cor não voltar.
 
 ## Páginas internas conferidas
 
