@@ -240,10 +240,11 @@ static void g2TempTile(int x,int y,int w,int h,const char* fallback,uint32_t acc
   g2Text(name,x+84,y+16,22,G2_DIM,w-110,top_left,true);
   g2Icon(G2_ARROW,x+w-23,y+35,G2_SOFT,0.9f);
   bool ok=g2Fresh()&&D.homeFresh&&sensor&&sensor->online&&isfinite(sensor->temp);
-  if(ok)g2Number(num(sensor->temp),x+18,y+52,46,accent,150,true);
-  else g2Text("--",x+18,y+52,46,G2_SOFT,150,top_left,true);
+  // O círculo do ícone termina em y+57; o número começa em y+62 para não invadi-lo.
+  if(ok)g2Number(num(sensor->temp),x+18,y+62,42,accent,150,true);
+  else g2Text("--",x+18,y+62,42,G2_SOFT,150,top_left,true);
   String humidity=ok&&sensor->hum>=0&&sensor->hum<=100?String(sensor->hum)+"% umid.":String("Sem leitura");
-  g2Text(humidity,x+18,y+112,19,G2_DIM,150);
+  g2Text(humidity,x+18,y+118,19,G2_DIM,150);
   String id=sensor?sensor->id:String("");
   g2Spark(x+174,y+64,104,62,g2TempSeries(id),accent);
   g2Text("24 h",x+226,y+130,17,G2_SOFT,60,top_center);
@@ -282,7 +283,7 @@ static void g2EnergyTile(int x,int y,int w,int h) {
     int nw=g2Number(num(watts,0),x+18,y+66,54,G2_AMBER,104);
     g2Text("W",x+24+nw,y+86,30,G2_AMBER,40,top_left,true);
   } else g2Text("-- W",x+18,y+66,48,G2_SOFT,104,top_left,true);
-  g2Text(partial?"Agora · parcial":"Agora",x+18,y+124,19,G2_DIM,w-38);
+  g2Text(partial?"Agora · parcial":"Agora",x+18,y+132,19,G2_DIM,w-38);
   g2Spark(x+162,y+68,116,70,&D.charts.energy,G2_VIOLET);
   g2Text("Hoje",x+220,y+140,17,G2_SOFT,60,top_center);
   cv->drawFastHLine(x+18,y+166,w-36,G2_BORDER);
@@ -389,7 +390,7 @@ static void drawHomeV2() {
   bool fresh=g2Fresh();
   bool pcMetrics=fresh&&D.pcOnline&&D.pcMetricsFresh&&D.pcMetricsAt>0&&nowPi()-D.pcMetricsAt<=30&&nowPi()>=D.pcMetricsAt;
   String pc=fresh?(D.pcOnline?String("Ligado"):D.pcWaking?String("Ligando..."):String("Sem conexão")):String("Sem leitura");
-  String pcDetail="CPU "+metric(D.cpuTemp,"°",pcMetrics)+" · GPU "+metric(D.gpuTemp,"°",pcMetrics);
+  String pcDetail=pcMetrics?"CPU "+metric(D.cpuTemp,"°",true)+" · GPU "+metric(D.gpuTemp,"°",true):String("Sem telemetria");
   g2EquipTile(18,502,296,162,"PC",pc,pcDetail,G2_MONITOR,fresh&&D.pcOnline?G2_GREEN:G2_DIM,G2_BLUE,T_PC);
   String tv=!fresh||!D.tvConnected||!D.tvPowerKnown?"Sem leitura":D.tvOn?"Ligada":"Desligada";
   g2EquipTile(326,502,296,162,"TV",tv,g2TvSource(),G2_TV,fresh&&D.tvConnected&&D.tvOn?G2_GREEN:G2_DIM,G2_BLUE,T_TV);

@@ -58,8 +58,9 @@ Branch `codex/guition-v2.4-92ef489` enviada ao `origin` no commit `1ebf760`.
 
 | Verificação | Comando | Resultado |
 |---|---|---|
-| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.729.960 bytes (86%), RAM 50.288 (15%) |
+| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.730.052 bytes (86%), RAM 50.288 (15%) |
 | Layout estático | `python firmware/tests/check_layout_2_4.py` | OK: 26 retângulos e 4 âncoras, sem sobreposição |
+| Conteúdo desenhado | `python firmware/tests/check_content_2_4.py` | OK: nenhum texto colide com forma ou texto nas 7 páginas |
 | Teste de host | `test_panel_home_v2.exe` | OK: 30 alvos sem sobreposição, comandos simulados |
 | Backend | `test_home_charts.py` (8), `test_panel_api.py` (7), `test_energy_history.py` (9) | OK |
 | Suíte do Pi | `python -m unittest discover -s pi/tests` | 184 testes, 10 erros pré-existentes (`ps5_remoteplay` ausente na base) |
@@ -86,6 +87,17 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 - **`302 W` colidia com `Sem série`** no cartão de consumo; o número passou a ser limitado a 104 px.
 
 `check_layout_2_4.py` agora falha se qualquer cor de seis dígitos aparecer sem o sufixo `u`, para o defeito de cor não voltar.
+
+## Sobreposições de conteúdo (corrigidas em 01/12, segunda passagem)
+
+A verificação anterior olhava apenas alvos de toque, então não via texto sobre forma. `check_content_2_4.py` passou a calcular a caixa real de cada texto com as métricas das fontes e a comparar com as formas desenhadas, em 7 páginas. Regra: forma que contém o texto é recipiente; só a interseção parcial é colisão.
+
+Colisões encontradas e corrigidas:
+
+- **Círculo do termômetro invadindo o número** nos dois cartões de temperatura (`27,4` e `25,6` contra `fillcircle` de 44 px e o bulbo de 16 px). O número desceu de `y+52` para `y+62` e passou de 46 para 42 px.
+- **`--` colidindo com `Sem leitura`** no estado sem dados; a umidade desceu de `y+112` para `y+118`.
+- **`-- ...` colidindo com `Agora`** no cartão de consumo; `Agora` desceu de `y+124` para `y+132`.
+- **`CPU ·· GPU` truncado** quando não há telemetria; agora mostra `Sem telemetria`, e com telemetria mostra `CPU 95° · GPU 52°`.
 
 ## Páginas internas conferidas
 

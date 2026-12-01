@@ -114,14 +114,15 @@ struct Canvas {
  template<class... A> void fillRoundRect(A... a){emit("fillround",a...);} template<class... A> void drawRoundRect(A... a){emit("round",a...);}
  template<class... A> void drawWideLine(A... a){emit("line",a...);} template<class... A> void fillTriangle(A... a){emit("triangle",a...);}
  template<class... A> void fillRect(A... a){emit("rect",a...);} template<class... A> void drawFastHLine(A... a){emit("hline",a...);}
+ template<class... A> void fillScreen(A... a){emit("screen",a...);}
  template<class... A> void drawFastVLine(A... a){emit("vline",a...);}
  int textWidth(const String& s){const int advances[]={ADVANCES};float value=0;for(const char* p=s.c_str();*p;++p)value+=(*p>='0'&&*p<='9')?advances[*p-'0']:*p==','?24:40;return int(value*scale);}
 };
 '''.replace("ADVANCES", ",".join(map(str, number_adv)))
     source = source[:begin] + canvas + source[end:]
-    before = "void text(const String& s,int,int,const lgfx::IFont*,uint32_t,int,textdatum_t,float,float=1){labels.push_back(s);}"
+    before = "void text(const String& s,int,int,const lgfx::IFont*,uint32_t,int=0,textdatum_t=top_left,float=1,float=1){labels.push_back(s);}"
     assert before in source
-    source = source.replace(before, "void text(const String& s,int x,int y,const lgfx::IFont* f,uint32_t color,int width,textdatum_t datum,float scale,float stretch=1){labels.push_back(s);cv->setFont(f);emitText(s,x,y,cv->font,scale*stretch,color,width,datum,scale);}")
+    source = source.replace(before, "void text(const String& s,int x,int y,const lgfx::IFont* f,uint32_t color,int width=0,textdatum_t datum=top_left,float scale=1,float stretch=1){labels.push_back(s);cv->setFont(f);emitText(s,x,y,cv->font,scale*stretch,color,width,datum,scale);}")
     cut = source.index(" renderMock();checkGeometry();")
     source = source[:cut] + r'''
  D.tvActiveInput=""; // Sem fonte HDMI confirmada; a prévia também não inventa a entrada.
@@ -130,6 +131,9 @@ struct Canvas {
  emit("page",1);buttons.clear();emit("rect",0,0,1280,800,G2_BG);tab=T_CASA_MENU;drawTopV2();drawCasaMenuV2();
  emit("page",2);buttons.clear();emit("rect",0,0,1280,800,G2_BG);tab=T_EQUIP_MENU;drawTopV2();drawEquipMenuV2();
  emit("page",3);buttons.clear();emit("rect",0,0,1280,800,G2_BG);tab=T_HOME;D.homeFresh=false;D.temps.clear();D.plugs.clear();D.tvConnected=false;D.pcOnline=false;D.pcMetricsFresh=false;D.energyTodayHasData=false;D.consoleApi=false;D.shutdownCanStart=false;drawTopV2();drawHomeV2();
+ emit("page",4);buttons.clear();emit("rect",0,0,1280,800,G2_BG);tab=T_CAMERAS;drawTopV2();drawCameras();
+ emit("page",5);buttons.clear();emit("rect",0,0,1280,800,G2_BG);tab=T_PANEL;drawTopV2();drawPanelControl();
+ emit("page",6);buttons.clear();emit("rect",0,0,1280,800,G2_BG);drawIdleClock();
 }
 '''
     (ROOT / "firmware/tests/preview-2.4-trace.cpp").write_text(source, encoding="utf-8")
@@ -221,10 +225,11 @@ def render(trace):
                 x += int(advance * scale)
     pages.append(canvas)
     OUT.mkdir(parents=True, exist_ok=True)
-    names = ["Inicio-1280x800", "Casa-menu-1280x800", "Equipamentos-menu-1280x800", "Inicio-sem-leituras-1280x800"]
+    names = ["Inicio-1280x800", "Casa-menu-1280x800", "Equipamentos-menu-1280x800", "Inicio-sem-leituras-1280x800",
+             "Cameras-1280x800", "Painel-1280x800", "Relogio-1280x800"]
     for page, name in zip(pages, names):
         page.save(OUT / (name + ".png"))
-    print("Prévias de quatro páginas renderizadas a partir do header real e das fontes nativas. Não são capturas físicas.")
+    print("Prévias de sete páginas renderizadas a partir do header real e das fontes nativas. Não são capturas físicas.")
 
 
 if __name__ == "__main__":

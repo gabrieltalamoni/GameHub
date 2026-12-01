@@ -55,6 +55,7 @@ struct Canvas {
   template<class... A> void fillRoundRect(A...){}
   template<class... A> void drawRoundRect(A...){}
   template<class... A> void drawWideLine(A...){}
+  template<class... A> void fillScreen(A...){}
   template<class... A> void fillTriangle(A...){}
   template<class... A> void fillRect(A...){}
   template<class... A> void drawFastHLine(A...){}
@@ -92,7 +93,39 @@ struct Action{String path,body;};
 std::vector<Action> sent;std::vector<Button> buttons;std::vector<String> labels;
 bool sendCommand(const String& p,const String& b){sent.push_back({p,b});return true;}
 void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_back({x,y,w,h,fn});}
-void text(const String& s,int,int,const lgfx::IFont*,uint32_t,int,textdatum_t,float,float=1){labels.push_back(s);}
+void text(const String& s,int,int,const lgfx::IFont*,uint32_t,int=0,textdatum_t=top_left,float=1,float=1){labels.push_back(s);}
+// Constantes e utilitários de Painel.ino usados por PanelScreens.h.
+static constexpr uint32_t C_BG=0x0C1020u,C_PANEL=0x151B2Cu,C_PANEL2=0x222A40u,C_LINE=0x262F4Au,
+  C_TEXT=0xF2F4F8u,C_DIM=0x8B93A7u,C_FAINT=0x5B6378u,C_ACCENT=0x3B82F6u,C_OK=0x2E9E66u,
+  C_OPEN=0x7FE3D0u,C_ALERT=0xFF5D5Du,C_GOLD=0xFFD36Bu,C_ORANGE=0xFF9A3Cu;
+static const int PAD=24,TOP_H=76;
+static const uint32_t IDLE_CLOCK_MS=900000;
+bool idleClock=false;uint32_t lastInteractionAt=0;
+uint32_t mix(uint32_t a,uint32_t,float){return a;}
+void bigNum(const String& s,int x,int y,const lgfx::IFont* f,uint32_t c,bool=false){text(s,x,y,f,c,0,top_left,1.0f);}
+void card(int x,int y,int w,int h,const char* label=nullptr,uint32_t border=C_LINE){
+  cv->fillRoundRect(x,y,w,h,18,C_PANEL);cv->drawRoundRect(x,y,w,h,18,border);
+  if(label)text(label,x+20,y+16,F_S,C_DIM);
+}
+void drawButton(int x,int y,int w,int h,const String& label,uint32_t fill,uint32_t fg,
+                std::function<void()> fn,const lgfx::IFont* f){
+  cv->fillRoundRect(x,y,w,h,12,fill);text(label,x+w/2,y+h/2,f,fg,w-16,middle_center);addButton(x,y,w,h,fn);
+}
+struct PanelOtaMock{
+  bool uploading=false;int progress=0;bool on=false;
+  bool active()const{return on;}String code()const{return "123456";}int secondsLeft()const{return 120;}
+  void enable(){on=true;}void close(){on=false;}
+} panelOta;
+struct SpriteMock{void pushSprite(Canvas*,int,int){}};
+SpriteMock* cameraSprite=nullptr;
+String cameraMessage,cameraRequestedPath;long cameraSnapshotAt=0;bool cameraPreparing=false,cameraPending=false;
+uint32_t cameraRequestedAt=0;uint32_t cameraWaitMs=30000;
+std::vector<String> imgWanted;struct{void take(){}void give(){}}dataMutex;int portMAX_DELAY=0;
+void xSemaphoreTake(...){}void xSemaphoreGive(...){}
+struct IpMock{String toString()const{return "192.168.3.108";}};
+struct WifiMock{IpMock localIP()const{return IpMock();}}wifiMock;
+#define WiFi wifiMock
+#include "PanelScreens.h"
 #include "PanelHomeV2.h"
 static void renderMock(){buttons.clear();labels.clear();drawTopV2();drawHomeV2();}
 static bool click(int x,int y){
