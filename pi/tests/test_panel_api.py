@@ -34,6 +34,7 @@ class PanelAPITests(unittest.TestCase):
             "camera": types.SimpleNamespace(settings=lambda cfg: { "configured": False, "channels": [1]}),
             "cfg": {}, "time": types.SimpleNamespace(time=lambda: 10),
             "lights_on": lambda: [], "jsonify": lambda data: data,
+            "home_charts": lambda ids, devices: {"version": 1, "temperatures": {}, "energy_today": {}},
         }
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), self.namespace)
 
@@ -63,6 +64,12 @@ class PanelAPITests(unittest.TestCase):
     def test_status_da_casa_nao_inventa_leitura_antes_da_primeira_coleta(self):
         result=self.namespace['api_panel']()
         self.assertEqual(result['home_status'],{'ok':False,'at':0})
+
+    def test_minigraficos_publicados_como_extensao_compativel(self):
+        result=self.namespace['api_panel']()
+        self.assertEqual(result['home_charts']['version'],1)
+        self.assertIn('temperatures',result['home_charts'])
+        self.assertIn('energy_today',result['home_charts'])
 
     def test_falha_tuya_preserva_horario_sem_confundir_com_pi_conectado(self):
         self.namespace['tuya'].state.update(ok=False,at=123)

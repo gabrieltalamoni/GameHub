@@ -24,6 +24,8 @@ public:
   void toLowerCase(){for(char &x:s)x=std::tolower(static_cast<unsigned char>(x));}
   void trim(){auto a=s.find_first_not_of(" \t\r\n");if(a==std::string::npos){s.clear();return;}s=s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);}
   int indexOf(const char* x)const{auto a=s.find(x);return a==std::string::npos?-1:(int)a;}
+  String substring(size_t a)const{return a>=s.size()?String():String(s.substr(a));}
+  String substring(size_t a,size_t b)const{return a>=s.size()?String():String(s.substr(a,b==std::string::npos?std::string::npos:b-a));}
   bool startsWith(const char* x)const{return s.rfind(x,0)==0;}
   void replace(const char* a,const char* b){size_t i=0;while((i=s.find(a,i))!=std::string::npos){s.replace(i,std::string(a).size(),b);i+=std::string(b).size();}}
   friend String operator+(String a,const String& b){a.s+=b.s;return a;}
@@ -60,13 +62,19 @@ struct Canvas {
   int textWidth(const String& s){return static_cast<int>(s.length()*40*scale);}
 };
 Canvas frame,*cv=&frame;
-const int W=1280,H=720;
+const int W=1280,H=800;
 PanelData D;
 bool netOk=true,commandBusy=false,dirty=true,pcScreensView=false,shutdownResult=false,historyEnergy=false;
+int historySensor=0,historyDay=14;
 Tab tab=T_HOME;
 String confirmKey;uint32_t confirmAt=0,mockMillis=20000;
+int tapX=0;
 uint32_t millis(){return mockMillis;}
 long nowPi(){return 1796049120L;}
+// O firmware usa localtime_r do newlib; no host basta um shim em UTC.
+static inline struct tm* localtime_r(const time_t* t,struct tm* out){
+  const struct tm* g=gmtime(t);if(!g)return nullptr;*out=*g;return out;
+}
 String hhmm(long){return "14:32";}
 String ago(long){return "há 4 min";}
 String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,(double)f);String s(buf);s.replace(".",",");return s;}
@@ -75,6 +83,7 @@ String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="st
 bool consoleFresh(const Console& c){return netOk&&millis()-D.gotAt<15000&&c.at>0&&nowPi()-c.at<=120;}
 String jsonStr(const String& s){return String("\"")+s+"\"";}
 void toast(const String&){dirty=true;}
+void weatherIcon(const String&,int,int,bool){}
 bool confirmed(const String& k){
  if(confirmKey==k&&millis()-confirmAt<5000){confirmKey="";return true;}
  confirmKey=k;confirmAt=millis();return false;
@@ -114,24 +123,24 @@ int main(){
  D.tvActiveInput="HDMI 1";assert(g2TvSource()=="Entrada HDMI 1");
  D.consoleApi=true;Console ps,xbox;ps.id="ps5";ps.power="standby";ps.at=nowPi()-5;xbox.id="xbox";xbox.power="off";xbox.at=ps.at;D.consoles={ps,xbox};
  D.shutdownApi=D.shutdownCanStart=true;
- renderMock();checkGeometry();assert(buttons.size()==25);
+ renderMock();checkGeometry();assert(buttons.size()==30);
  assert(contains("Cima Fora")&&contains("Sala de jogos")&&contains("Entrada HDMI 1")&&contains("CPU 48° · GPU 55°"));
  assert(contains("2 portões fechados"));
- assert(contains("26° · Quase limpo")&&contains("19° / 30°"));
- D.days[0].date="2026-11-29";renderMock();assert(!contains("19° / 30°")&&contains("-- / --"));D.days[0].date="2026-11-30";renderMock();
+ assert(contains("26°")&&contains("Quase limpo")&&contains("Mín. 19°")&&contains("Máx. 30°"));
+ D.days[0].date="2026-11-29";renderMock();assert(!contains("Mín. 19°")&&contains("Mín. --"));D.days[0].date="2026-11-30";renderMock();
  // A janela/portão é somente leitura: abre Casa sem qualquer POST.
  assert(click(1000,190));assert(tab==T_CASA&&sent.empty());
  g2Go(T_HOME);renderMock();assert(click(95,480));assert(sent.size()==1&&sent.back().path=="/api/lights");
  assert(sent.back().body=="{\"dev\":\"cob\",\"on\":false}");
  sent.clear();g2Go(T_HOME);renderMock();
  // Comando crítico: primeira ação exige confirmação. Segunda efetivamente dispara.
- assert(click(1150,656));assert(sent.empty()&&confirmKey=="shutdown-all");
- mockMillis+=5100;D.gotAt=millis();renderMock();assert(click(1150,656));assert(sent.empty()&&confirmKey=="shutdown-all");
- renderMock();assert(click(1150,656));assert(sent.size()==1&&sent.back().path=="/api/shutdown/jobs"&&tab==T_SHUTDOWN);
- sent.clear();g2Go(T_HOME);renderMock();assert(click(755,650)&&tab==T_PC&&pcScreensView);
- g2Go(T_HOME);renderMock();assert(click(1050,465)&&tab==T_TV);
+ assert(click(1100,740));assert(sent.empty()&&confirmKey=="shutdown-all");
+ mockMillis+=5100;D.gotAt=millis();renderMock();assert(click(1100,740));assert(sent.empty()&&confirmKey=="shutdown-all");
+ renderMock();assert(click(1100,740));assert(sent.size()==1&&sent.back().path=="/api/shutdown/jobs"&&tab==T_SHUTDOWN);
+ sent.clear();g2Go(T_HOME);renderMock();assert(click(700,740)&&tab==T_PC&&pcScreensView);
+ g2Go(T_HOME);renderMock();assert(click(400,560)&&tab==T_TV);
  // Sem conexão: sem comandos, sem estados positivos falsos.
- netOk=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));assert(click(95,480));assert(click(1150,656));assert(sent.empty());
+ netOk=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));assert(click(95,480));assert(click(1100,740));assert(sent.empty());
  netOk=true;D.gotAt=millis();D.doors[2].online=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));
  D.tvActiveInput="";D.tvApp="Netflix";assert(g2TvSource()=="App: Netflix");
  D.tvApp="HDMI 1";assert(g2TvSource()=="App: HDMI 1");
@@ -148,5 +157,5 @@ int main(){
  D.homeFresh=false;renderMock();assert(!contains("2 portões fechados")&&contains("-- W"));
  D.tvPowerKnown=false;renderMock();assert(g2TvSource()=="Entrada indisponível");
  D.homeFresh=true;D.plugs={{"Sem potência",true,true,NAN,NAN}};renderMock();assert(contains("-- W"));
- std::cout<<"OK: layout em 1280x720, 25 alvos sem sobreposição, seleção de sensores, TV, segurança e comandos simulados.\n";
+ std::cout<<"OK: layout em 1280x800, 30 alvos sem sobreposição, seleção de sensores, TV, segurança e comandos simulados.\n";
 }

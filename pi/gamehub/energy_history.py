@@ -19,6 +19,8 @@ TZ = temperature_history.TZ
 DAYS = 15          # dias mostrados no painel e no site
 KEEP_DAYS = 90     # dias guardados no banco
 WRITE_EVERY = 300  # segundos entre gravações no cartão
+INTRADAY_STEP = 1800      # balde de 30 min para a curva do dia
+INTRADAY_KEEP_DAYS = 7    # retenção curta da curva intradiária
 
 _lock = threading.RLock()
 _last_write = 0.0
@@ -35,6 +37,10 @@ def database():
             device_id TEXT, day TEXT, kwh REAL, PRIMARY KEY(device_id, day));
           CREATE INDEX IF NOT EXISTS energy_daily_day ON energy_daily(day);
           CREATE TABLE IF NOT EXISTS energy_devices (id TEXT PRIMARY KEY, name TEXT);
+          CREATE TABLE IF NOT EXISTS energy_intraday (
+            device_id TEXT, day TEXT, bucket INTEGER, kwh REAL,
+            PRIMARY KEY(device_id, day, bucket));
+          CREATE INDEX IF NOT EXISTS energy_intraday_day ON energy_intraday(day);
         """)
         with con:
             yield con
@@ -60,6 +66,8 @@ def record_totals(day, kwh, devices, now=None, force=False):
     if not force and _last_day == day and now - _last_write < WRITE_EVERY:
         return
     oldest = (datetime.strptime(day, "%Y-%m-%d") - timedelta(days=KEEP_DAYS - 1)).strftime("%Y-%m-%d")
+    intraday_oldest = (datetime.strptime(day, "%Y-%m-%d") - timedelta(days=INTRADAY_KEEP_DAYS - 1)).strftime("%Y-%m-%d")
+    bucket = int(now // INTRADAY_STEP * INTRADAY_STEP)
     try:
         with _lock, database() as con:
             con.executemany("INSERT INTO energy_devices VALUES (?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name",
@@ -67,7 +75,11 @@ def record_totals(day, kwh, devices, now=None, force=False):
             con.executemany("INSERT INTO energy_daily VALUES (?,?,?) "
                             "ON CONFLICT(device_id,day) DO UPDATE SET kwh=excluded.kwh",
                             [(r[0], day, r[2]) for r in rows])
+            con.executemany("INSERT INTO energy_intraday VALUES (?,?,?,?) "
+                            "ON CONFLICT(device_id,day,bucket) DO UPDATE SET kwh=excluded.kwh",
+                            [(r[0], day, bucket, r[2]) for r in rows])
             con.execute("DELETE FROM energy_daily WHERE day < ?", (oldest,))
+            con.execute("DELETE FROM energy_intraday WHERE day < ?", (intraday_oldest,))
         _last_write, _last_day = now, day
     except Exception as e:
         log.warning("energia: %s", e)
@@ -111,3 +123,32 @@ def history(devices, tarifa=0, now=None):
             "devices": out, "total_kwh": total_kwh, "total_cost": round(total_kwh * tarifa, 2),
             "today_kwh": today_kwh, "today_cost": round(today_kwh * tarifa, 2), "message": message,
             "has_data": any(d["has_data"] for d in out), "today_has_data": any(d["today_has_data"] for d in out)}
+
+
+def intraday(devices, now=None, buckets=48, step=INTRADAY_STEP):
+    """Curva do dia local: kWh acumulado por balde de 30 min, somando as tomadas.
+
+    Só existe a partir das amostras gravadas pela coleta normal (a cada cinco
+    minutos, com escrita no cartão a cada WRITE_EVERY). Balde sem leitura fica
+    None; nada é interpolado. `complete` indica se todas as tomadas com medição
+    têm amostra no último balde."""
+    moment = time.time() if now is None else now
+    today = day_at(moment)
+    midnight = int(datetime.strptime(today, "%Y-%m-%d").replace(tzinfo=TZ).timestamp())
+    end = int(moment // step * step)
+    try:
+        with _lock, database() as con:
+            rows = con.execute(
+                "SELECT bucket, SUM(kwh) FROM energy_intraday WHERE day=? AND bucket>=? AND bucket<=? "
+                "GROUP BY bucket", (today, midnight, moment)).fetchall()
+    except Exception as e:
+        log.warning("energia: %s", e)
+        rows = []
+    found = {int(b): round(float(v or 0.0), 4) for b, v in rows}
+    points = [[midnight + i * step, found.get(midnight + i * step)] for i in range(buckets)]
+    valid = [p for p in points if p[1] is not None]
+    meters = [d for d in devices if d.get("meter") and d.get("id")]
+    complete = bool(valid) and bool(meters) and valid[-1][0] == end
+    return {"date": today, "from": midnight, "to": end, "step": step,
+            "points": points, "complete": complete,
+            "has_data": len(valid) >= 2, "samples": len(valid)}

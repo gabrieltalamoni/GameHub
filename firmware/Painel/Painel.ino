@@ -119,7 +119,11 @@ static void saveSettings() {
 //  Aparência
 // ---------------------------------------------------------------------------
 
-static const int W = 1280, H = 720;
+// Derive logical landscape dimensions from the actual framebuffer window.
+static constexpr int W = m5gfx_user::Panel_JD9365::PANEL_H;
+static constexpr int H = m5gfx_user::Panel_JD9365::UI_W;
+static_assert(W == 1280 && H == 800 && JD9365_UI_INSET == 0,
+              "GameHub full-area build requires 1280x800 with zero UI inset");
 static const int TOP_H = 76, PAD = 24;
 
 static constexpr uint32_t C_BG     = 0x0C1020u;
@@ -200,6 +204,26 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.gotAt = millis();
   long homeAt=doc["home_status"]["at"]|0L;
   p.homeFresh=(doc["home_status"]["ok"]|false) && homeAt>0 && p.piTime>=homeAt && p.piTime-homeAt<=600;
+  JsonObject charts=doc["home_charts"];
+  p.charts.ok=(charts["version"]|0)==1;
+  p.charts.at=charts["at"]|0L;
+  for (JsonPair kv : charts["temperatures"].as<JsonObject>()) {
+    TempChart item; item.id=kv.key().c_str();
+    JsonObject s=kv.value();
+    item.series.from=s["from"]|0L; item.series.to=s["to"]|0L; item.series.step=s["step"]|1800;
+    for (JsonArray pt : s["points"].as<JsonArray>()) {
+      ChartPoint cp; cp.t=pt[0]|0L; cp.has=!pt[1].isNull(); cp.v=cp.has?(pt[1]|NAN):NAN;
+      item.series.points.push_back(cp);
+    }
+    p.charts.temps.push_back(item);
+  }
+  JsonObject et=charts["energy_today"];
+  p.charts.energy.from=et["from"]|0L; p.charts.energy.to=et["to"]|0L; p.charts.energy.step=et["step"]|1800;
+  p.charts.energyComplete=et["complete"]|false;
+  for (JsonArray pt : et["points"].as<JsonArray>()) {
+    ChartPoint cp; cp.t=pt[0]|0L; cp.has=!pt[1].isNull(); cp.v=cp.has?(pt[1]|NAN):NAN;
+    p.charts.energy.points.push_back(cp);
+  }
   for (JsonObject sensor : doc["temperature_history"]["sensors"].as<JsonArray>()) {
     TemperatureSensor item;
     item.id = sensor["id"] | ""; item.name = sensor["name"] | "";
@@ -1559,7 +1583,7 @@ static void drawTemperatureHistory() {
   text(hot<0 ? "Maior: sem registro" : "Maior: "+num(sensor.days[hot].hi)+" °C",W/2+26,TOP_H+156,F_M,0xFF8B72u);
   if (hot>=0) text(historyDate(sensor.days[hot].date)+" às "+sensor.days[hot].maxTime,W/2+26,TOP_H+193,F_S,C_DIM);
   if (cold<0) {low=10;high=40;} else {low=floorf(low)-1;high=ceilf(high)+1;}
-  int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
+  int px=90,py=TOP_H+254,pw=W-px-60,ph=240;
   float dx=pw/14.0f;
   auto ypos=[low,high,py,ph](float value) {return py+ph-(int)((value-low)/(high-low)*ph);};
   for (int i=0;i<5;i++) {
@@ -1617,7 +1641,7 @@ static void drawEnergyHistory() {
   text(!device.todayHasData ? "Aguardando leituras" : D.tarifa>0 ? "R$ "+num(device.today*D.tarifa,2) : "Sem tarifa configurada",PAD+18,TOP_H+193,F_S,C_DIM);
   text(device.hasData ? "15 dias: "+num(device.total,2)+" kWh" : "15 dias: sem registro",W/2+26,TOP_H+156,F_M,C_TEXT);
   text(!device.hasData ? "Aguardando leituras" : D.tarifa>0 ? "R$ "+num(device.total*D.tarifa,2) : "Sem tarifa configurada",W/2+26,TOP_H+193,F_S,C_DIM);
-  int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
+  int px=90,py=TOP_H+254,pw=W-px-60,ph=240;
   float dx=pw/14.0f;
   auto ypos=[high,py,ph](float value) {return py+ph-(int)(value/high*ph);};
   for (int i=0;i<5;i++) {

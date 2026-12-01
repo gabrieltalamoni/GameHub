@@ -181,3 +181,29 @@ def history(ids, devices=(), now=None):
         _cache[key]=(moment,copy.deepcopy(result))
         return result
 
+
+def intraday(ids, now=None, buckets=48, step=1800):
+    """Série de 24 h por sensor, em até 48 baldes de 30 min, só com amostras reais.
+
+    Cada balde traz a média dos registros existentes naquele intervalo. Balde sem
+    amostra fica None: nada é interpolado nem estimado. Consulta indexada e única
+    por sensor, sem falar com a Tuya."""
+    moment = time.time() if now is None else now
+    end = int(moment // step * step)
+    start = end - (buckets - 1) * step
+    out = {}
+    try:
+        with _lock, database() as con:
+            for identity in ids:
+                rows = con.execute(
+                    "SELECT (ts/?)*? AS bucket, AVG(temp) FROM home_temperature_samples "
+                    "WHERE sensor_id=? AND ts>=? AND ts<=? GROUP BY bucket",
+                    (step, step, identity, start, moment)).fetchall()
+                found = {int(b): round(float(v), 1) for b, v in rows if v is not None}
+                points = [[start + i * step, found.get(start + i * step)] for i in range(buckets)]
+                out[identity] = {"from": start, "to": end, "step": step, "points": points}
+    except Exception as e:
+        log.warning("temperaturas: %s", e)
+        return {}
+    return out
+

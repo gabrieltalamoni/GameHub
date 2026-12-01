@@ -14,19 +14,19 @@ static void drawIdleClock() {
   text("GameHub",70,66,F_M,C_DIM);
   String date=hasTime ? String(weekdays[local.tm_wday])+", "+String(local.tm_mday)+" de "+months[local.tm_mon] : "Sincronizando o horário...";
   text(date,70,145,F_L,C_TEXT,730);
-  text(hasTime ? hhmm(now) : "--:--",425,335,F_NUM_L,0xEDF4FFu,720,middle_center,2.8f);
-  text("Toque para voltar ao painel",W/2,H-52,F_M,C_DIM,0,middle_center);
-  card(835,155,375,400);
+  text(hasTime ? hhmm(now) : "--:--",425,400,F_NUM_L,0xEDF4FFu,720,middle_center,2.8f);
+  text("Toque para voltar ao painel",W/2,H-58,F_M,C_DIM,0,middle_center);
+  card(835,175,375,430);
   const bool weatherFresh=D.wOk && D.wAt && now-D.wAt<3600;
-  text(D.city.length()?D.city:"Clima da sua cidade",1022,188,F_M,C_DIM,325,top_center);
+  text(D.city.length()?D.city:"Clima da sua cidade",1022,208,F_M,C_DIM,325,top_center);
   if(weatherFresh) {
-    weatherIcon(D.wText,1022,300,local.tm_hour<6 || local.tm_hour>=18);
-    bigNum(num(D.wTemp,0),950,365,F_NUM_L,C_TEXT,true);
-    text(D.wText,1022,465,F_M,C_TEXT,325,top_center);
-    if(!D.days.empty())text(num(D.days[0].min,0)+"° / "+num(D.days[0].max,0)+"°",1022,512,F_S,C_DIM,325,top_center);
+    weatherIcon(D.wText,1022,320,local.tm_hour<6 || local.tm_hour>=18);
+    bigNum(num(D.wTemp,0),950,385,F_NUM_L,C_TEXT,true);
+    text(D.wText,1022,490,F_M,C_TEXT,325,top_center);
+    if(!D.days.empty())text(num(D.days[0].min,0)+"° / "+num(D.days[0].max,0)+"°",1022,545,F_S,C_DIM,325,top_center);
   } else {
-    text("Clima indisponível",1022,345,F_M,C_DIM,325,middle_center);
-    text("Aguardando atualização do Pi",1022,400,F_S,C_DIM,325,top_center);
+    text("Clima indisponível",1022,370,F_M,C_DIM,325,middle_center);
+    text("Aguardando atualização do Pi",1022,425,F_S,C_DIM,325,top_center);
   }
 }
 
@@ -37,7 +37,7 @@ static void drawCameras() {
     text("Cadastre o acesso ao DVR na aba Câmeras do site GameHub.",W/2,H/2,F_M,C_DIM,W-120,middle_center);
     return;
   }
-  const int x=(W-992)/2,y=TOP_H+60;
+  const int x=(W-992)/2,y=TOP_H+70;
   if(cameraSprite)cameraSprite->pushSprite(cv,x,y);
   else {cv->fillRoundRect(x,y,992,558,12,C_PANEL);text("Preparando as quatro capturas...",W/2,y+279,F_M,C_DIM,900,middle_center);}
   String message=cameraMessage.length()?cameraMessage:cameraSnapshotAt?"Quadro das "+hhmm(cameraSnapshotAt)+(cameraPreparing?" · atualizando...":""):"Buscando imagens do DVR...";
@@ -50,8 +50,8 @@ static void drawCameras() {
 
 static void drawPanelControl() {
   text("Painel · manutenção",PAD,TOP_H+22,F_L,C_TEXT);
-  const int gap=20,width=(W-PAD*2-gap)/2,left=PAD,right=PAD+width+gap,top=TOP_H+90;
-  card(left,top,width,430);card(right,top,width,430);
+  const int gap=20,width=(W-PAD*2-gap)/2,left=PAD,right=PAD+width+gap,top=TOP_H+96;
+  card(left,top,width,470);card(right,top,width,470);
   text("Raspberry Pi",left+26,top+24,F_L,C_TEXT,width-52);
   text("Reiniciar o servidor GameHub",left+26,top+92,F_M,C_DIM,width-52);
   text("O painel se reconecta quando o Pi voltar.",left+26,top+144,F_S,C_DIM,width-52);
@@ -78,5 +78,5 @@ static void drawPanelControl() {
       if(commandBusy)toast("Aguarde a operação atual terminar.");else{panelOta.enable();dirty=true;}
     },F_M);
   }
-  drawButton(PAD,H-80,W-PAD*2,52,"Ver relógio com clima · entra sozinho após 15 min sem toque",C_PANEL2,C_TEXT,[](){showIdleClock();},F_S);
+  drawButton(PAD,H-76,W-PAD*2,52,"Ver relógio com clima · entra sozinho após 15 min sem toque",C_PANEL2,C_TEXT,[](){showIdleClock();},F_S);
 }

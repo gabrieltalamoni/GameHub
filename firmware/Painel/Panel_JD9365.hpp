@@ -15,10 +15,10 @@
 //  panel's configuration; with it the panel only ever shows its internal test
 //  pattern while init() still reports success.
 //
-//  UI window: the sketch is laid out for a 1280x720 canvas. The panel exposes
-//  a 720-pixel-wide window centred on its 800-pixel portrait width, which after
-//  rotation 1 gives 1280x720 landscape with a 40-pixel black band top and
-//  bottom. Set JD9365_UI_INSET to 0 for the full 1280x800 canvas.
+//  UI window: GameHub uses the complete 800x1280 physical panel, which
+//  becomes 1280x800 in landscape (rotation 1 or 3).
+//  The same inset controls the framebuffer row map, PPA destination and
+//  touch mapping. The full-area build requires JD9365_UI_INSET == 0.
 //
 //  The DPI framebuffer is DMA-coherent: no cache flush is needed after drawing.
 // =============================================================================
@@ -86,7 +86,7 @@ inline bool& jd9365UseV2Panel() { static bool v = false; return v; }
 
 // Pixels hidden on each side of the portrait width (top/bottom in landscape).
 #ifndef JD9365_UI_INSET
-  #define JD9365_UI_INSET       40
+  #define JD9365_UI_INSET       0
 #endif
 
 // Set to 1 to log every bring-up step with its esp_err_t.
@@ -377,7 +377,7 @@ private:
     if (r != ESP_OK || !_fbs[0] || !_fbs[1] || !_fbs[2]) return false;
     _fb = _fbs[0];
 
-    // Whole framebuffer, including the hidden bands, starts black.
+    // Whole framebuffer starts black.
     for (int b = 0; b < NFB; b++) {
       memset(_fbs[b], 0, _fbBytes());
       esp_cache_msync(_fbs[b], _fbBytes(), ESP_CACHE_MSYNC_FLAG_DIR_C2M);

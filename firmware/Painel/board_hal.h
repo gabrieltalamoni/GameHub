@@ -10,8 +10,8 @@
 //
 //  Hardware:
 //    - Panel:   800x1280 MIPI-DSI, JD9365 controller, software-rotated to
-//               landscape. The sketch draws on a 1280x720 window centred on
-//               the panel (see Panel_JD9365.hpp).
+//               landscape. GameHub draws on the complete 1280x800 area
+//               (see Panel_JD9365.hpp).
 //    - Touch:   GSL3680 capacitive over I2C, via the vendor esp_lcd driver.
 //    - Storage: microSD on the SDMMC peripheral, slot 0, IO bank powered by
 //               the on-chip LDO channel 4. The core's ESP32P4 Dev Module
@@ -130,7 +130,7 @@ struct BoardClass {
         tx = display.width()  - 1 - tx;
         ty = display.height() - 1 - ty;
       }
-      // Touches on the hidden bands land on the nearest UI edge.
+      // Clamp to the actual UI bounds, including the full-height area.
       if (tx < 0) tx = 0;
       if (ty < 0) ty = 0;
       if (tx > display.width()  - 1) tx = display.width()  - 1;
