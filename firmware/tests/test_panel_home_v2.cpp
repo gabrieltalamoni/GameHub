@@ -157,5 +157,12 @@ int main(){
  D.homeFresh=false;renderMock();assert(!contains("2 portões fechados")&&contains("-- W"));
  D.tvPowerKnown=false;renderMock();assert(g2TvSource()=="Entrada indisponível");
  D.homeFresh=true;D.plugs={{"Sem potência",true,true,NAN,NAN}};renderMock();assert(contains("-- W"));
- std::cout<<"OK: layout em 1280x800, 30 alvos sem sobreposição, seleção de sensores, TV, segurança e comandos simulados.\n";
+ // Alvos de toque dos dois menus: dentro de 1280x800 e sem sobreposição.
+ buttons.clear();tab=T_CASA_MENU;drawTopV2();drawCasaMenuV2();checkGeometry();
+ size_t casa=buttons.size();
+ buttons.clear();tab=T_EQUIP_MENU;drawTopV2();drawEquipMenuV2();checkGeometry();
+ size_t equip=buttons.size();
+ assert(casa==11&&equip==12);
+ std::cout<<"OK: layout em 1280x800, 30 alvos na Home, "<<casa<<" no menu Casa e "<<equip
+          <<" no menu Equipamentos, todos sem sobreposição; seleção de sensores, TV, segurança e comandos simulados.\n";
 }

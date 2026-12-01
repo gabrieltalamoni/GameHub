@@ -93,7 +93,7 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 
 ## O que não foi verificado
 
-- Toque real e calibração do GSL3680 não foram exercitados; a troca de aba foi feita por HTTP, não pelo dedo.
+- Toque real e calibração do GSL3680 não foram exercitados; a troca de aba foi feita por HTTP, não pelo dedo. O que foi verificado é a geometria de acerto: 53 alvos (30 na Home, 11 no menu Casa, 12 no menu Equipamentos) dentro de 1280×800 e sem sobreposição, e o mapeamento `ty = ry - JD9365_UI_INSET` coerente com o inset 0.
 - Cor e contraste do painel não foram medidos; a captura vem do framebuffer, não de foto.
 - As fontes nativas não são DejaVu Sans Bold; o peso é aproximado por traço duplo.
 - A curva de consumo do dia ainda mostra `Sem série`: a tabela `energy_intraday` começou a registrar em 01/12 e precisa de amostras ao longo do dia. As temperaturas já têm 46 de 48 pontos.
