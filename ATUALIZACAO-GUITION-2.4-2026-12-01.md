@@ -7,7 +7,14 @@ Pacote de referência: `GameHub-Guition-2.4-Tela-Cheia-Codex.zip`, conferido por
 
 ## Estado
 
-Candidato compilado, **não gravado**. Nenhuma escrita na Guition, nenhuma OTA disparada, nenhuma partição alterada.
+**Instalado e conferido em 01/12/2026.** Build `2026-12-01-guition-v2.4` em `app0`, ativo, com `app1` preservando a 2.3. Gravação por cabo em COM9 (ESP32-P4, MAC `80:f1:b2:d3:5d:97`), hash verificado pelo esptool em ambas as gravações. `/api/status` confirma o build e a tela real foi capturada em 1280×800.
+
+## Instalação
+
+- `otadata` foi apagado e reescrito para selecionar `app0`; o slot 1 do `otadata` seleciona `app0` neste painel.
+- Rollback testado de verdade: `slot0 seq=6` bootou a 2.3; `slot1 seq=7` voltou à 2.4. Ambos conferidos em `/api/status`.
+- Persistência conferida em três reinícios seguidos com o build 2.4.
+- O firmware regrava `otadata` como `slot0 seq=1` após o boot e continua iniciando a 2.4.
 
 ## O que mudou
 
@@ -47,7 +54,7 @@ Candidato compilado, **não gravado**. Nenhuma escrita na Guition, nenhuma OTA d
 
 | Verificação | Comando | Resultado |
 |---|---|---|
-| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.730.002 bytes (86%), RAM 50.288 (15%) |
+| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.730.072 bytes (86%), RAM 50.288 (15%) |
 | Layout estático | `python firmware/tests/check_layout_2_4.py` | OK: 26 retângulos e 4 âncoras, sem sobreposição |
 | Teste de host | `test_panel_home_v2.exe` | OK: 30 alvos sem sobreposição, comandos simulados |
 | Backend | `test_home_charts.py` (8), `test_panel_api.py` (7), `test_energy_history.py` (9) | OK |
@@ -65,12 +72,17 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 - `Hoje` sobre a linha divisória do cartão de consumo.
 - Subtítulo do cartão "Sensores e segurança" truncado.
 
+## Defeitos encontrados na captura física e corrigidos
+
+- `Sem série` centralizado na borda esquerda do minigráfico, sobrepondo o número da temperatura e o `W` do consumo.
+- `Estado desco...` truncado no cartão do PS5.
+
 ## O que não foi verificado
 
-- Nada foi gravado nem executado na Guition física.
-- Toque real, calibração do GSL3680 e cor/contraste do painel não foram observados.
-- As fontes nativas não são DejaVu Sans Bold; o peso é aproximado por traço duplo e precisa de captura física para ajuste.
-- O `app0`/`app1` não foram lidos nesta sessão; o mapa de partições vem do registro de 30/11.
+- Toque real e calibração do GSL3680 não foram exercitados.
+- Cor e contraste do painel não foram medidos; a captura vem do framebuffer, não de foto.
+- As fontes nativas não são DejaVu Sans Bold; o peso é aproximado por traço duplo.
+- Os minigráficos mostram `Sem série` porque o Pi ainda roda o `app.py` sem `home_charts`. O backend novo está no repositório, mas não foi implantado no Pi.
 
 ## Backup e retorno
 
@@ -78,9 +90,10 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 
 ## Próximo passo
 
-Aprovar a aparência nas prévias e então, com autorização separada, gravar o candidato e conferir `/api/status` no painel.
+Implantar o `app.py` com `home_charts` no Pi para os minigráficos saírem de `Sem série`, e então revisar o toque real nas páginas internas.
 
 ## Artefato
 
-- `build-2.4/Painel.ino.bin` — 2.730.272 bytes, SHA-256 `d9569324103e53c7a27725a6086fb0c13b2f338a9fb553d4d8553dd57228b2cc`.
-- Commit local `e908aa0` na branch `codex/guition-v2.4-92ef489`. `master` segue em `92ef489`; nada foi enviado ao `origin`.
+- `build-2.4/Painel.ino.bin` — 2.730.336 bytes, gravado em `app0` e verificado pelo esptool.
+- Commit local na branch `codex/guition-v2.4-92ef489`. `master` segue em `92ef489`; nada foi enviado ao `origin`.
+- Captura real: `Guition-2.4-real-1280x800.png` no backup externo.

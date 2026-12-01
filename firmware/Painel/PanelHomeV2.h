@@ -190,7 +190,7 @@ static void g2OpenSensorHistory(const String& id) {
 // Minigráfico: só liga pontos vizinhos com amostra real. Lacuna não é interpolada.
 static void g2Spark(int x,int y,int w,int h,const ChartSeries* series,uint32_t color) {
   if(!series || series->points.size()<2 || series->to<=series->from) {
-    g2Text("Sem série",x,y+h/2,14,G2_SOFT,w,middle_center);return;
+    g2Text("Sem série",x+w/2,y+h/2,14,G2_SOFT,w,middle_center);return;
   }
   float lo=INFINITY,hi=-INFINITY;int valid=0;
   for(const auto& p:series->points)if(p.has&&isfinite(p.v)){lo=min(lo,p.v);hi=max(hi,p.v);valid++;}
@@ -199,7 +199,7 @@ static void g2Spark(int x,int y,int w,int h,const ChartSeries* series,uint32_t c
       int px=x+(int)((double)(p.t-series->from)/(series->to-series->from)*w);
       cv->fillCircle(px,y+h/2,3,color);
     }
-    g2Text("Sem série",x,y+h/2,14,G2_SOFT,w,middle_center);return;
+    g2Text("Sem série",x+w/2,y+h/2,14,G2_SOFT,w,middle_center);return;
   }
   if(hi-lo<0.05f){float mid=(hi+lo)/2;lo=mid-0.5f;hi=mid+0.5f;}
   auto px=[&](long t){return x+(int)((double)(t-series->from)/(series->to-series->from)*w);};
@@ -394,6 +394,7 @@ static void drawHomeV2() {
     for(const auto& c:D.consoles)if(c.id==id){con=&c;break;}
     bool available=con&&D.consoleApi&&consoleFresh(*con);
     String status=available?consolePower(*con):String("Sem leitura");
+    if(status=="Estado desconhecido")status="Desconhecido";
     uint32_t col=available&&con->power=="on"?G2_GREEN:available&&con->power=="standby"?G2_AMBER:G2_DIM;
     if(i)g2EquipTile(942,502,320,162,"Xbox",status,"",G2_XBOX,col,G2_GREEN,T_CONSOLES);
     else g2EquipTile(634,502,296,162,"PS5",status,"",G2_PS5,col,0x82AFFFu,T_CONSOLES);
