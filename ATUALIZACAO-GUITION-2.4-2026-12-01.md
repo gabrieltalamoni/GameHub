@@ -7,7 +7,11 @@ Pacote de referência: `GameHub-Guition-2.4-Tela-Cheia-Codex.zip`, conferido por
 
 ## Estado
 
-**Instalado e conferido em 01/12/2026.** Build `2026-12-01-guition-v2.4` em `app0`, ativo, com `app1` preservando a 2.3. Gravação por cabo em COM9 (ESP32-P4, MAC `80:f1:b2:d3:5d:97`), hash verificado pelo esptool em ambas as gravações. `/api/status` confirma o build e a tela real foi capturada em 1280×800.
+**Instalado e conferido em 01/12/2026.** Build `2026-12-01-guition-v2.4` em `app0`, ativo, com `app1` preservando a 2.3. Gravação por cabo em COM9 (ESP32-P4, MAC `80:f1:b2:d3:5d:97`), hash verificado pelo esptool em todas as gravações. `/api/status` confirma o build e a tela real foi capturada em 1280×800.
+
+Backend implantado no Pi em 01/12/2026: `app.py`, `energy_history.py` e `temperature_history.py` em `/opt/gamehub`, serviço `gamehub` ativo, `/api/panel` publicando `home_charts`. Backup anterior em `/var/backups/gamehub-before-guition-v24-api-20261201-174618.tgz`.
+
+Branch `codex/guition-v2.4-92ef489` enviada ao `origin` no commit `1ebf760`.
 
 ## Instalação
 
@@ -54,7 +58,7 @@ Pacote de referência: `GameHub-Guition-2.4-Tela-Cheia-Codex.zip`, conferido por
 
 | Verificação | Comando | Resultado |
 |---|---|---|
-| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.730.072 bytes (86%), RAM 50.288 (15%) |
+| Compilação | `arduino-cli compile` FQBN `esp32p4:prev3,PSRAM,16M,app3M_fat9M_16MB` | 2.729.914 bytes (86%), RAM 50.288 (15%) |
 | Layout estático | `python firmware/tests/check_layout_2_4.py` | OK: 26 retângulos e 4 âncoras, sem sobreposição |
 | Teste de host | `test_panel_home_v2.exe` | OK: 30 alvos sem sobreposição, comandos simulados |
 | Backend | `test_home_charts.py` (8), `test_panel_api.py` (7), `test_energy_history.py` (9) | OK |
@@ -76,13 +80,18 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 
 - `Sem série` centralizado na borda esquerda do minigráfico, sobrepondo o número da temperatura e o `W` do consumo.
 - `Estado desco...` truncado no cartão do PS5.
+- `1 janela abertalJanela 3`: nome do estado e detalhe colidiam no cartão de 81 px.
+
+## Páginas internas conferidas
+
+`capture_pages.py` troca de aba por `/aba?n=N` e lê o framebuffer. As 12 páginas internas foram capturadas em 1280×800: Casa, Luzes, LEDs, PC, TV, Consoles, Desligar, Histórico, Painel, Câmeras, menu Casa e menu Equipamentos. Todas reflowadas sem corte de conteúdo; a folha de contato fica em `firmware/tests/paginas-2.4/` (fora do Git).
 
 ## O que não foi verificado
 
-- Toque real e calibração do GSL3680 não foram exercitados.
+- Toque real e calibração do GSL3680 não foram exercitados; a troca de aba foi feita por HTTP, não pelo dedo.
 - Cor e contraste do painel não foram medidos; a captura vem do framebuffer, não de foto.
 - As fontes nativas não são DejaVu Sans Bold; o peso é aproximado por traço duplo.
-- Os minigráficos mostram `Sem série` porque o Pi ainda roda o `app.py` sem `home_charts`. O backend novo está no repositório, mas não foi implantado no Pi.
+- A curva de consumo do dia ainda mostra `Sem série`: a tabela `energy_intraday` começou a registrar em 01/12 e precisa de amostras ao longo do dia. As temperaturas já têm 46 de 48 pontos.
 
 ## Backup e retorno
 
@@ -90,10 +99,10 @@ As prévias executam as funções reais do header e rasterizam com os bitmaps da
 
 ## Próximo passo
 
-Implantar o `app.py` com `home_charts` no Pi para os minigráficos saírem de `Sem série`, e então revisar o toque real nas páginas internas.
+Exercitar o toque real nas páginas internas e revisar o peso das fontes com foto do painel.
 
 ## Artefato
 
-- `build-2.4/Painel.ino.bin` — 2.730.336 bytes, gravado em `app0` e verificado pelo esptool.
-- Commit local na branch `codex/guition-v2.4-92ef489`. `master` segue em `92ef489`; nada foi enviado ao `origin`.
+- `build-2.4/Painel.ino.bin` — 2.730.176 bytes, gravado em `app0` e verificado pelo esptool.
+- Branch `codex/guition-v2.4-92ef489` no commit `1ebf760`, enviada ao `origin`. `master` segue em `92ef489`.
 - Captura real: `Guition-2.4-real-1280x800.png` no backup externo.
