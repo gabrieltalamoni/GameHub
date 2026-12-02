@@ -84,6 +84,23 @@ Agora roda em `app0` (a 2.5 completa que estava lá foi substituída, com autori
 guarda a 2.6 como retorno. `/api/status`: `2026-12-02-guition-v2.6.1`, `assets_ok` true,
 render 278 ms. Capturas reais conferidas: Casa·sensores, Histórico, Configurações e Home.
 
+## 2.6.2 e 2.6.3 — lentidão e toques perdidos (02/12)
+
+Relato do dono: painel bem mais lento e toques que nem sempre funcionam. Causa: o toque
+só é lido entre quadros, e cada quadro da Início levava ~240 ms (até ~430 ms quando a sala
+era recomposta, o que acontecia em quase metade das atualizações por pequenas variações da fita).
+
+- 2.6.2: preenchimentos e cantos percorrem o buffer girado na ordem da memória; Início e
+  Configurações não redesenham a cada segundo sem comando em andamento; `present_ms`.
+  Medido: quase sem ganho (render ~240 ms, envio à tela 42 ms).
+- 2.6.3: sala guardada na ordem/troca de bytes do quadro e copiada por `memcpy` (envio
+  de 19 ms); composição com tabelas e deslocamentos; assinatura das luzes em passos de 4%
+  e 4 bits por canal; `room_blit_ms`. Medido no aparelho: render 178–199 ms, sem
+  recomposições repetidas. Simulação: imagens iguais, salvo até 9 níveis de cor na sala acesa.
+
+Cada OTA foi autorizada pelo dono com código da tela. 2.6.3 roda em `app0`; `app1` tem a 2.6.2.
+Resposta ao toque ainda precisa da confirmação física do dono.
+
 ## Retorno
 
 - Visual: Configurações → "Voltar à interface 2.5".
