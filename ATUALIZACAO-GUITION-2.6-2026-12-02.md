@@ -8,9 +8,19 @@ Pacote de especificação: `GameHub26.zip` (LEIA-ME, prompt, layout-2.6.json, re
 
 ## Estado
 
-**Implementada e validada só em simulação. NÃO instalada.** O firmware compila
-(2.308.732 bytes, 73% da partição de aplicação de 3 MB; a 2.5 usava ~91%). Nenhuma
-gravação, OTA ou alteração do microSD foi feita. Tudo depende de autorização do dono.
+**Instalada em 02/12/2026, com autorização do dono.** O firmware compila
+(2.309.008 bytes, MD5 `3cf56342411d9ca7491ea03c13e13bf5`, 73% da partição de 3 MB;
+a 2.5 usava ~91%).
+
+- OTA pela janela da tela: a 2.6 roda em `app1`; a 2.5 ficou em `app0` como retorno.
+- microSD (2 GB, FAT32, estava vazio): copiada só a pasta `gamehub/assets/2.6/`, sem
+  formatar; os 6 arquivos conferidos por SHA-256 após a cópia (manifesto `dfa30eb6…`).
+- `/api/status` após religar: `assets_ok` true, "Arte 2.6 carregada · 6 arquivos · 2400 KiB",
+  `assets_ms` 1684, `room_compose_ms` 102, `frame_map` 1, `page_map` 0, `render_ms` 250–282,
+  PSRAM livre ~19 MB.
+- Captura real (`tela.bmp`): Home com a arte do cartão, luz da Mesa PC composta, rótulos,
+  janelas, equipamentos e cenas sem textos cortados; Equipamentos também conferido.
+- Ainda falta confirmação física do dono: toques, páginas antigas e efeito das luzes ao vivo.
 
 ## O que mudou
 
@@ -44,7 +54,10 @@ gravação, OTA ou alteração do microSD foi feita. Tudo depende de autorizaç�
 | V08 | PARCIAL | Simulados: Home, Casa, Equipamentos, Câmeras, Configurações, descanso. Casa·sensores, Iluminação, PC, TV, Histórico só no aparelho |
 | T01/T02 | PASSOU (simulação) | Nenhuma área de toque fora da tela ou sobreposta nos 11 cenários; PS5 desconhecido não envia comando; Desligar tudo só no 2º toque |
 | C01–C04 | PASSOU (simulação) | Cartão válido, ausente, byte trocado, `../`, duplicata, versão errada, camada truncada |
-| C05–C07, P01–P05, R01–R02 | NÃO EXECUTADO | Dependem do painel físico e de autorização |
+| C05 (cartão no aparelho) | PASSOU | `assets_ok` true, 1684 ms de leitura antes do Wi-Fi; sem cartão válido mostrou a sala interna |
+| P01–P02 (mapa/tempo) | PASSOU | `frame_map` 1, `page_map` 0, render 250–282 ms, composição 102 ms |
+| R01 (OTA com retorno) | PASSOU | 2.6 em `app1`, 2.5 em `app0` |
+| C06–C07, P03–P05, R02 | NÃO EXECUTADO | Toques e retorno dependem do uso físico |
 
 Para repetir: `python firmware/tests/preview_2_6.py` (gera o pacote em `firmware/tests/build/2.6/cartao`, fora do Git).
 
