@@ -10,6 +10,18 @@
 
 static uint16_t gh25Row[520];
 
+// O buffer do sprite guarda RGB565 em ordem de bytes do painel e readPixel
+// desfaz a troca. pushImage com _swapBytes desligado grava o valor nativo nesse
+// buffer e a cor sai errada (0x1904 aparece como 0x0419). Liga a troca apenas
+// durante o envio e restaura o valor anterior.
+static inline void gh25Push(int x, int y, int n, const uint16_t* src) {
+  if (n <= 0) return;
+  const bool prev = cv->getSwapBytes();
+  cv->setSwapBytes(true);
+  cv->pushImage(x, y, n, 1, src);
+  cv->setSwapBytes(prev);
+}
+
 static inline uint16_t gh25Blend565(uint16_t bg, uint16_t fg, uint8_t a) {
   if (a == 0) return bg;
   if (a == 255) return fg;
@@ -34,7 +46,7 @@ static void gh25Alpha(const gh25::AlphaImage& img, int cx, int cy, uint16_t fg, 
     int x = x0 < 0 ? 0 : x0;
     int n = img.w - (x - x0);
     if (x + n > W) n = W - x;
-    if (n > 0) cv->pushImage(x, y, n, 1, gh25Row + (x - x0));
+    gh25Push(x, y, n, gh25Row + (x - x0));
   }
 }
 
@@ -51,7 +63,7 @@ static void gh25Color(const gh25::ColorImage& img, int cx, int cy, uint16_t bg) 
     int x = x0 < 0 ? 0 : x0;
     int n = img.w - (x - x0);
     if (x + n > W) n = W - x;
-    if (n > 0) cv->pushImage(x, y, n, 1, gh25Row + (x - x0));
+    gh25Push(x, y, n, gh25Row + (x - x0));
   }
 }
 
@@ -138,7 +150,7 @@ static int gh25Text(const gh25font::Font& f, const String& s, int x, int baselin
     int px = x < 0 ? 0 : x;
     int n = drawW - (px - x);
     if (px + n > W) n = W - px;
-    if (n > 0) cv->pushImage(px, y, n, 1, gh25Row + (px - x));
+    gh25Push(px, y, n, gh25Row + (px - x));
   }
   return width;
 }

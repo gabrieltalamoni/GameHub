@@ -63,7 +63,11 @@ struct Canvas {
   void setTextColor(uint32_t c){color=c;} void setTextDatum(textdatum_t d){datum=d;}
   void drawString(const String&,int,int){}
   int textWidth(const String& s){return (int)(s.length()*8*scale);}
-  static inline void put(int x,int y,uint16_t c){if(x>=0&&x<W&&y>=0&&y<H)fb[y*W+x]=c;}
+  static inline uint16_t sw(uint16_t v){return (uint16_t)((v>>8)|(v<<8));}
+  static inline void put(int x,int y,uint16_t c){if(x>=0&&x<W&&y>=0&&y<H)fb[y*W+x]=sw(c);}
+  bool swapBytes=true;
+  bool getSwapBytes()const{return swapBytes;}
+  void setSwapBytes(bool v){swapBytes=v;}
   static inline uint16_t to565(uint32_t c){
     return (uint16_t)((((c>>16)&0xF8)<<8)|(((c>>8)&0xFC)<<3)|((c&0xF8)>>3));
   }
@@ -135,7 +139,12 @@ struct Canvas {
     }
   }
   void pushImage(int x,int y,int w,int h,const uint16_t* data){
-    for(int py=0;py<h;py++)for(int px=0;px<w;px++)put(x+px,y+py,data[py*w+px]);
+    for(int py=0;py<h;py++)for(int px=0;px<w;px++){
+      uint16_t v=data[py*w+px];
+      if(swapBytes) v=sw(v);
+      int X=x+px,Y=y+py;
+      if(X>=0&&X<W&&Y>=0&&Y<H) fb[Y*W+X]=v;
+    }
   }
 };
 Canvas frame,*cv=&frame;
@@ -215,7 +224,7 @@ static void writeBmp(const char* path){
   std::vector<unsigned char> row(rowBytes,0);
   for(int y=H-1;y>=0;y--){
     for(int x=0;x<W;x++){
-      uint16_t v=fb[y*W+x];
+      uint16_t v=Canvas::sw(fb[y*W+x]);
       unsigned r=((v>>11)&31)*255/31,g=((v>>5)&63)*255/63,b=(v&31)*255/31;
       row[x*3]=b;row[x*3+1]=g;row[x*3+2]=r;
     }

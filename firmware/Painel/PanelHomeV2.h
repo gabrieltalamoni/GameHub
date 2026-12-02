@@ -25,11 +25,9 @@ static inline uint16_t g2C565(uint32_t c) {
 }
 // Badge/trilho: tom do próprio acento sobre o cartão, como na referência.
 static inline uint32_t g2Tint(uint32_t accent,uint8_t a) {
-  unsigned inv=255u-a;
-  unsigned r=(((G2_TILE>>16)&0xFF)*inv+((accent>>16)&0xFF)*a+127u)/255u;
-  unsigned g=(((G2_TILE>>8)&0xFF)*inv+((accent>>8)&0xFF)*a+127u)/255u;
-  unsigned b=((G2_TILE&0xFF)*inv+(accent&0xFF)*a+127u)/255u;
-  return (r<<16)|(g<<8)|b;
+  uint16_t v = gh25Blend565(g2C565(G2_TILE), g2C565(accent), a);
+  unsigned r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
+  return ((r * 255u / 31u) << 16) | ((g * 255u / 63u) << 8) | (b * 255u / 31u);
 }
 // Fundo já composto do cartão em que o texto será desenhado; usado no blend
 // das bordas antialiasadas. Cada cartão define antes de escrever.
@@ -382,12 +380,12 @@ static void g2LightTile(int x,int y,int w,int h,const String& name,const String&
   g2Tile(x,y,w,h,active?0x203044u:G2_TILE);
   uint32_t badge=active?accent:G2_SOFT;
   uint16_t badgeBg=g2C565(g2Tint(accent,58));
-  cv->fillCircle(x+37,y+63,25,badgeBg);
+  cv->fillCircle(x+37,y+63,25,g2Tint(accent,58));
   gh25Alpha(mask,x+37,y+63,g2C565(badge),badgeBg);
   g2Text(name,x+74,y+26,19,G2_TEXT,w-90,top_left,true);
   String status=!configured?"Indisponível":!known?"Sem leitura":active?String(constrain(bri,0,100))+"% · Acesa":String("0% · Apagada");
   g2Text(status,x+74,y+62,18,active?G2_GREEN:G2_DIM,w-90,top_left,true);
-  g2Slider(x+220,y+35,168,56,known?constrain(bri,0,100):0,accent,[dev](int v){
+  g2Slider(x+220,y+35,168,56,active?constrain(bri,0,100):0,accent,[dev](int v){
     if(!g2Ready()){toast("Controle indisponível. Aguarde a atualização.");return;}
     if(sendCommand("/api/lights","{\"dev\":"+jsonStr(dev)+",\"bri\":"+String(v)+",\"on\":true}"))
       toast("Brilho "+String(v)+"%");
