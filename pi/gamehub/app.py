@@ -407,6 +407,32 @@ def panel_img(url, w):
     return f"/img?fmt=jpg&w={w}&u={quote(url, safe='')}" if url else ""
 
 
+# Minigráficos da Home: série intradiária real, cache curto e sem consulta à nuvem.
+_charts_lock = threading.Lock()
+_charts_cache = {"at": 0.0, "key": None, "value": None}
+CHARTS_TTL = 60
+
+
+def home_charts(ids, devices, now=None):
+    """Séries de 24 h dos sensores e curva do dia das tomadas.
+
+    Lê só o SQLite local. Cache de 60 s por conjunto de sensores; payload limitado
+    a 48 pontos por série. Campo ausente no painel antigo continua funcionando."""
+    moment = time.time() if now is None else now
+    key = (tuple(ids), tuple(sorted(d.get("id", "") for d in devices if d.get("meter"))))
+    with _charts_lock:
+        cached = _charts_cache["value"]
+        if now is None and cached and _charts_cache["key"] == key and moment - _charts_cache["at"] < CHARTS_TTL:
+            return cached
+    temperatures = temperature_history.intraday(ids, moment)
+    energy = energy_history.intraday(devices, moment)
+    value = {"version": 1, "at": int(moment), "timezone": "America/Sao_Paulo",
+             "temperatures": temperatures, "energy_today": energy}
+    with _charts_lock:
+        _charts_cache.update({"at": moment, "key": key, "value": value})
+    return value
+
+
 @app.route("/api/panel")
 def api_panel():
     with store.lock:
@@ -438,6 +464,7 @@ def api_panel():
                     "days": [{k: d[k] for k in ("date", "text", "max", "min", "rain")} for d in W.get("days", [])[:3]]},
         "home": tuya.state.get("home", []),
         "home_status": {"ok": bool(tuya.state.get("ok")), "at": tuya.state.get("at", 0)},
+        "home_charts": home_charts(cfg.get("tv_home") or [], tuya.state["devices"]),
         "events": tuya.state.get("events", [])[:6],
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},

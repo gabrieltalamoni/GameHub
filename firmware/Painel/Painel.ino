@@ -119,7 +119,11 @@ static void saveSettings() {
 //  Aparência
 // ---------------------------------------------------------------------------
 
-static const int W = 1280, H = 720;
+// Derive logical landscape dimensions from the actual framebuffer window.
+static constexpr int W = m5gfx_user::Panel_JD9365::PANEL_H;
+static constexpr int H = m5gfx_user::Panel_JD9365::UI_W;
+static_assert(W == 1280 && H == 800 && JD9365_UI_INSET == 0,
+              "GameHub full-area build requires 1280x800 with zero UI inset");
 static const int TOP_H = 76, PAD = 24;
 
 static constexpr uint32_t C_BG     = 0x0C1020u;
@@ -200,6 +204,26 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.gotAt = millis();
   long homeAt=doc["home_status"]["at"]|0L;
   p.homeFresh=(doc["home_status"]["ok"]|false) && homeAt>0 && p.piTime>=homeAt && p.piTime-homeAt<=600;
+  JsonObject charts=doc["home_charts"];
+  p.charts.ok=(charts["version"]|0)==1;
+  p.charts.at=charts["at"]|0L;
+  for (JsonPair kv : charts["temperatures"].as<JsonObject>()) {
+    TempChart item; item.id=kv.key().c_str();
+    JsonObject s=kv.value();
+    item.series.from=s["from"]|0L; item.series.to=s["to"]|0L; item.series.step=s["step"]|1800;
+    for (JsonArray pt : s["points"].as<JsonArray>()) {
+      ChartPoint cp; cp.t=pt[0]|0L; cp.has=!pt[1].isNull(); cp.v=cp.has?(pt[1]|NAN):NAN;
+      item.series.points.push_back(cp);
+    }
+    p.charts.temps.push_back(item);
+  }
+  JsonObject et=charts["energy_today"];
+  p.charts.energy.from=et["from"]|0L; p.charts.energy.to=et["to"]|0L; p.charts.energy.step=et["step"]|1800;
+  p.charts.energyComplete=et["complete"]|false;
+  for (JsonArray pt : et["points"].as<JsonArray>()) {
+    ChartPoint cp; cp.t=pt[0]|0L; cp.has=!pt[1].isNull(); cp.v=cp.has?(pt[1]|NAN):NAN;
+    p.charts.energy.points.push_back(cp);
+  }
   for (JsonObject sensor : doc["temperature_history"]["sensors"].as<JsonArray>()) {
     TemperatureSensor item;
     item.id = sensor["id"] | ""; item.name = sensor["name"] | "";
@@ -833,7 +857,7 @@ static void label(const String& s, int x, int y, uint32_t dot = C_ACCENT) {
 }
 
 // Ícone de clima desenhado (a fonte não tem emojis)
-static void weatherIcon(const String& t, int cx, int cy, bool night) {
+static void weatherIcon(const String& t, int cx, int cy, bool night, uint32_t bg = C_PANEL) {
   String s = t;
   s.toLowerCase();
   bool storm = s.indexOf("trovoada") >= 0, rain = storm || s.indexOf("chuva") >= 0 || s.indexOf("garoa") >= 0 ||
@@ -844,7 +868,7 @@ static void weatherIcon(const String& t, int cx, int cy, bool night) {
     int sx = partly ? cx - 14 : cx, sy = partly ? cy - 12 : cy;
     if (night) {
       cv->fillCircle(sx, sy, 22, 0xF2F4FFu);
-      cv->fillCircle(sx + 10, sy - 8, 20, C_PANEL);
+      cv->fillCircle(sx + 10, sy - 8, 20, bg);
     } else {
       for (int a = 0; a < 360; a += 45) {
         float r = a * 0.0174533f;
@@ -1559,7 +1583,7 @@ static void drawTemperatureHistory() {
   text(hot<0 ? "Maior: sem registro" : "Maior: "+num(sensor.days[hot].hi)+" °C",W/2+26,TOP_H+156,F_M,0xFF8B72u);
   if (hot>=0) text(historyDate(sensor.days[hot].date)+" às "+sensor.days[hot].maxTime,W/2+26,TOP_H+193,F_S,C_DIM);
   if (cold<0) {low=10;high=40;} else {low=floorf(low)-1;high=ceilf(high)+1;}
-  int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
+  int px=90,py=TOP_H+254,pw=W-px-60,ph=240;
   float dx=pw/14.0f;
   auto ypos=[low,high,py,ph](float value) {return py+ph-(int)((value-low)/(high-low)*ph);};
   for (int i=0;i<5;i++) {
@@ -1617,7 +1641,7 @@ static void drawEnergyHistory() {
   text(!device.todayHasData ? "Aguardando leituras" : D.tarifa>0 ? "R$ "+num(device.today*D.tarifa,2) : "Sem tarifa configurada",PAD+18,TOP_H+193,F_S,C_DIM);
   text(device.hasData ? "15 dias: "+num(device.total,2)+" kWh" : "15 dias: sem registro",W/2+26,TOP_H+156,F_M,C_TEXT);
   text(!device.hasData ? "Aguardando leituras" : D.tarifa>0 ? "R$ "+num(device.total*D.tarifa,2) : "Sem tarifa configurada",W/2+26,TOP_H+193,F_S,C_DIM);
-  int px=90,py=TOP_H+254,pw=W-px-60,ph=188;
+  int px=90,py=TOP_H+254,pw=W-px-60,ph=240;
   float dx=pw/14.0f;
   auto ypos=[high,py,ph](float value) {return py+ph-(int)(value/high*ph);};
   for (int i=0;i<5;i++) {
@@ -1910,7 +1934,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-11-30-guition-v2.3\",\"tabs\":") + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.5\",\"tabs\":") + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +

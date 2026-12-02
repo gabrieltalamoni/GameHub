@@ -1,0 +1,415 @@
+{
+  "canvas": {
+    "width": 1280,
+    "height": 800,
+    "rotation": "paisagem",
+    "physical_panel_portrait": [
+      800,
+      1280
+    ],
+    "ui_inset": 0
+  },
+  "kind": "referencia_visual_de_conceito",
+  "base": "92ef489cf93f78e8edc0db873b62eb1b0d4fe89f",
+  "unit": "pixel nativo; arrays [x,y,w,h]",
+  "palette": {
+    "background": "#08090A",
+    "card": "#1E2022",
+    "border": "#303235",
+    "text": "#F1F2F3",
+    "secondary_text": "#B8BABE",
+    "temperature_outside": "#FF974D",
+    "temperature_games": "#59C6DB",
+    "energy": "#C3A6ED",
+    "weather_min": "#76B7FF",
+    "weather_max": "#FFBC73",
+    "positive": "#8DDD9F",
+    "warning": "#FFBC73",
+    "destructive": "#FF929F"
+  },
+  "radii": {
+    "card": 18,
+    "primary_action": 17,
+    "slider": 15
+  },
+  "header": {
+    "logo": [
+      18,
+      27,
+      169,
+      28
+    ],
+    "inicio": [
+      213,
+      9,
+      99,
+      58
+    ],
+    "casa": [
+      317,
+      9,
+      90,
+      58
+    ],
+    "equipamentos": [
+      412,
+      9,
+      180,
+      58
+    ],
+    "cameras": [
+      597,
+      9,
+      122,
+      58
+    ],
+    "historico": [
+      724,
+      9,
+      125,
+      58
+    ],
+    "pi": [
+      870,
+      25,
+      82,
+      30
+    ],
+    "clock": [
+      1068,
+      22,
+      115,
+      36
+    ],
+    "settings": [
+      1200,
+      9,
+      62,
+      58
+    ]
+  },
+  "tiles": [
+    {
+      "id": "temp_outside",
+      "label": "Cima Fora",
+      "rect": [
+        18,
+        84,
+        296,
+        166
+      ],
+      "graph": [
+        192,
+        148,
+        104,
+        62
+      ],
+      "icon_center": [
+        54,
+        119
+      ],
+      "tap": "historico_sensor"
+    },
+    {
+      "id": "temp_games",
+      "label": "Sala de jogos",
+      "rect": [
+        326,
+        84,
+        296,
+        166
+      ],
+      "graph": [
+        500,
+        148,
+        104,
+        62
+      ],
+      "icon_center": [
+        362,
+        119
+      ],
+      "tap": "historico_sensor"
+    },
+    {
+      "id": "weather",
+      "label": "Clima · internet",
+      "rect": [
+        18,
+        262,
+        604,
+        90
+      ],
+      "icon_center": [
+        57,
+        307
+      ]
+    },
+    {
+      "id": "energy",
+      "label": "Consumo",
+      "rect": [
+        634,
+        84,
+        296,
+        268
+      ],
+      "graph": [
+        796,
+        152,
+        116,
+        70
+      ],
+      "icon_center": [
+        670,
+        119
+      ],
+      "tap": "historico_consumo"
+    },
+    {
+      "id": "windows",
+      "label": "Janelas",
+      "rect": [
+        942,
+        84,
+        320,
+        81
+      ],
+      "read_only": true
+    },
+    {
+      "id": "gates",
+      "label": "Portões",
+      "rect": [
+        942,
+        177,
+        320,
+        81
+      ],
+      "read_only": true
+    },
+    {
+      "id": "motion",
+      "label": "Movimento",
+      "rect": [
+        942,
+        270,
+        320,
+        82
+      ],
+      "read_only": true
+    },
+    {
+      "id": "cob",
+      "label": "Consoles",
+      "rect": [
+        18,
+        364,
+        406,
+        126
+      ],
+      "slider": [
+        238,
+        399,
+        168,
+        56
+      ],
+      "toggle_hit": [
+        18,
+        364,
+        204,
+        126
+      ],
+      "slider_hit": [
+        228,
+        391,
+        188,
+        72
+      ]
+    },
+    {
+      "id": "ws",
+      "label": "Mesa PC",
+      "rect": [
+        437,
+        364,
+        406,
+        126
+      ],
+      "slider": [
+        657,
+        399,
+        168,
+        56
+      ],
+      "toggle_hit": [
+        437,
+        364,
+        204,
+        126
+      ],
+      "slider_hit": [
+        647,
+        391,
+        188,
+        72
+      ]
+    },
+    {
+      "id": "ceiling",
+      "label": "LED teto",
+      "rect": [
+        856,
+        364,
+        406,
+        126
+      ],
+      "slider": [
+        1076,
+        399,
+        168,
+        56
+      ],
+      "toggle_hit": [
+        856,
+        364,
+        204,
+        126
+      ],
+      "slider_hit": [
+        1066,
+        391,
+        188,
+        72
+      ]
+    },
+    {
+      "id": "pc",
+      "label": "PC",
+      "rect": [
+        18,
+        502,
+        296,
+        162
+      ],
+      "tap": "detalhe_pc"
+    },
+    {
+      "id": "tv",
+      "label": "TV",
+      "rect": [
+        326,
+        502,
+        296,
+        162
+      ],
+      "tap": "detalhe_tv"
+    },
+    {
+      "id": "ps5",
+      "label": "PS5",
+      "rect": [
+        634,
+        502,
+        296,
+        162
+      ],
+      "tap": "consoles"
+    },
+    {
+      "id": "xbox",
+      "label": "Xbox",
+      "rect": [
+        942,
+        502,
+        320,
+        162
+      ],
+      "tap": "consoles"
+    }
+  ],
+  "bottom": [
+    {
+      "id": "jogar",
+      "label": "Setup",
+      "rect": [
+        18,
+        707,
+        142,
+        75
+      ]
+    },
+    {
+      "id": "filme",
+      "label": "Filme",
+      "rect": [
+        172,
+        707,
+        142,
+        75
+      ]
+    },
+    {
+      "id": "noite",
+      "label": "Noite",
+      "rect": [
+        326,
+        707,
+        142,
+        75
+      ]
+    },
+    {
+      "id": "apagar",
+      "label": "Apagar",
+      "rect": [
+        480,
+        707,
+        142,
+        75
+      ]
+    },
+    {
+      "id": "monitors",
+      "label": "Telas do PC",
+      "rect": [
+        634,
+        707,
+        204,
+        75
+      ]
+    },
+    {
+      "id": "scenes",
+      "label": "Cenas",
+      "rect": [
+        850,
+        707,
+        122,
+        75
+      ]
+    },
+    {
+      "id": "shutdown",
+      "label": "Desligar tudo",
+      "rect": [
+        984,
+        707,
+        278,
+        75
+      ],
+      "confirm": "2 toques; 5 segundos"
+    }
+  ],
+  "fixture_notice": "Valores e curvas no PNG são ilustrativos. Não copiar para produção nem interpretar como dados observados.",
+  "bottom_labels": {
+    "cenas_de_luz": [
+      18,
+      679
+    ],
+    "atalhos": [
+      634,
+      679
+    ]
+  }
+}

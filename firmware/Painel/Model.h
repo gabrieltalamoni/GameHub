@@ -25,6 +25,19 @@ struct ShutdownRow { String name, mode, state, message; };
 struct ShutdownGroup { String id, name, devices; bool canStart, canOn; };
 struct TemperatureDay { String date, minTime, maxTime; bool hasData; float lo, hi; };
 struct TemperatureSensor { String id, name; std::vector<TemperatureDay> days; };
+
+// Minigráficos da Home: série intradiária real vinda de /api/panel (home_charts).
+// Ponto sem amostra fica com has=false; nada é interpolado no firmware.
+struct ChartPoint { long t = 0; float v = NAN; bool has = false; };
+struct ChartSeries { long from = 0, to = 0; int step = 1800; std::vector<ChartPoint> points; };
+struct TempChart { String id; ChartSeries series; };
+struct HomeCharts {
+  bool ok = false;
+  uint32_t at = 0;
+  std::vector<TempChart> temps;
+  ChartSeries energy;
+  bool energyComplete = false;
+};
 struct MonitorPreset { String id, name; bool canApply = false, active = false; };
 struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
@@ -64,6 +77,7 @@ struct PanelData {
   std::vector<ShutdownRow> shutdownRows;
   std::vector<ShutdownGroup> shutdownGroups;
   std::vector<TemperatureSensor> temperatureSensors;
+  HomeCharts charts;
   std::vector<EnergyDevice> energyDevices;
   std::vector<MonitorPreset> monitorPresets;
   bool monitorReady = false, piRebootReady = false, piRebootPending = false;

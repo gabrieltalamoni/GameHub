@@ -14,7 +14,7 @@
 
 #include "board_hal.h"
 
-// The LovyanGFX device: JD9365 DSI panel, 1280x720 landscape window.
+// The LovyanGFX device: JD9365 DSI panel, 1280x800 landscape window.
 m5gfx_user::LGFX_JC8012P4A1C display;
 
 // Hardware facade used throughout the .ino (display, touch, speaker stub).
