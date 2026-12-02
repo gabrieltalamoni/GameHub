@@ -40,3 +40,7 @@ firmware/tests/preview-2.4-trace.*
 firmware/tests/ModelForHost.h
 firmware/tests/*.pdb
 firmware/tests/paginas-2.4/
+build-2.5/
+firmware/tests/preview-2.5.exe
+firmware/tests/preview-2.5.bmp
+firmware/tests/zoom-*.png
