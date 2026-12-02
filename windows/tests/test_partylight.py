@@ -54,6 +54,26 @@ class ProtocoloTests(unittest.TestCase):
             import asyncio
             asyncio.run(luz.set_pattern("inexistente"))
 
+    def test_cenas_cobrem_as_do_pi(self):
+        self.assertEqual(set(pl.SCENES), {"jogar", "filme", "noite", "acesas", "apagar"})
+
+    def test_cena_apagar_desliga(self):
+        self.assertFalse(pl.SCENES["apagar"]["on"])
+
+    def test_cenas_ligadas_tem_padrao_valido(self):
+        for nome, cena in pl.SCENES.items():
+            if not cena["on"]:
+                continue
+            self.assertIn(cena["pattern"], pl.PATTERN_BY_NAME, nome)
+            self.assertEqual(len(cena["rgb"]), 3, nome)
+            self.assertTrue(0 <= cena["bri"] <= 100, nome)
+
+    def test_cena_desconhecida_e_recusada(self):
+        luz = pl.Partylight()
+        with self.assertRaises(pl.PartylightError):
+            import asyncio
+            asyncio.run(luz.apply_scene("inexistente"))
+
 
 class _ClienteFalso:
     def __init__(self):
@@ -79,6 +99,25 @@ class EnvioTests(unittest.TestCase):
         uuid, frame = luz._client.escritas[0]
         self.assertEqual(uuid, pl.WRITE_UUID)
         self.assertEqual(frame[-3:], bytes([100, 50, 25]))
+
+    def test_cena_apagar_so_desliga(self):
+        import asyncio
+        luz = pl.Partylight()
+        luz._client = _ClienteFalso()
+        r = asyncio.run(luz.apply_scene("apagar"))
+        self.assertEqual(r, {"scene": "apagar", "on": False})
+        self.assertEqual(len(luz._client.escritas), 1)
+        self.assertEqual(luz._client.escritas[0][1][-1], 0x00)
+
+    def test_cena_ligada_envia_ligar_padrao_e_cor(self):
+        import asyncio
+        luz = pl.Partylight()
+        luz._client = _ClienteFalso()
+        r = asyncio.run(luz.apply_scene("noite"))
+        self.assertTrue(r["on"])
+        self.assertEqual(r["pattern"], "freeze")
+        self.assertEqual(len(luz._client.escritas), 3)
+        self.assertEqual(luz._client.escritas[2][1][-3:], bytes(pl.scale((255, 140, 40), 8)))
 
 
 if __name__ == "__main__":

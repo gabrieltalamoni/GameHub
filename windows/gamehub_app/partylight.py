@@ -45,6 +45,16 @@ PATTERN_BY_NAME = {v: k for k, v in PATTERNS.items()}
 SETTLE_SECONDS = 2.5
 """O aparelho descarta comandos logo apos conectar."""
 
+# Cenas do GameHub traduzidas para o Stick. O brilho escala a cor, porque o
+# aparelho nao tem brilho proprio. Seguem a mesma intencao de lights.py no Pi.
+SCENES = {
+    "jogar":  {"on": True, "pattern": "club",   "rgb": (0, 180, 170),   "bri": 70},
+    "filme":  {"on": True, "pattern": "freeze", "rgb": (30, 40, 255),   "bri": 12},
+    "noite":  {"on": True, "pattern": "freeze", "rgb": (255, 140, 40),  "bri": 8},
+    "acesas": {"on": True, "pattern": "freeze", "rgb": (255, 140, 40),  "bri": 100},
+    "apagar": {"on": False},
+}
+
 
 class PartylightError(Exception):
     pass
@@ -126,19 +136,29 @@ class Partylight:
             await asyncio.sleep(2.0)
         if device is None:
             raise PartylightError("PartyLight Stick nao anunciou")
-        client = BleakClient(device, timeout=40.0)
-        await client.connect()
-        if not client.is_connected:
-            raise PartylightError("conexao nao estabelecida")
-        self._client = client
-        self._notify = []
+        ultimo = None
+        for _ in range(3):
+            client = BleakClient(device, timeout=40.0)
+            try:
+                await client.connect()
+            except Exception as e:
+                ultimo = e
+                await asyncio.sleep(1.5)
+                continue
+            if not client.is_connected:
+                ultimo = PartylightError("conexao nao estabelecida")
+                await asyncio.sleep(1.5)
+                continue
+            self._client = client
+            self._notify = []
 
-        def on_notify(_sender, data):
-            self._notify.append(bytes(data))
+            def on_notify(_sender, data):
+                self._notify.append(bytes(data))
 
-        await client.start_notify(NOTIFY_UUID, on_notify)
-        await asyncio.sleep(SETTLE_SECONDS)
-        return device.address
+            await client.start_notify(NOTIFY_UUID, on_notify)
+            await asyncio.sleep(SETTLE_SECONDS)
+            return device.address
+        raise PartylightError("nao foi possivel conectar: %s" % ultimo)
 
     async def disconnect(self):
         if self._client is None:
@@ -184,11 +204,16 @@ class Partylight:
         tlv = parse_tlv(data)
         cor = tlv.get(TLV_LIGHT_COLOR, b"")
         modos = tlv.get(TLV_LIGHT_MODES, b"")
+        rgb = tuple(cor[:3]) if len(cor) >= 3 else None
+        # O Stick nao reporta o TLV 0x99: "on" fica desconhecido em vez de
+        # inventado. "lit" vem da cor, que e o que o aparelho informa.
+        ligado = bool(tlv[TLV_LIGHT_ON][0]) if TLV_LIGHT_ON in tlv else None
         return {
-            "on": bool(tlv.get(TLV_LIGHT_ON, b"\x01")[0]),
+            "on": ligado,
+            "lit": None if rgb is None else rgb != (0, 0, 0),
             "pattern": PATTERNS.get(tlv.get(TLV_LIGHT_MODE, b"\x00")[0], "?"),
             "pattern_id": tlv.get(TLV_LIGHT_MODE, b"\x00")[0],
-            "rgb": tuple(cor[:3]) if len(cor) >= 3 else None,
+            "rgb": rgb,
             "custom": bool(tlv.get(TLV_LIGHT_CUSTOM, b"\x00")[0]),
             "patterns_available": [PATTERNS.get(m, hex(m)) for m in modos],
         }
@@ -200,7 +225,14 @@ class Partylight:
         await asyncio.sleep(0.35)
 
     async def set_on(self, on):
-        await self._send(set_light_on(on))
+        """Ligar usa o TLV 0x99; apagar usa preto, porque o Stick ignora 0x99=0."""
+        if on:
+            await self._send(set_light_on(True))
+            atual = await self.read_light()
+            if atual.get("rgb") == (0, 0, 0):
+                await self.set_color((255, 255, 255), 100)
+        else:
+            await self.set_color((0, 0, 0), 100)
 
     async def set_color(self, rgb, brightness=100):
         await self._send(set_light_color(scale(rgb, brightness)))
@@ -209,6 +241,30 @@ class Partylight:
         if nome not in PATTERN_BY_NAME:
             raise PartylightError("padrao desconhecido: %s" % nome)
         await self._send(set_light_mode(PATTERN_BY_NAME[nome]))
+
+    async def apply_scene(self, nome):
+        """Aplica uma cena do GameHub. Devolve o que foi enviado."""
+        if nome not in SCENES:
+            raise PartylightError("cena desconhecida: %s" % nome)
+        cena = SCENES[nome]
+        if not cena["on"]:
+            await self.set_on(False)
+            return {"scene": nome, "on": False}
+        await self._send(set_light_on(True))
+        await self.set_pattern(cena["pattern"])
+        await self.set_color(cena["rgb"], cena["bri"])
+        return {"scene": nome, "on": True, "pattern": cena["pattern"],
+                "rgb": scale(cena["rgb"], cena["bri"]), "bri": cena["bri"]}
+
+
+async def apply_scene(nome, tentativas=4):
+    """Conecta, aplica a cena e desconecta. Falha sem derrubar quem chamou."""
+    luz = Partylight()
+    try:
+        await luz.connect(tentativas=tentativas)
+        return await luz.apply_scene(nome)
+    finally:
+        await luz.disconnect()
 
 
 async def _demo():
