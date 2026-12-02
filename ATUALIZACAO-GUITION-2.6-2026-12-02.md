@@ -107,6 +107,10 @@ Relato do dono: com as luzes no máximo a sala estourava e ficava quase ilegíve
 LED branco quente e teto branco frio (sem cor). A luz agora clareia as superfícies por ganho
 (até ~2×) com brilho leve somado, intensidade máxima ~60%, em vez de somar cor até o branco.
 Simulação com tudo a 100% (`home-acesa`): desenho legível, brilhos visíveis.
+Instalada por OTA com código do dono (2.310.912 bytes, MD5 `ff1f052c0ffa6787a421aebea0248b9d`);
+roda em `app1`, `app0` guarda a 2.6.3. Captura real com Mesa PC 96% e teto 83%: sala legível;
+render 177 ms (≈390 ms quando a sala é recomposta, 174 ms de composição). O brilho da TV ficou
+discreto com o novo cálculo.
 
 ## Retorno
 
