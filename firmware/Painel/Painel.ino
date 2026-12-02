@@ -37,6 +37,7 @@ struct Settings {
   int    bright = 80;            // %
   bool   flip = false;
   bool   panelV2 = true;
+  bool   ui26 = true;              // interface 2.6 (false = Home 2.5 de retorno)
 } cfgS;
 
 static Preferences prefs;
@@ -64,6 +65,7 @@ static void loadSettings() {
   cfgS.bright  = prefs.getInt("bright", cfgS.bright);
   cfgS.flip    = prefs.getBool("flip", false);
   cfgS.panelV2 = prefs.getBool("v2", true);
+  cfgS.ui26    = prefs.getBool("ui26", true);
   prefs.end();
 }
 
@@ -112,6 +114,7 @@ static void saveSettings() {
   prefs.putInt("bright", cfgS.bright);
   prefs.putBool("flip", cfgS.flip);
   prefs.putBool("v2", cfgS.panelV2);
+  prefs.putBool("ui26", cfgS.ui26);
   prefs.end();
 }
 
@@ -120,29 +123,35 @@ static void saveSettings() {
 // ---------------------------------------------------------------------------
 
 // Derive logical landscape dimensions from the actual framebuffer window.
-static constexpr int W = m5gfx_user::Panel_JD9365::PANEL_H;
+static constexpr int SCREEN_W = m5gfx_user::Panel_JD9365::PANEL_H;
 static constexpr int H = m5gfx_user::Panel_JD9365::UI_W;
-static_assert(W == 1280 && H == 800 && JD9365_UI_INSET == 0,
+// Largura lógica de desenho: 1280 no quadro; 1206 enquanto uma página antiga
+// é desenhada no sprite de páginas (à direita do menu lateral da 2.6).
+static int W = SCREEN_W;
+static constexpr int PAGE_W = SCREEN_W - 74;
+static_assert(SCREEN_W == 1280 && H == 800 && JD9365_UI_INSET == 0,
               "GameHub full-area build requires 1280x800 with zero UI inset");
 static const int TOP_H = 76, PAD = 24;
 
-static constexpr uint32_t C_BG     = 0x0C1020u;
-static constexpr uint32_t C_PANEL  = 0x151B2Cu;
-static constexpr uint32_t C_PANEL2 = 0x222A40u;
-static constexpr uint32_t C_LINE   = 0x262F4Au;
-static constexpr uint32_t C_TEXT   = 0xF2F4F8u;
-static constexpr uint32_t C_DIM    = 0x8B93A7u;
-static constexpr uint32_t C_FAINT  = 0x5B6378u;
-static constexpr uint32_t C_ACCENT = 0x3B82F6u;
-static constexpr uint32_t C_OK     = 0x2E9E66u;
+static constexpr uint32_t C_BG     = 0x090B0Cu;
+static constexpr uint32_t C_PANEL  = 0x1C1E20u;
+static constexpr uint32_t C_PANEL2 = 0x2A2C2Fu;
+static constexpr uint32_t C_LINE   = 0x34363Au;
+static constexpr uint32_t C_TEXT   = 0xF5F5F5u;
+static constexpr uint32_t C_DIM    = 0xA4A6A8u;
+static constexpr uint32_t C_FAINT  = 0x6A6C6Eu;
+static constexpr uint32_t C_ACCENT = 0x2B8FA3u;
+static constexpr uint32_t C_OK     = 0x557F00u;
 static constexpr uint32_t C_OPEN   = 0x7FE3D0u;
 static constexpr uint32_t C_ALERT  = 0xFF5D5Du;
-static constexpr uint32_t C_GOLD   = 0xFFD36Bu;
+static constexpr uint32_t C_GOLD   = 0xFFCC00u;
 static constexpr uint32_t C_ORANGE = 0xFF9A3Cu;
 
-#define F_S  (&fonts::lgfxJapanGothicP_20)
-#define F_M  (&fonts::lgfxJapanGothicP_28)
-#define F_L  (&fonts::lgfxJapanGothicP_40)
+// F_S/F_M/F_L são só identificadores: text() desenha com o atlas Roboto 2.6
+// (acentos completos). As fontes japonesas (~1 MB de flash) saíram do binário.
+#define F_S  ((const lgfx::IFont*)&fonts::Font0)
+#define F_M  ((const lgfx::IFont*)&fonts::Font2)
+#define F_L  ((const lgfx::IFont*)&fonts::Font4)
 
 static uint32_t pfColor(const String& pf) {
   if (pf == "steam") return 0x66C0F4u;
@@ -635,6 +644,13 @@ static void netTask(void*) {
 static M5Canvas frame(&display);
 static M5Canvas* cv = &frame;
 static bool dirty = true;
+static uint32_t lastRenderMs = 0;
+static M5Canvas pageCanvas(&display);   // páginas antigas na 2.6 (1206x800)
+static bool pageReady = false;
+
+#include "assets/GH25Icons.h"
+#include "PanelGfx26.h"
+static G26Map frameMap, pageMap;
 
 static void present() {
   esp_cache_msync(frame.getBuffer(), (size_t)W * H * 2, ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED);
@@ -691,8 +707,19 @@ static String fitText(const String& s, int maxW) {
   return t + "...";
 }
 
+static bool legacyAtlas(const lgfx::IFont* f) { return f == F_S || f == F_M || f == F_L; }
+static const gh26font::Font& legacyFont(const lgfx::IFont* f, float size) {
+  const float px = (f == F_S ? 20 : f == F_M ? 28 : 40) * size;
+  static const struct { int px; const gh26font::Font* font; } opts[] = {
+    {16, &gh26font::r16}, {18, &gh26font::r18}, {20, &gh26font::r20}, {28, &gh26font::r28}, {40, &gh26font::r40}, {46, &gh26font::b46}};
+  const gh26font::Font* best = opts[0].font; float diff = 1e9f;
+  for (auto& o : opts) if (fabsf(o.px - px) < diff) { diff = fabsf(o.px - px); best = o.font; }
+  return *best;
+}
+
 static void text(const String& s, int x, int y, const lgfx::IFont* f, uint32_t color, int maxW = 0,
                  textdatum_t datum = top_left, float size = 1.0f, float stretch = 1.0f) {
+  if (legacyAtlas(f)) { g26TextF(legacyFont(f, size), s, x, y, color, maxW, datum); return; }
   cv->setFont(f);
   cv->setTextSize(size*stretch,size);
   cv->setTextColor(color);
@@ -1709,8 +1736,50 @@ static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
 #include "PanelScreens.h"
 #include "PanelHomeV2.h"
 
-static void render() {
-  buttons.clear();
+// Acesso ao microSD para a biblioteca 2.6 (somente leitura, antes do Wi-Fi).
+struct G26File {
+  File f;
+  bool open(const String& p) { f = SD_MMC.open(p, FILE_READ); return (bool)f && !f.isDirectory(); }
+  size_t size() { return f.size(); }
+  size_t read(uint8_t* b, size_t n) { return f.read(b, n); }
+  void close() { f.close(); }
+};
+static bool g26FsBegin() { return SD_MMC.begin("/sdcard", false); }
+static void g26FsEnd() { SD_MMC.end(); }
+static uint8_t* g26AllocMem(size_t n) { return (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
+static void g26FreeMem(uint8_t* p) { heap_caps_free(p); }
+static size_t g26FreeMemBytes() { return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM); }
+#include "PanelHome26.h"
+
+// Páginas internas existentes (2.5), compartilhadas pelas duas interfaces.
+static void drawLegacyPage() {
+  if (tab == T_CASA) drawCasa();
+  else if (tab == T_LUZES) drawLuzes();
+  else if (tab == T_PC) drawPC();
+  else if (tab == T_CONSOLES) drawConsoles();
+  else if (tab == T_SHUTDOWN) drawShutdown();
+  else if (tab == T_HISTORY) drawHistory();
+  else if (tab == T_PANEL) drawPanelControl();
+  else if (tab == T_CAMERAS) drawCameras();
+  else if (tab == T_TV) drawTV();
+  else if (tab == T_LEDS) drawLeds();
+}
+
+static void drawToast() {
+  if (!toastMsg.length() || millis() - toastAt >= 4000) return;
+  int tw = min(760, max(360, g26Width(F26_M22, toastMsg) + 60)), tx = (W - tw) / 2, ty = H - 92;
+  g26Round(tx, ty, tw, 60, 12, 0x17191Au, 245);
+  g26Stroke(tx, ty, tw, 60, 12, 2, cfgS.ui26 ? G6_LIME : 0x76B7FFu);
+  g26Text(toastMsg, W / 2, ty + 30, F26_M22, C_TEXT, tw - 40, middle_center);
+}
+
+static void setUi26(bool on) {
+  cfgS.ui26 = on; saveSettings(); confirmKey = ""; dirty = true;
+  toast(on ? "Interface 2.6 ativada" : "Interface 2.5 ativada");
+}
+
+// Interface 2.5 preservada como retorno (Configurações -> Voltar à interface 2.5).
+static void render25() {
   if(idleClock) { drawIdleClock(); present(); dirty=false; return; }
   if(g2FullScreen(tab))cv->fillScreen(G2_BG);
   else for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
@@ -1725,23 +1794,59 @@ static void render() {
     if (tab == T_HOME || tab == T_JOGOS) drawHomeV2(); // Jogos não é mais acessível.
     else if (tab == T_CASA_MENU) drawCasaMenuV2();
     else if (tab == T_EQUIP_MENU) drawEquipMenuV2();
-    else if (tab == T_CASA) drawCasa();
-    else if (tab == T_LUZES) drawLuzes();
-    else if (tab == T_PC) drawPC();
-    else if (tab == T_CONSOLES) drawConsoles();
-    else if (tab == T_SHUTDOWN) drawShutdown();
-    else if (tab == T_HISTORY) drawHistory();
-    else if (tab == T_PANEL) drawPanelControl();
-    else if (tab == T_CAMERAS) drawCameras();
-    else if (tab == T_TV) drawTV();
-    else if (tab == T_LEDS) drawLeds();
-    else drawHomeV2();
+    else drawLegacyPage();
+    if (tab == T_PANEL) drawButton(W - PAD - 300, TOP_H + 14, 300, 52, "Usar interface 2.6", C_ACCENT, C_TEXT,
+                                   [](){ setUi26(true); }, F_S);
   }
-  if (toastMsg.length() && millis() - toastAt < 4000) {
-    int tw = 700, tx = (W - tw) / 2, ty = H - 86;
-    cv->fillRoundRect(tx, ty, tw, 62, 31, 0x2A3456u);
-    text(toastMsg, W / 2, ty + 31, F_M, C_TEXT, tw - 40, middle_center);
+  drawToast();
+  present();
+  dirty = false;
+}
+
+static void render() {
+  buttons.clear();
+  g26Use(frameMap);
+  if (!cfgS.ui26) { render25(); return; }
+  if (idleClock) { drawIdleClock26(); present(); dirty = false; return; }
+  cv->fillScreen(G6_BG);
+  const bool full = tab == T_HOME || tab == T_JOGOS || tab == T_CASA_MENU || tab == T_EQUIP_MENU;
+  if (apMode) {
+    g26Text("Configure o painel pelo celular", 670, 260, F26_B46, G6_TEXT, 1100, middle_center);
+    g26Text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", 670, 360, F26_R28, G6_DIM, 1100, middle_center);
+    g26Text("2. Abra  http://192.168.4.1  e preencha a rede e o endereço do Pi", 670, 410, F26_R28, G6_DIM, 1100, middle_center);
+  } else if (!D.ok) {
+    g26Text(netErr, 670, H / 2, F26_R28, G6_DIM, 1100, middle_center);
+  } else if (full) {
+    if (tab == T_CASA_MENU) drawCasaMenu26();
+    else if (tab == T_EQUIP_MENU) drawEquipMenu26();
+    else drawHome26();
+  } else if (pageReady) {
+    // Página antiga desenhada no sprite próprio e colada à direita do menu.
+    pageCanvas.fillScreen(G6_BG);
+    cv = &pageCanvas; W = PAGE_W; g26Use(pageMap);
+    size_t first = buttons.size();
+    drawLegacyPage();
+    cv = &frame; W = SCREEN_W; g26Use(frameMap);
+    pageCanvas.pushSprite(&frame, G6_PAGE_X, 0);
+    for (size_t i = first; i < buttons.size(); i++) { buttons[i].x += G6_PAGE_X; buttons[i].ox = G6_PAGE_X; }
+    g26Fill(G6_PAGE_X, 0, SCREEN_W - G6_PAGE_X, 76, G6_BG);
+  } else {
+    drawLegacyPage();   // sem memória para o sprite: largura total, ainda funcional
   }
+  drawSidebar26();
+  if (!apMode) drawHeader26();
+  if (!apMode && D.ok && tab == T_PANEL) {
+    g26Fill(G6_PAGE_X + 1, 640, SCREEN_W - G6_PAGE_X - 1, 76, G6_BG);
+    drawAssetStatus26(98, 646, 830);
+    bool asking = confirmKey == "ui25" && millis() - confirmAt < 5000;
+    g26Round(944, 656, 312, 44, 8, asking ? G6_YEL : G6_SURF);
+    g26Text(asking ? "Toque de novo" : "Voltar à interface 2.5", 1100, 678, F26_M18, asking ? G6_BG : G6_TEXT, 296, middle_center);
+    addButton(944, 656, 312, 44, [](){
+      if (!confirmed("ui25")) return;
+      setUi26(false);
+    });
+  }
+  drawToast();
   present();
   dirty = false;
 }
@@ -1926,6 +2031,18 @@ void setup() {
   frame.setColorDepth(16);
   if (!frame.createSprite(H, W)) Serial.println("[TELA] sem memória para o quadro!");
   frame.setRotation(cfgS.flip ? 3 : 1);
+  frameMap = g26Probe(frame, H, W);
+  pageCanvas.setPsram(true);
+  pageCanvas.setColorDepth(16);
+  pageReady = pageCanvas.createSprite(PAGE_W, H);
+  if (pageReady) pageMap = g26Probe(pageCanvas, PAGE_W, H);
+  g26Use(frameMap);
+  Serial.printf("[2.6] mapa do quadro=%d troca=%d, páginas=%s mapa=%d\n", frameMap.mode, (int)frameMap.swap,
+                pageReady ? "ok" : "sem memória", pageMap.mode);
+  // O cartão é lido aqui, antes do Wi-Fi: o rádio ESP-Hosted usa o mesmo SDMMC.
+  g26LoadAssets();
+  Serial.printf("[2.6] %s (%u ms) · PSRAM livre %u KB\n", g26Sd.status.c_str(), (unsigned)g26Sd.loadMs,
+                (unsigned)(ESP.getFreePsram() / 1024));
 
   dataMutex = xSemaphoreCreateMutex();
   startWifi();
@@ -1934,12 +2051,17 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.5\",\"tabs\":") + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.6\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
              ",\"monitor_state\":" + jsonStr(D.monitorState) +
              ",\"monitor_left\":" + String(max(0L,(long)ceilf(D.monitorRemaining-(millis()-D.gotAt)/1000.0f))) +
+             ",\"assets_ok\":" + String(g26Sd.ok ? "true" : "false") + ",\"assets_status\":" + jsonStr(g26Sd.status) +
+             ",\"assets_ms\":" + String(g26Sd.loadMs) + ",\"room_compose_ms\":" + String(g26ComposeMs) +
+             ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
+             ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
+             ",\"render_ms\":" + String(lastRenderMs) +
              ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
@@ -1983,7 +2105,7 @@ void loop() {
     lastInteractionAt=millis();
     if(consumeTouch) { consumeTouch=false; } else {
       for (auto& b : buttons)
-        if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx; tapY = sy; b.fn(); dirty = true; break; }
+        if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx - b.ox; tapY = sy; b.fn(); dirty = true; break; }
     }
   }
   if(!apMode && !idleClock && !touching && !panelOta.active() && !panelOta.uploading && !commandBusy &&
@@ -2013,6 +2135,8 @@ void loop() {
     } else if(command=="relogio")showIdleClock();
     else if(command.startsWith("aba ")) { idleClock=false; lastInteractionAt=millis(); tab=(Tab)constrain(command.substring(4).toInt(),0,T_COUNT-1); if(tab==T_JOGOS)tab=T_HOME; confirmKey="";dirty=true; }
     else if(command.startsWith("consumo ")) { historyEnergy=command.substring(8).toInt()!=0; dirty=true; }
+    else if(command=="ui 25") setUi26(false);
+    else if(command=="ui 26") setUi26(true);
     else if(command.startsWith("tela"))serialScreenshot(command.length()>5?constrain(command.substring(5).toInt(),1,4):4);
   }
 
@@ -2063,6 +2187,7 @@ void loop() {
                   WiFi.localIP().toString().c_str(), WiFi.RSSI(), cfgS.piIp.c_str(), (int)netOk,
                   ESP.getFreePsram() / 1024);
   }
-  if (dirty && !touching) render();
+  if (g26RestartRequested) { render(); delay(400); ESP.restart(); }
+  if (dirty && !touching) { uint32_t t0 = millis(); render(); lastRenderMs = millis() - t0; }
   delay(5);
 }

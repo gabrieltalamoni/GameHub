@@ -93,7 +93,7 @@ struct Cmd { String path, body; uint32_t queuedAt; };
 
 struct ImgBytes { String path; uint8_t* buf; size_t len; };
 
-struct Button { int x, y, w, h; std::function<void()> fn; };
+struct Button { int x, y, w, h; std::function<void()> fn; int ox = 0; };   // ox: deslocamento da página antiga (2.6)
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 
