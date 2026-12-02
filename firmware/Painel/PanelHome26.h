@@ -217,10 +217,12 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   int v = lit ? constrain(bri, 0, 100) : 0;
   int y = row[1];
   g26Icon(icon, 940, y + 24, lit ? G6_TEXT : G6_DIM);
-  g26Text(name, 984, y + 4, F26_M22, G6_TEXT, 150);
-  g26Text(!configured ? String("--") : !known ? String("--") : String(v) + "%", 1196, y + 4, F26_M22,
+  const bool compact = row[3] < 50;   // LED teto: linha de 45 px
+  const G26Font rowFont = compact ? F26_M18 : F26_M22;
+  g26Text(name, 984, y + (compact ? 0 : 2), rowFont, G6_TEXT, 150);
+  g26Text(!configured ? String("--") : !known ? String("--") : String(v) + "%", 1196, y + (compact ? 0 : 2), rowFont,
           lit ? G6_TEXT : G6_DIM, 80, top_right);
-  int ty = slider[1] + slider[3] / 2, tx0 = 990, tx1 = 1196;
+  int ty = row[1] + row[3] - (compact ? 8 : 12), tx0 = 990, tx1 = 1196;   // trilho abaixo do nome, sem encostar
   g26Round(tx0, ty - 4, tx1 - tx0, 8, 4, G6_OFF);
   int kx = tx0 + (tx1 - tx0) * v / 100;
   if (v > 0) g26Round(tx0, ty - 4, kx - tx0, 8, 4, G6_LIME);
@@ -272,8 +274,10 @@ static void g6EquipRow(const int* row, const int* act, int iconKind, const Strin
   else if (iconKind == 2) g26Alpha(gh25::playstation, 940, y + h / 2, G6_TEXT);
   else g26Alpha(gh25::xbox, 940, y + h / 2, G6_TEXT);
   g26Circle(994, cy, 6, dot);
-  int nw = g26Text(name, 1010, cy, F26_M22, G6_TEXT, 0, middle_left);
-  g26Text(" · " + status, 1010 + nw, cy, F26_M22, statusColor, 1186 - 1010 - nw, middle_left);
+  // Nome e estado inteiros: se não couber em 22 px, usa 18 px (sem cortar a palavra).
+  G26Font font = g26Width(F26_M22, name + " · " + status) <= 176 ? F26_M22 : F26_M18;
+  int nw = g26Text(name, 1010, cy, font, G6_TEXT, 0, middle_left);
+  g26Text(" · " + status, 1010 + nw, cy, font, statusColor, 1186 - 1010 - nw, middle_left);
   if (detail.length()) g26Text(detail, 1012, y + 40, F26_R16, confirming ? G6_YEL : G6_DIM, 176, middle_left);
   g6SwitchDraw(act[0] + act[2] / 2, act[1] + act[3] / 2, sw, confirming);
   if (!lastRow) g6Sep(914, y + h, 338, 1);

@@ -1,0 +1,67 @@
+# Guition 2.6 — "Sala de jogos" com arte no microSD
+
+Data: 02/12/2026
+Base: `8150b15839d319ae264281a6440c35883a99a850` (master, PR #1, Guition 2.5)
+Backup da base: branch local `backup/guition-2.5-8150b15`
+Branch de trabalho: `guition-v2.6-8150b15` (local, não enviada)
+Pacote de especificação: `GameHub26.zip` (LEIA-ME, prompt, layout-2.6.json, referência aprovada)
+
+## Estado
+
+**Implementada e validada só em simulação. NÃO instalada.** O firmware compila
+(2.308.732 bytes, 73% da partição de aplicação de 3 MB; a 2.5 usava ~91%). Nenhuma
+gravação, OTA ou alteração do microSD foi feita. Tudo depende de autorização do dono.
+
+## O que mudou
+
+| Arquivo | Conteúdo |
+|---|---|
+| `firmware/Painel/PanelHome26.h` | Menu lateral, cabeçalho, sala com rótulos e janelas, iluminação, equipamentos, faixa inferior, cenas, menus Casa/Equipamentos, descanso 2.6 e estado dos recursos. |
+| `firmware/Painel/PanelGfx26.h` | Composição direta no quadro (texto A4, ícones A8, formas suavizadas, transparência real). Mapeamento do buffer descoberto por autoteste; sem reconhecimento usa readPixel/drawPixel. |
+| `firmware/Painel/PanelAssets26.h` | Carregador do cartão: manifesto, lista fechada de arquivos, caminhos seguros, duplicatas, formato, dimensões, tamanho exato, SHA-256 próprio; cache PSRAM; composição das luzes só quando o estado muda. |
+| `firmware/Painel/assets/GH26Fonts.h`, `GH26Icons.h` | Roboto (SIL OFL 1.1) em 16–46 px e relógio de 190 px; ícones próprios. Gerados por `firmware/tools/gerar_recursos_26.py`. |
+| `firmware/Painel/Painel.ino` | Modo 2.6 com retorno à 2.5; páginas antigas desenhadas num sprite de 1206×800 à direita do menu; `text()` usa o atlas Roboto (as fontes japonesas, ~1 MB, saíram do binário); paleta grafite nas páginas antigas; cartão lido antes do Wi-Fi; `/api/status` com `ui`, `assets_*`, `render_ms`, PSRAM. |
+| `firmware/tools/gerar_sala_26.py` | Arte limpa da sala (vista de cima) e camadas A8: mesa PC, consoles, teto, TV e monitores. |
+| `firmware/tools/preparar_assets.py` | Conversor do pacote (PNG → RGB565 LE / A8 + manifesto SHA-256), com seus testes. |
+| `firmware/tests/preview-2.6.cpp`, `preview_2_6.py` | Simulador de host com o código real e os testes. |
+
+### Decisões
+
+- **Cartão só no início, antes do Wi-Fi.** O rádio ESP-Hosted usa o mesmo controlador SDMMC; montar/desmontar depois poderia derrubar o Wi-Fi. "Reler cartão" em Configurações reinicia o painel (dois toques).
+- **Sem cartão ou arquivo inválido:** sala vetorial interna; comandos, navegação e dados continuam iguais.
+- **Estado desconhecido não comanda nada:** o interruptor "?" abre a página do aparelho. Desligar o PC, repousar/desligar consoles e "Desligar tudo" pedem dois toques.
+- **Repouso ≠ ligado:** Xbox/PS5 em repouso mostram interruptor desligado com marcador amarelo.
+- **Cores das luzes:** Mesa PC usa a cor real da fita; Consoles em ciano (paleta); teto em branco quente (fita de cor única).
+- **Interface 2.5 preservada:** Configurações → "Voltar à interface 2.5" (dois toques); na 2.5, Configurações → "Usar interface 2.6". Comando serial `ui 25` / `ui 26`. Preferência `ui26` na NVS.
+
+## Validação
+
+| ID | Resultado | Evidência |
+|---|---|---|
+| B01 | PASSOU | SHA base acima, backup e branch criados |
+| B02 | PASSOU | `arduino-cli compile`, 73% da partição |
+| V01/V03/V06/V07 | PASSOU (simulação) | `firmware/tests/preview-2.6/*.png`: estados mistos, apagada, acesa, offline, indisponível, confirmação |
+| V08 | PARCIAL | Simulados: Home, Casa, Equipamentos, Câmeras, Configurações, descanso. Casa·sensores, Iluminação, PC, TV, Histórico só no aparelho |
+| T01/T02 | PASSOU (simulação) | Nenhuma área de toque fora da tela ou sobreposta nos 11 cenários; PS5 desconhecido não envia comando; Desligar tudo só no 2º toque |
+| C01–C04 | PASSOU (simulação) | Cartão válido, ausente, byte trocado, `../`, duplicata, versão errada, camada truncada |
+| C05–C07, P01–P05, R01–R02 | NÃO EXECUTADO | Dependem do painel físico e de autorização |
+
+Para repetir: `python firmware/tests/preview_2_6.py` (gera o pacote em `firmware/tests/build/2.6/cartao`, fora do Git).
+
+## Instalação (somente com autorização)
+
+1. Conferir a partição ativa (`/api/status`, `otadata`) e capturar `http://192.168.3.108/tela.bmp?s=1` da 2.5.
+2. **Cartão:** sem formatar e sem apagar nada, copiar a pasta `gamehub/assets/2.6/` de `firmware/tests/build/2.6/cartao/` para a raiz do microSD. Não tocar em `gamehub.ini`/`config.ini`.
+3. **Firmware:** OTA pela tela Configurações → atualização (vai para o slot inativo; o atual fica como retorno).
+4. Conferir `/api/status`: `build` `2026-12-02-guition-v2.6`, `assets_ok`, `frame_map` ≥ 0, `render_ms`, `psram_block`.
+
+## Retorno
+
+- Visual: Configurações → "Voltar à interface 2.5".
+- Firmware: selecionar o slot anterior no `otadata` (procedimento da 2.4) ou nova OTA com o binário 2.5.
+- Cartão: a 2.5 ignora `gamehub/assets/2.6/`; basta deixar ou remover essa pasta.
+
+## Limitações
+
+- A arte é ilustração gerada por código (fiel ao enquadramento, não fotográfica).
+- Mapeamento de buffer, tempos de composição/renderização e leitura do SD ainda não medidos no aparelho.
