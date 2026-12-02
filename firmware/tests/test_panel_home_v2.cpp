@@ -84,7 +84,7 @@ String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="st
 bool consoleFresh(const Console& c){return netOk&&millis()-D.gotAt<15000&&c.at>0&&nowPi()-c.at<=120;}
 String jsonStr(const String& s){return String("\"")+s+"\"";}
 void toast(const String&){dirty=true;}
-void weatherIcon(const String&,int,int,bool){}
+void weatherIcon(const String&,int,int,bool,uint32_t=0){}
 bool confirmed(const String& k){
  if(confirmKey==k&&millis()-confirmAt<5000){confirmKey="";return true;}
  confirmKey=k;confirmAt=millis();return false;

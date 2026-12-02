@@ -857,7 +857,7 @@ static void label(const String& s, int x, int y, uint32_t dot = C_ACCENT) {
 }
 
 // Ícone de clima desenhado (a fonte não tem emojis)
-static void weatherIcon(const String& t, int cx, int cy, bool night) {
+static void weatherIcon(const String& t, int cx, int cy, bool night, uint32_t bg = C_PANEL) {
   String s = t;
   s.toLowerCase();
   bool storm = s.indexOf("trovoada") >= 0, rain = storm || s.indexOf("chuva") >= 0 || s.indexOf("garoa") >= 0 ||
@@ -868,7 +868,7 @@ static void weatherIcon(const String& t, int cx, int cy, bool night) {
     int sx = partly ? cx - 14 : cx, sy = partly ? cy - 12 : cy;
     if (night) {
       cv->fillCircle(sx, sy, 22, 0xF2F4FFu);
-      cv->fillCircle(sx + 10, sy - 8, 20, C_PANEL);
+      cv->fillCircle(sx + 10, sy - 8, 20, bg);
     } else {
       for (int a = 0; a < 360; a += 45) {
         float r = a * 0.0174533f;
