@@ -99,7 +99,7 @@ era recomposta, o que acontecia em quase metade das atualizações por pequenas 
   recomposições repetidas. Simulação: imagens iguais, salvo até 9 níveis de cor na sala acesa.
 
 Cada OTA foi autorizada pelo dono com código da tela. 2.6.3 roda em `app0`; `app1` tem a 2.6.2.
-Resposta ao toque ainda precisa da confirmação física do dono.
+Confirmação física do dono (02/12): os toques melhoraram com a 2.6.3.
 
 ## Retorno
 
