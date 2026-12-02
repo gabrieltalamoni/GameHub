@@ -81,9 +81,9 @@ static inline uint16_t g26Mix(uint16_t bg, uint16_t fg, uint8_t a) {
   unsigned r0 = (bg >> 11) & 31, g0 = (bg >> 5) & 63, b0 = bg & 31;
   unsigned r1 = (fg >> 11) & 31, g1 = (fg >> 5) & 63, b1 = fg & 31;
   unsigned inv = 255u - a;
-  return (uint16_t)((((r0 * inv + r1 * a + 127u) / 255u) << 11) |
-                    (((g0 * inv + g1 * a + 127u) / 255u) << 5) |
-                    ((b0 * inv + b1 * a + 127u) / 255u));
+  // x/255 arredondado sem divisão: (x + 128 + ((x + 128) >> 8)) >> 8
+  unsigned r = r0 * inv + r1 * a + 128u, g = g0 * inv + g1 * a + 128u, b = b0 * inv + b1 * a + 128u;
+  return (uint16_t)((((r + (r >> 8)) >> 8) << 11) | (((g + (g >> 8)) >> 8) << 5) | ((b + (b >> 8)) >> 8));
 }
 
 // Mistura um pixel (coordenadas lógicas, respeitando o recorte).
@@ -103,11 +103,38 @@ static inline void g26Blend(int x, int y, uint16_t c, uint8_t a) {
 
 // ---- Formas ---------------------------------------------------------------
 
+// Modos em que pixels vizinhos na vertical lógica ficam contíguos no buffer.
+static inline bool g26YContig(int mode) { return mode == 1 || mode == 3 || mode == 4 || mode == 5; }
+
+// Preenche um trecho contíguo do buffer (índices i0..i1, em qualquer ordem).
+static inline void g26Span(int i0, int i1, uint16_t c, uint8_t a) {
+  if (i0 > i1) { int t = i0; i0 = i1; i1 = t; }
+  uint16_t* p = g26M.buf + i0;
+  uint16_t* e = g26M.buf + i1 + 1;
+  if (a == 255) { uint16_t v = g26M.swap ? g26Swap(c) : c; while (p < e) *p++ = v; return; }
+  for (; p < e; p++) {
+    uint16_t bg = g26M.swap ? g26Swap(*p) : *p;
+    uint16_t v = g26Mix(bg, c, a);
+    *p = g26M.swap ? g26Swap(v) : v;
+  }
+}
+
+// Retângulo percorrido na ordem da memória: com o buffer girado, varrer por linha
+// lógica saltava 1,6 KB a cada pixel e era o que mais pesava no desenho.
+static void g26FillC(int x, int y, int w, int h, uint16_t c, uint8_t a) {
+  int x0 = max(x, g26ClipX0), y0 = max(y, g26ClipY0), x1 = min(x + w, g26ClipX1), y1 = min(y + h, g26ClipY1);
+  if (x0 >= x1 || y0 >= y1 || !a) return;
+  if (g26M.mode < 0) { for (int py = y0; py < y1; py++) for (int px = x0; px < x1; px++) g26Blend(px, py, c, a); return; }
+  const int m = g26M.mode;
+  if (g26YContig(m))
+    for (int px = x0; px < x1; px++) g26Span(g26IndexMode(g26M, m, px, y0), g26IndexMode(g26M, m, px, y1 - 1), c, a);
+  else
+    for (int py = y0; py < y1; py++) g26Span(g26IndexMode(g26M, m, x0, py), g26IndexMode(g26M, m, x1 - 1, py), c, a);
+}
+
 static void g26Fill(int x, int y, int w, int h, uint32_t color, uint8_t a = 255) {
   if (a == 255 && g26M.mode < 0) { cv->fillRect(x, y, w, h, color); return; }
-  uint16_t c = g26C(color);
-  int x0 = max(x, g26ClipX0), y0 = max(y, g26ClipY0), x1 = min(x + w, g26ClipX1), y1 = min(y + h, g26ClipY1);
-  for (int py = y0; py < y1; py++) for (int px = x0; px < x1; px++) g26Blend(px, py, c, a);
+  g26FillC(x, y, w, h, g26C(color), a);
 }
 
 // Cobertura de um retângulo arredondado (distância com sinal, 1 px de borda suave).
@@ -125,17 +152,19 @@ static void g26Round(int x, int y, int w, int h, int r, uint32_t color, uint8_t 
   if (w <= 0 || h <= 0) return;
   r = max(0, min(r, min(w, h) / 2));
   uint16_t c = g26C(color);
-  int y0 = max(y, g26ClipY0), y1 = min(y + h, g26ClipY1);
-  for (int py = y0; py < y1; py++) {
-    bool edgeRow = py < y + r || py >= y + h - r;
-    int x0 = max(x, g26ClipX0), x1 = min(x + w, g26ClipX1);
-    for (int px = x0; px < x1; px++) {
-      bool corner = edgeRow && (px < x + r || px >= x + w - r);
-      if (!corner) { g26Blend(px, py, c, a); continue; }
-      float cov = g26Cover(px, py, x, y, w, h, r);
-      if (cov > 0) g26Blend(px, py, c, (uint8_t)(cov * a + 0.5f));
-    }
-  }
+  // Miolo em blocos contíguos; só os quatro cantos são calculados pixel a pixel.
+  g26FillC(x, y + r, w, h - 2 * r, c, a);
+  if (r == 0) return;
+  g26FillC(x + r, y, w - 2 * r, r, c, a);
+  g26FillC(x + r, y + h - r, w - 2 * r, r, c, a);
+  const int cx[2] = {x, x + w - r}, cy[2] = {y, y + h - r};
+  for (int j = 0; j < 2; j++)
+    for (int py = max(cy[j], g26ClipY0); py < min(cy[j] + r, g26ClipY1); py++)
+      for (int i = 0; i < 2; i++)
+        for (int px = max(cx[i], g26ClipX0); px < min(cx[i] + r, g26ClipX1); px++) {
+          float cov = g26Cover(px, py, x, y, w, h, r);
+          if (cov > 0) g26Blend(px, py, c, (uint8_t)(cov * a + 0.5f));
+        }
 }
 
 // Contorno de espessura t (subtração de dois retângulos arredondados).
