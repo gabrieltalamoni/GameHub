@@ -245,7 +245,8 @@ static void g26ComposeRoom(const G26Light* light) {
   int active = 0;
   const uint8_t* am[5];
   for (int i = 0; i < 5; i++) {
-    int k = light[i].on ? constrain(light[i].bri, 0, 100) * 235 / 100 : 0;
+    // No máximo ~60% de intensidade: a 100% a arte estourava e os detalhes sumiam.
+    int k = light[i].on ? constrain(light[i].bri, 0, 100) * 150 / 100 : 0;
     if (k <= 0 || !masks[i]) continue;
     kr[active] = ((light[i].color >> 16) & 255) * (uint32_t)k;
     kg[active] = ((light[i].color >> 8) & 255) * (uint32_t)k;
@@ -264,9 +265,14 @@ static void g26ComposeRoom(const G26Light* light) {
     }
     if (!(ar | ag | ab)) { g26Room[p] = v; continue; }
     // cor * máscara * k / (255 * 255), por multiplicação e deslocamento
-    int r = ex5[(v >> 11) & 31] + (int)((ar + (ar >> 8)) >> 16);
-    int g = ex6[(v >> 5) & 63] + (int)((ag + (ag >> 8)) >> 16);
-    int b = ex5[v & 31] + (int)((ab + (ab >> 8)) >> 16);
+    // A luz clareia as superfícies (ganho até ~2×) e soma só um brilho leve: o contraste do
+    // desenho fica preservado mesmo com tudo a 100%, sem o véu claro que estourava a sala.
+    int r0 = ex5[(v >> 11) & 31], g0 = ex6[(v >> 5) & 63], b0 = ex5[v & 31];
+    int lr = (int)((ar + (ar >> 8)) >> 16), lg = (int)((ag + (ag >> 8)) >> 16), lb = (int)((ab + (ab >> 8)) >> 16);
+    lr = lr > 255 ? 255 : lr; lg = lg > 255 ? 255 : lg; lb = lb > 255 ? 255 : lb;
+    int r = r0 + ((r0 * lr) >> 7) + (lr >> 3);
+    int g = g0 + ((g0 * lg) >> 7) + (lg >> 3);
+    int b = b0 + ((b0 * lb) >> 7) + (lb >> 3);
     r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
     g26Room[p] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
   }

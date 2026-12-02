@@ -277,7 +277,7 @@ int main(int argc,char** argv){
     D.doors[1].open=true;D.doors[2].online=false;
     D.consoles[0].power="on";D.consoles[0].canSleep=true;D.consoles[1].power="off";
   } else if(scene=="home-acesa"){
-    D.cobOn=true;D.cobBri=80;D.ceilingOn=true;D.ceilingBri=60;D.tvOn=true;D.tvActiveInput="HDMI 1";
+    D.cobOn=true;D.cobBri=100;D.ceilingOn=true;D.ceilingBri=100;D.wsBri=100;D.tvOn=true;D.tvActiveInput="HDMI 1";
   } else if(scene=="home-offline"){
     D.gotAt=millis()-60000;D.motionName="Escada do andar de cima com nome bem longo";
   } else if(scene=="home-indisponivel"){

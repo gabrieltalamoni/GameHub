@@ -41,7 +41,7 @@ a 2.5 usava ~91%).
 - **Sem cartão ou arquivo inválido:** sala vetorial interna; comandos, navegação e dados continuam iguais.
 - **Estado desconhecido não comanda nada:** o interruptor "?" abre a página do aparelho. Desligar o PC, repousar/desligar consoles e "Desligar tudo" pedem dois toques.
 - **Repouso ≠ ligado:** Xbox/PS5 em repouso mostram interruptor desligado com marcador amarelo.
-- **Cores das luzes:** Mesa PC usa a cor real da fita; Consoles em ciano (paleta); teto em branco quente (fita de cor única).
+- **Cores das luzes:** Mesa PC usa a cor real da fita; Consoles em branco quente e teto em branco frio (fitas de cor fixa, corrigido na 2.6.4 a pedido do dono).
 - **Interface 2.5 preservada:** Configurações → "Voltar à interface 2.5" (dois toques); na 2.5, Configurações → "Usar interface 2.6". Comando serial `ui 25` / `ui 26`. Preferência `ui26` na NVS.
 
 ## Validação
@@ -100,6 +100,13 @@ era recomposta, o que acontecia em quase metade das atualizações por pequenas 
 
 Cada OTA foi autorizada pelo dono com código da tela. 2.6.3 roda em `app0`; `app1` tem a 2.6.2.
 Confirmação física do dono (02/12): os toques melhoraram com a 2.6.3.
+
+## 2.6.4 — luzes no máximo e cores fixas (02/12)
+
+Relato do dono: com as luzes no máximo a sala estourava e ficava quase ilegível; Consoles é
+LED branco quente e teto branco frio (sem cor). A luz agora clareia as superfícies por ganho
+(até ~2×) com brilho leve somado, intensidade máxima ~60%, em vez de somar cor até o branco.
+Simulação com tudo a 100% (`home-acesa`): desenho legível, brilhos visíveis.
 
 ## Retorno
 

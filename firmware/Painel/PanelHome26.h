@@ -14,6 +14,8 @@ static constexpr uint32_t G6_BG = 0x090B0Cu, G6_SURF = 0x242628u, G6_SURF2 = 0x1
 static constexpr uint32_t G6_TEXT = 0xF5F5F5u, G6_LIME = 0xC6FF00u, G6_YEL = 0xFFCC00u;
 static constexpr uint32_t G6_CYAN = 0x00CFEFu, G6_GRAY = 0x929292u, G6_SEP = 0xD7D7D7u;
 static constexpr uint32_t G6_DIM = 0xB4B6B8u, G6_OFF = 0x4A4C4Eu, G6_RED = 0xFF6B6Bu;
+// Fitas de cor única: Consoles em branco quente, teto em branco frio.
+static constexpr uint32_t G6_CONSOLE_W = 0xFFC27Au, G6_CEILING_W = 0xDCEBFFu;
 static constexpr uint32_t G6_WARM = 0xFFE2B8u, G6_TVLIGHT = 0x7FA8FFu, G6_MONLIGHT = 0x8FC8FFu;
 static constexpr int G6_SIDEBAR = 74;
 static constexpr int G6_PAGE_X = 74;          // páginas antigas são desenhadas a partir daqui
@@ -131,8 +133,8 @@ static void g6Lights(G26Light* l) {
   bool fresh = g2Fresh();
   uint32_t ws = (D.wsR || D.wsG || D.wsB) ? (((uint32_t)D.wsR << 16) | ((uint32_t)D.wsG << 8) | (uint32_t)D.wsB) : G6_CYAN;
   l[0] = {fresh && D.wsOk && D.wsOn, D.wsBri, ws};
-  l[1] = {fresh && D.cobOk && D.cobOn, D.cobBri, G6_CYAN};
-  l[2] = {fresh && D.ceilingConfigured && D.ceilingOk && D.ceilingOn, D.ceilingBri, G6_WARM};
+  l[1] = {fresh && D.cobOk && D.cobOn, D.cobBri, G6_CONSOLE_W};
+  l[2] = {fresh && D.ceilingConfigured && D.ceilingOk && D.ceilingOn, D.ceilingBri, G6_CEILING_W};
   l[3] = {fresh && D.tvConnected && D.tvPowerKnown && D.tvOn, 70, G6_TVLIGHT};
   l[4] = {fresh && D.pcOnline, 60, G6_MONLIGHT};
 }
@@ -498,10 +500,10 @@ static void drawHome26() {
   const int r2[4] = {914, 184, 338, 57}, s2[4] = {972, 212, 231, 28}, c2[4] = {1204, 190, 46, 44};
   const int r3[4] = {914, 241, 338, 45}, s3[4] = {972, 259, 231, 27}, c3[4] = {1204, 243, 46, 42};
   uint32_t ws = (D.wsR || D.wsG || D.wsB) ? (((uint32_t)D.wsR << 16) | ((uint32_t)D.wsG << 8) | (uint32_t)D.wsB) : G6_CYAN;
-  g6LightRow(r1, s1, c1, "Consoles", "cob", gh26icon::gamepad_34, true, D.cobOk, D.cobOn, D.cobBri, G6_CYAN);
+  g6LightRow(r1, s1, c1, "Consoles", "cob", gh26icon::gamepad_34, true, D.cobOk, D.cobOn, D.cobBri, G6_CONSOLE_W);
   g6LightRow(r2, s2, c2, "Mesa PC", "ws", gh26icon::monitor_34, true, D.wsOk, D.wsOn, D.wsBri, ws);
   g6LightRow(r3, s3, c3, "LED teto", "ceiling", gh26icon::ceiling_34, D.ceilingConfigured, D.ceilingOk, D.ceilingOn,
-             D.ceilingBri, G6_WARM);
+             D.ceilingBri, G6_CEILING_W);
   g6Sep(912, 289, 340, 1);
   g26Text("Equipamentos", 912, 309, F26_B28, G6_TEXT, 330, middle_left);
   drawEquipment26();
