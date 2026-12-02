@@ -68,10 +68,26 @@ Para repetir: `python firmware/tests/preview_2_6.py` (gera o pacote em `firmware
 3. **Firmware:** OTA pela tela Configurações → atualização (vai para o slot inativo; o atual fica como retorno).
 4. Conferir `/api/status`: `build` `2026-12-02-guition-v2.6`, `assets_ok`, `frame_map` ≥ 0, `render_ms`, `psram_block`.
 
+## 2.6.1 — ajustes após as capturas reais (02/12)
+
+Capturas das 15 telas pelo `/aba` + `tela.bmp` (sem tocar nem comandar nada) mostraram:
+bolinha de chuva cobrindo a mínima da previsão, texto dos portões cortado, "Arte 2.6: Arte 2.6
+carregada" repetido e títulos duplicados (Histórico, Telas do PC, Cenas) sob o cabeçalho 2.6.
+
+- Previsão: marcador de chuva ao lado do nome do dia.
+- Portões: estado e "abriu às…" em linhas separadas.
+- Configurações: estado da arte sem prefixo repetido.
+- Na 2.6 o título dessas páginas fica só no cabeçalho (2.5 inalterada).
+
+Instalada por OTA com autorização do dono (2.309.168 bytes, MD5 `9c6285545eaad64ac0c421807d46105d`).
+Agora roda em `app0` (a 2.5 completa que estava lá foi substituída, com autorização); `app1`
+guarda a 2.6 como retorno. `/api/status`: `2026-12-02-guition-v2.6.1`, `assets_ok` true,
+render 278 ms. Capturas reais conferidas: Casa·sensores, Histórico, Configurações e Home.
+
 ## Retorno
 
 - Visual: Configurações → "Voltar à interface 2.5".
-- Firmware: selecionar o slot anterior no `otadata` (procedimento da 2.4) ou nova OTA com o binário 2.5.
+- Firmware: desde a 2.6.1 o slot de retorno (`app1`) tem a 2.6; para voltar à 2.5 completa, nova OTA com o binário 2.5 (`master`). O visual 2.5 continua disponível dentro da 2.6.
 - Cartão: a 2.5 ignora `gamehub/assets/2.6/`; basta deixar ou remover essa pasta.
 
 ## Limitações

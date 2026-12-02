@@ -621,7 +621,7 @@ static void drawAssetStatus26(int x, int y, int w) {
   bool asking = confirmKey == "sd-reload" && millis() - confirmAt < 5000;
   g26Round(x, y, w, 64, 10, G6_SURF);
   g26Circle(x + 26, y + 32, 7, g26Sd.ok ? G6_LIME : G6_YEL);
-  g26Text("Arte 2.6: " + g26Sd.status, x + 44, y + 32, F26_R18, G6_TEXT, w - 290, middle_left);
+  g26Text(g26Sd.status.startsWith("Arte 2.6") ? g26Sd.status : "Arte 2.6: " + g26Sd.status, x + 44, y + 32, F26_R18, G6_TEXT, w - 290, middle_left);
   g26Round(x + w - 236, y + 10, 222, 44, 8, asking ? G6_YEL : G6_BG);
   g26Text(asking ? "Toque de novo" : "Reler cartão (reinicia)", x + w - 125, y + 32, F26_M18, asking ? G6_BG : G6_LIME, 210, middle_center);
   addButton(x + w - 236, y + 10, 222, 44, []() {

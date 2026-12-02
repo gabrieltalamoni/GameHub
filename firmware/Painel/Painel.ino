@@ -995,7 +995,7 @@ static void tempCard(int x, int y, int w, int h, const Temp* t, bool withWeather
       cv->fillRoundRect(fx, fy, fw, 48, 10, C_PANEL2);
       text(i == 0 ? "Hoje" : i == 1 ? "Amanhã" : "Depois", fx + 10, fy + 4, F_S, C_DIM);
       text(isfinite(d.max)&&isfinite(d.min)?String((int)round(d.max)) + "° / " + String((int)round(d.min)) + "°":String("-- / --"), fx + 10, fy + 24, F_S, C_TEXT);
-      if (d.rain >= 30) cv->fillCircle(fx + fw - 14, fy + 34, 6, 0x7FB8FFu);   // chance de chuva
+      if (d.rain >= 30) cv->fillCircle(fx + fw - 14, fy + 13, 5, 0x7FB8FFu);   // chance de chuva, ao lado do dia
     }
   }
 }
@@ -1059,11 +1059,13 @@ static void drawCasa() {
     cv->fillRoundRect(gx, gy, gw, 92, 14, C_PANEL2);
     if (alert) for (int k = 0; k < 3; k++) cv->drawRoundRect(gx + k, gy + k, gw - 2 * k, 92 - 2 * k, 14, C_ALERT);
     text(d.name, gx + 16, gy + 12, F_M, C_TEXT, gw - 32);
-    cv->fillCircle(gx + 24, gy + 64, 7, cc);
-    String sub = !known?String("Sem leitura"):d.open ? "Aberto " + ago(d.since)
-                        : (d.lastOpen ? "Fechado · abriu " + (nowPi() - d.lastOpen < 86400 ? "às " + hhmm(d.lastOpen) : ago(d.lastOpen))
-                                      : String("Fechado"));
-    text(sub, gx + 40, gy + 52, F_S, cc, gw - 56);
+    String sub = !known?String("Sem leitura"):d.open ? "Aberto " + ago(d.since) : String("Fechado");
+    String when = known && !d.open && d.lastOpen ? "abriu " + (nowPi() - d.lastOpen < 86400 ? "às " + hhmm(d.lastOpen) : ago(d.lastOpen)) : String("");
+    // Estado e horário em linhas separadas: numa linha só o texto era cortado.
+    int sy = when.length() ? gy + 44 : gy + 52;
+    cv->fillCircle(gx + 24, sy + 10, 7, cc);
+    text(sub, gx + 40, sy, F_S, cc, gw - 56);
+    if (when.length()) text(when, gx + 40, sy + 24, F_S, C_DIM, gw - 56);
     gy += 104;
   }
 
@@ -1368,7 +1370,7 @@ static void drawShutdown() {
     text("Aguardando a atualização do servidor.", W / 2, H / 2, F_L, C_DIM, W - 80, middle_center);
     return;
   }
-  text("Cenas · ligar e desligar", PAD, TOP_H + 18, F_L, C_TEXT, 0, top_left);
+  if (!cfgS.ui26) text("Cenas · ligar e desligar", PAD, TOP_H + 18, F_L, C_TEXT, 0, top_left);   // 2.6: título no cabeçalho
   drawButton(W - PAD - 220, TOP_H + 16, 220, 48, shutdownResult ? "Ver cenas" : "Ver resultados",
              C_PANEL2, C_TEXT, []() { shutdownResult = !shutdownResult; dirty = true; }, F_S);
   bool connected = netOk && millis() - D.gotAt < 15000 && !commandBusy;
@@ -1694,14 +1696,14 @@ static void drawEnergyHistory() {
 }
 
 static void drawHistory() {
-  text("Histórico",PAD,TOP_H+20,F_L,C_TEXT);
+  if (!cfgS.ui26) text("Histórico",PAD,TOP_H+20,F_L,C_TEXT);   // 2.6: título no cabeçalho
   drawHistorySwitch();
   if (historyEnergy) drawEnergyHistory();
   else drawTemperatureHistory();
 }
 
 static void drawPCMonitors() {
-  text("Telas do PC",PAD,TOP_H+22,F_L,C_TEXT);
+  if (!cfgS.ui26) text("Telas do PC",PAD,TOP_H+22,F_L,C_TEXT);   // 2.6: título no cabeçalho
   drawButton(W-PAD-220,TOP_H+16,220,48,"Ver sensores",C_PANEL2,C_TEXT,[](){pcScreensView=false;dirty=true;},F_S);
   bool online=D.pcOnline && D.monitorReady && netOk && millis()-D.gotAt<15000 && !commandBusy;
   int width=(W-PAD*2-32)/3;
@@ -2051,7 +2053,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.6\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.6.1\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
