@@ -104,6 +104,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 
 ### Incompletas
 
+- **TV desligar (02/12):** a TCL ignorava SLEEP. Branch `tv-desligar-power`: SLEEP/WAKEUP primeiro e POWER só se a TV ainda informar o estado oposto após 6 s (nunca com estado desconhecido). `tv.py` instalado no Pi (cópia anterior em `/opt/gamehub/tv.py.bak-20261202`); falta o dono confirmar o desligar pelo painel.
+
 - **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
 - Comando de **desligar a TV**: o Pi responde ok, a TV continua ligada.
