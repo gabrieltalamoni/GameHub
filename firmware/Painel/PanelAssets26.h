@@ -92,6 +92,11 @@ static G26SdState g26Sd;
 static uint16_t* g26Room = nullptr;       // sala composta com as luzes atuais (RGB565 nativo)
 static uint32_t g26RoomSig = 0;
 static uint32_t g26ComposeMs = 0;
+// Cópia da sala já na ordem e na troca de bytes do quadro: o envio vira memcpy por linha.
+static uint16_t* g26RoomN = nullptr;
+static uint32_t g26RoomNSig = 0;
+static int g26RoomNKey = 0;
+static uint32_t g26BlitMs = 0;
 static bool g26RestartRequested = false;   // reler o cartão = reiniciar (antes do Wi-Fi)
 
 static size_t g26Bpp(const char* format) { return strcmp(format, "A8") == 0 ? 1 : 2; }
@@ -109,7 +114,8 @@ static bool g26SafePath(const String& p) {
 static void g26FreeAssets() {
   for (auto& a : g26Assets) if (a.data) { g26FreeMem(a.data); a.data = nullptr; }
   if (g26Room) { g26FreeMem((uint8_t*)g26Room); g26Room = nullptr; }
-  g26RoomSig = 0;
+  if (g26RoomN) { g26FreeMem((uint8_t*)g26RoomN); g26RoomN = nullptr; }
+  g26RoomSig = 0; g26RoomNSig = 0;
 }
 
 // Lê um arquivo inteiro para a PSRAM conferindo tamanho exato e SHA-256.
@@ -197,6 +203,7 @@ static bool g26LoadAssets() {
   }
   g26Room = (uint16_t*)g26AllocMem((size_t)G26_ROOM_W * G26_ROOM_H * 2);
   if (!g26Room) { g26FreeAssets(); g26Sd.status = "Sem memória para compor a sala · sala interna"; return false; }
+  g26RoomN = (uint16_t*)g26AllocMem((size_t)G26_ROOM_W * G26_ROOM_H * 2);   // opcional: sem ela usa pushImage
   g26Sd.ok = true;
   g26Sd.loadMs = millis() - t0;
   g26Sd.status = String("Arte 2.6 carregada · ") + g26Sd.loaded + " arquivos · " + String((unsigned)(g26Sd.bytes / 1024)) + " KiB";
@@ -210,7 +217,10 @@ struct G26Light { bool on; int bri; uint32_t color; };
 static uint32_t g26LightSig(const G26Light* l, int n) {
   uint32_t h = 2166136261u;
   for (int i = 0; i < n; i++) {
-    uint32_t v = (l[i].on ? 1u : 0u) | ((uint32_t)constrain(l[i].bri, 0, 100) << 1) | (l[i].color << 8);
+    // Brilho em passos de 4% e cor em 4 bits por canal: oscilações pequenas (efeitos da
+    // fita) não recompõem a sala a cada atualização.
+    uint32_t c = l[i].color, q = ((c >> 20) & 15) << 8 | ((c >> 12) & 15) << 4 | ((c >> 4) & 15);
+    uint32_t v = (l[i].on ? 1u : 0u) | ((uint32_t)(constrain(l[i].bri, 0, 100) / 4) << 1) | (q << 8);
     h = (h ^ v) * 16777619u;
   }
   return h | 1u;
@@ -224,26 +234,39 @@ static void g26ComposeRoom(const G26Light* light) {
   uint32_t t0 = millis();
   const uint8_t* masks[5] = {g26Assets[RA_PC].data, g26Assets[RA_CONSOLE].data, g26Assets[RA_CEILING].data,
                              g26Assets[RA_TV].data, g26Assets[RA_MONITOR].data};
-  int k[5], cr[5], cg[5], cb[5], active = 0;
-  int idx[5];
+  static uint8_t ex5[32], ex6[64];
+  static bool exReady = false;
+  if (!exReady) {
+    for (int i = 0; i < 32; i++) ex5[i] = (uint8_t)(i * 255 / 31);
+    for (int i = 0; i < 64; i++) ex6[i] = (uint8_t)(i * 255 / 63);
+    exReady = true;
+  }
+  uint32_t kr[5], kg[5], kb[5];
+  int active = 0;
+  const uint8_t* am[5];
   for (int i = 0; i < 5; i++) {
-    k[i] = light[i].on ? constrain(light[i].bri, 0, 100) * 235 / 100 : 0;
-    cr[i] = (light[i].color >> 16) & 255; cg[i] = (light[i].color >> 8) & 255; cb[i] = light[i].color & 255;
-    if (k[i] > 0 && masks[i]) idx[active++] = i;
+    int k = light[i].on ? constrain(light[i].bri, 0, 100) * 235 / 100 : 0;
+    if (k <= 0 || !masks[i]) continue;
+    kr[active] = ((light[i].color >> 16) & 255) * (uint32_t)k;
+    kg[active] = ((light[i].color >> 8) & 255) * (uint32_t)k;
+    kb[active] = (light[i].color & 255) * (uint32_t)k;
+    am[active++] = masks[i];
   }
   const uint8_t* base = g26Assets[RA_BASE].data;
   const size_t n = (size_t)G26_ROOM_W * G26_ROOM_H;
   for (size_t p = 0; p < n; p++) {
     uint16_t v = (uint16_t)(base[p * 2] | (base[p * 2 + 1] << 8));   // RGB565 little-endian
-    if (!active) { g26Room[p] = v; continue; }
-    int r = ((v >> 11) & 31) * 255 / 31, g = ((v >> 5) & 63) * 255 / 63, b = (v & 31) * 255 / 31;
+    uint32_t ar = 0, ag = 0, ab = 0;
     for (int j = 0; j < active; j++) {
-      int i = idx[j];
-      int m = masks[i][p];
+      uint32_t m = am[j][p];
       if (!m) continue;
-      int a = m * k[i] / 255;
-      r += cr[i] * a / 255; g += cg[i] * a / 255; b += cb[i] * a / 255;
+      ar += kr[j] * m; ag += kg[j] * m; ab += kb[j] * m;
     }
+    if (!(ar | ag | ab)) { g26Room[p] = v; continue; }
+    // cor * máscara * k / (255 * 255), por multiplicação e deslocamento
+    int r = ex5[(v >> 11) & 31] + (int)((ar + (ar >> 8)) >> 16);
+    int g = ex6[(v >> 5) & 63] + (int)((ag + (ag >> 8)) >> 16);
+    int b = ex5[v & 31] + (int)((ab + (ab >> 8)) >> 16);
     r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
     g26Room[p] = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
   }
@@ -254,5 +277,34 @@ static void g26ComposeRoom(const G26Light* light) {
 // Envia a sala composta ao quadro (pushImage com a mesma troca de bytes da 2.5).
 static void g26BlitRoom(int x, int y) {
   if (!g26Room) return;
-  for (int row = 0; row < G26_ROOM_H; row++) gh25Push(x, y + row, G26_ROOM_W, g26Room + (size_t)row * G26_ROOM_W);
+  uint32_t t0 = millis();
+  const G26Map& m = g26M;
+  const int W = G26_ROOM_W, H = G26_ROOM_H;
+  bool inside = x >= g26ClipX0 && y >= g26ClipY0 && x + W <= g26ClipX1 && y + H <= g26ClipY1;
+  if (!g26RoomN || m.mode < 0 || !inside) {
+    for (int row = 0; row < H; row++) gh25Push(x, y + row, W, g26Room + (size_t)row * W);
+    g26BlitMs = millis() - t0;
+    return;
+  }
+  const bool yc = g26YContig(m.mode);
+  const int lines = yc ? W : H, len = yc ? H : W;
+  auto lineStart = [&](int L, int t) { return yc ? g26IndexMode(m, m.mode, x + L, y + t) : g26IndexMode(m, m.mode, x + t, y + L); };
+  const bool asc = lineStart(0, len - 1) > lineStart(0, 0);
+  const int key = (m.mode + 1) | (m.swap ? 16 : 0) | (x << 5) ^ (y << 17) ^ (m.bw << 8);
+  if (g26RoomNSig != g26RoomSig || g26RoomNKey != key) {
+    // Reordena em blocos de 32×32 para não saltar pela PSRAM a cada pixel.
+    for (int L0 = 0; L0 < lines; L0 += 32)
+      for (int t0b = 0; t0b < len; t0b += 32)
+        for (int L = L0; L < min(L0 + 32, lines); L++)
+          for (int t = t0b; t < min(t0b + 32, len); t++) {
+            uint16_t v = yc ? g26Room[(size_t)t * W + L] : g26Room[(size_t)L * W + t];
+            g26RoomN[(size_t)L * len + (asc ? t : len - 1 - t)] = m.swap ? g26Swap(v) : v;
+          }
+    g26RoomNSig = g26RoomSig; g26RoomNKey = key;
+  }
+  for (int L = 0; L < lines; L++) {
+    int i0 = lineStart(L, 0), i1 = lineStart(L, len - 1);
+    memcpy(m.buf + min(i0, i1), g26RoomN + (size_t)L * len, (size_t)len * 2);
+  }
+  g26BlitMs = millis() - t0;
 }
