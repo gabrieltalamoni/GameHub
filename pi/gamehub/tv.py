@@ -142,6 +142,24 @@ async def _send(fn):
     fn(_remote["r"])
 
 
+# A TCL ignora SLEEP/WAKEUP em alguns estados. A tecla discreta vai primeiro; só se a
+# própria TV continuar informando o estado oposto depois de alguns segundos é que vai
+# POWER (que alterna). Sem estado informado, POWER nunca é enviado.
+CONFIRM_WAIT = 6
+
+
+def _confirm_power(want_on):
+    def check():
+        time.sleep(CONFIRM_WAIT)
+        if state.get("connected") and state.get("on") is (not want_on) and _remote["r"]:
+            log.info("[TV] %s ignorado, enviando POWER", "WAKEUP" if want_on else "SLEEP")
+            try:
+                _run(_send(lambda r: r.send_key_command("POWER")))
+            except Exception as e:
+                log.warning("[TV] POWER: %s", e)
+    threading.Thread(target=check, daemon=True).start()
+
+
 def command(action, data):
     """Comandos vindos do celular/painel. Devolve uma mensagem curta."""
     if action == "pair_start":
@@ -168,11 +186,13 @@ def command(action, data):
         if state.get("on") is True:
             return "A TV já está ligada."
         _run(_send(lambda r: r.send_key_command("WAKEUP")))
+        _confirm_power(True)
         return "Pedido de ligar enviado à TV."
     if action == "off":
         if state.get("on") is False:
             return "A TV já está desligada."
         _run(_send(lambda r: r.send_key_command("SLEEP")))
+        _confirm_power(False)
         return "Pedido de desligamento enviado à TV."
     if action == "key" and data.get("key") in KEYS:
         _run(_send(lambda r: r.send_key_command(KEYS[data["key"]])))
