@@ -94,7 +94,7 @@ static void drawCommandDeck() {
   };
   for (int i = 0; i < 3; i++) {
     const Row& r = rows[i];
-    int x = x0 + i * (cw + gap), y = y0 + 384;
+    int x = x0 + i * (cw + gap), y = y0 + 192;
     s26Panel(x, y, cw, 176);
     bool known = g2Fresh() && r.configured && r.ok;
     bool lit = known && r.on;
@@ -113,10 +113,10 @@ static void drawCommandDeck() {
       sendCommand("/api/lights", "{\"dev\":" + jsonStr(dev) + ",\"on\":" + String(on ? "false" : "true") + "}");
     });
   }
-  s26Panel(x0 + 3 * (cw + gap), y0 + 384, cw, 176);
-  g26Text("Cenas de luz", x0 + 3 * (cw + gap) + 20, y0 + 404, F26_M22, G6_TEXT, cw - 40);
-  g26Text("Setup, Filme, Noite e Apagar ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 442, F26_R18, G6_DIM, cw - 40);
-  g26Text("Escolher cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 492, F26_R18, G6_GRAY, cw - 40);
+  s26Panel(x0 + 3 * (cw + gap), y0 + 192, cw, 176);
+  g26Text("Cenas de luz", x0 + 3 * (cw + gap) + 20, y0 + 212, F26_M22, G6_TEXT, cw - 40);
+  g26Text("Setup, Filme, Noite e Apagar ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 250, F26_R18, G6_DIM, cw - 40);
+  g26Text("Escolher cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 300, F26_R18, G6_GRAY, cw - 40);
 }
 
 // ---- Gaming ---------------------------------------------------------------
@@ -312,8 +312,8 @@ static void drawSecurity() {
       g26Icon(gh26icon::camera_34, x + 165, 388, G6_TEXT);
       g26Text("Câmera " + String(i + 1), x + 165, 418, F26_M18, G6_TEXT, 300, middle_center);
       g26Text("Sem transmissão", x + 165, 442, F26_R16, G6_GRAY, 300, middle_center);
-      s26Button(x + 40, 456, 250, 20, "Abrir", G6_BG, G6_LIME, true, []() { g2Go(T_CAMERAS); });
-      g26Stroke(x + 40, 456, 250, 20, 10, 2, G6_LIME);
+      s26Button(x + 40, 448, 250, 34, "Abrir", G6_BG, G6_LIME, true, []() { g2Go(T_CAMERAS); });
+      g26Stroke(x + 40, 448, 250, 34, 17, 2, G6_LIME);
     }
   }
 
@@ -392,9 +392,10 @@ static void drawEnergy() {
   bool fresh = g2Fresh() && D.homeFresh;
   s26Panel(96, 89, 740, 150);
   g26Icon(gh26icon::bolt_40, 148, 164, G6_YEL);
-  g26Text("Consumo agora", 200, 108, F26_M22, G6_TEXT, 400);
-  g26Text(s26Watts(), 200, 140, F26_CLOCK, G6_YEL, 320);
-  g26Text("W", 200 + g26Width(F26_CLOCK, s26Watts()) + 12, 176, F26_B28, G6_YEL, 80);
+  g26Text("Consumo agora", 200, 106, F26_M22, G6_TEXT, 400);
+  String w = s26Watts();
+  int ww = g26Text(w, 200, 148, F26_B46, G6_YEL, 320);
+  g26Text("W", 200 + ww + 12, 176, F26_B28, G6_YEL, 80);
 
   s26Panel(852, 89, 404, 150);
   g26Text("Hoje · parcial", 876, 105, F26_M22, G6_TEXT, 360);
@@ -449,11 +450,11 @@ static void drawCustom() {
   const char* months[] = {"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"};
 
   s26Panel(96, 89, 740, 250);
-  g26Text(hasTime ? hhmm(now) : String("--:--"), 120, 120, F26_CLOCK, G6_TEXT, 500);
+  g26Text(hasTime ? hhmm(now) : String("--:--"), 120, 104, F26_B46, G6_TEXT, 500);
   g26Text(hasTime ? String(weekdays[local.tm_wday]) + ", " + String(local.tm_mday) + " de " + months[local.tm_mon]
-                  : String("Sincronizando o horário..."), 120, 250, F26_R28, G6_DIM, 660);
+                  : String("Sincronizando o horário..."), 120, 186, F26_R28, G6_DIM, 660);
   for (int i = 0; i < 3; i++) {
-    int y = 300 + i * 8;
+    int y = 246 + i * 10;
     g26Line(120, y, 812, y + 4, 3, G6_CYAN, 60 - i * 15);
   }
 
