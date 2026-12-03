@@ -625,8 +625,9 @@ static void drawScenePicker() {
   s26Button(836, 520, 396, 52, "Testar na Guition", G6_SURF, G6_TEXT, D.scenesOk && cur.length(), [cur]() {
     sceneSelect(cur);
   });
-  g26Text("Nome, brilho, inatividade e gatilho são editados no site.", 836, 588, F26_R16, G6_GRAY, 396);
-  g26Text("A cena muda só a tela. Luzes, TV e consoles ficam como estão.", 836, 612, F26_R16, G6_GRAY, 396);
+  g26Text("Nome, brilho, inatividade e gatilho", 836, 584, F26_R16, G6_GRAY, 396);
+  g26Text("são editados no site.", 836, 604, F26_R16, G6_GRAY, 396);
+  g26Text("A cena muda só a tela.", 836, 628, F26_R16, G6_GRAY, 396);
 }
 
 // ---- Despacho -------------------------------------------------------------
