@@ -41,6 +41,7 @@ Somente após a migração validada, uma de cada vez:
 - [ ] Recuperação automática de serviços e alertas
 - [ ] Atualizações com reversão rápida
 - [ ] Câmeras ao vivo com aceleração Intel (Quick Sync / VA-API)
+- [ ] Botão "Assistir Plex" (painel e Guition): liga o PC por Wake-on-LAN, espera o Plex e abre o app na TV TCL. O servidor Plex continua no PC (o Celeron do mini PC não transcodifica 4K)
 - [ ] Várias telas Guition e perfis por ambiente
 - [ ] Painel administrativo e registro de eventos
 - [ ] Filtro de picos nas temperaturas; Alexa por emulação Hue (sem Home Assistant)
