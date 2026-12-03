@@ -56,6 +56,8 @@ struct PanelData {
   bool cobOk = false, cobOn = false; int cobBri = 0;
   bool ceilingConfigured = false, ceilingOk = false, ceilingOn = false; int ceilingBri = 0;
   bool wsOk = false, wsOn = false; int wsBri = 0; int wsR = 0, wsG = 0, wsB = 0;
+  bool partyConfigured = false, partyOk = false, partyOn = false, partyBusy = false, partyAnim = false;
+  int partyBri = 0, partyR = 0, partyG = 0, partyB = 0;
   std::vector<Color> colors;
   std::vector<Tuya> tuya;
   bool pcOnline = false, pcWaking = false; String pcName;
@@ -93,7 +95,7 @@ struct Cmd { String path, body; uint32_t queuedAt; };
 
 struct ImgBytes { String path; uint8_t* buf; size_t len; };
 
-struct Button { int x, y, w, h; std::function<void()> fn; };
+struct Button { int x, y, w, h; std::function<void()> fn; int ox = 0; };   // ox: deslocamento da página antiga (2.6)
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 

@@ -106,6 +106,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 
 ### Incompletas
 
+- **Guition 2.6 ("Sala de jogos"):** branch local `guition-v2.6-8150b15` (não enviado). Instalada em 02/12 com autorização; 2.6.4 (luzes legíveis, Consoles branco quente, teto branco frio; render ~180 ms) roda em `app1` e `app0` guarda a 2.6.3 (a 2.5 completa saiu do aparelho, com autorização; visual 2.5 segue disponível); arte em `gamehub/assets/2.6/` no microSD (6 arquivos, SHA-256 conferido), carregada no aparelho. Falta confirmação física do dono (toques, luzes compostas, páginas antigas). Ver `ATUALIZACAO-GUITION-2.6-2026-12-02.md`.
+
 - **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
 - Comando de **desligar a TV**: o Pi responde ok, a TV continua ligada.
