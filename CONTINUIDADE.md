@@ -108,7 +108,7 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
 - Comando de **desligar a TV**: o Pi responde ok, a TV continua ligada.
 - Teclas da TV: funcionaram em alguns momentos (Home) e não em outros.
-- **JBL PartyLight Stick (Pi, 02/12):** BLE pelo dongle CSR8510 (hci1); o Realtek hci0 fica só com a fita WS2811 (uma conexão extra nele derrubou a rede do Pi). Segue as cenas e tem cartão próprio na aba Luzes (liga/desliga, brilho, cores, fixo/animado); Ligar/Apagar tudo inclui o Stick. Acender = enviar padrão e cor (o Stick recusa o comando 0x99). Dono confirmou apagar pela cena e acender pelo cartão. Instalado a partir do branch `partylight-pi` sobre o `app.py` do Pi, que tem também os `home_charts` da Guition 2.4 ausentes no master. Cópias em `/opt/gamehub-backup-20261202-partylight*`.
+- **JBL PartyLight Stick (Pi, 02/12):** BLE pelo dongle CSR8510 (hci1); o Realtek hci0 fica só com a fita WS2811 (uma conexão extra nele derrubou a rede do Pi). Segue as cenas e tem cartão próprio na aba Luzes (liga/desliga, brilho, cores, fixo/animado); Ligar/Apagar tudo inclui o Stick. Acender = enviar padrão e cor (o Stick recusa o comando 0x99). Dono confirmou apagar pela cena e acender pelo cartão. Instalado a partir do branch `partylight-pi` sobre o `app.py` do Pi, que tem também os `home_charts` da Guition 2.4 ausentes no master. Cópias em `/opt/gamehub-backup-20261202-partylight*`. Guition 2.6.5 (branch `guition-v2.6-8150b15`, OTA 02/12) tem o cartão do PartyLight na tela Iluminação; o Pi envia `lights.partylight` no `/api/panel`.
 
 ### Não iniciadas
 - Integração com Alexa ou Google Home.
