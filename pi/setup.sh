@@ -7,6 +7,9 @@ APP=/opt/gamehub
 DATA=/var/lib/gamehub
 USER_NAME=gamehub
 
+# Pacotes do Debian usados pelo servidor e pela tela (mesmos nomes no Pi e no mini PC x86-64).
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends   python3 python3-venv python3-pip python3-flask python3-requests python3-pil python3-cryptography   python3-bleak python3-dbus-fast python3-websocket python3-protobuf python3-aiofiles   bluez rfkill cage chromium grim seatd curl ca-certificates fonts-noto-core fonts-noto-color-emoji
+
 # O ambiente conserva acesso aos pacotes Debian e isola as bibliotecas dos consoles.
 python3 -c "import venv, cryptography" 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv python3-cryptography
 if ! test -x /opt/gamehub-venv/bin/python; then
@@ -86,7 +89,10 @@ python3 -c "import bleak" 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get 
 python3 -c "import websocket" 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y python3-websocket
 # TV Google TV (vendor/androidtvremote2) usa protobuf e aiofiles
 python3 -c "import google.protobuf, aiofiles" 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y python3-protobuf python3-aiofiles
-grep -q "^dtoverlay=disable-bt" /boot/firmware/config.txt || echo "dtoverlay=disable-bt" >> /boot/firmware/config.txt
+# Só no Raspberry Pi: o Bluetooth interno com defeito fica desligado.
+if [ -f /boot/firmware/config.txt ]; then
+  grep -q "^dtoverlay=disable-bt" /boot/firmware/config.txt || echo "dtoverlay=disable-bt" >> /boot/firmware/config.txt
+fi
 echo "options rfkill default_state=1" > /etc/modprobe.d/rfkill_default.conf
 rfkill unblock bluetooth || true
 usermod -aG bluetooth "$USER_NAME"
@@ -95,6 +101,8 @@ usermod -aG video,render,input "$USER_NAME"
 systemctl enable --now seatd 2>/dev/null || true
 usermod -aG _seatd "$USER_NAME" 2>/dev/null || true
 loginctl enable-linger "$USER_NAME"
+# Servidor 24 h: nunca suspender nem hibernar.
+systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
 systemctl set-default graphical.target
 systemctl disable getty@tty1.service || true
 systemctl daemon-reload
