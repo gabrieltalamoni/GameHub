@@ -24,6 +24,7 @@ import shutdown_all
 import tuya
 import tv
 import weather
+import partylight
 import energy_history
 import temperature_history
 import system_control
@@ -298,7 +299,8 @@ def lights_out():
     return {"state": lights.state, "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
             "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
-            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status()}
+            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status(),
+            "partylight": partylight.status()}
 
 
 @app.route("/api/lights", methods=["GET"])
@@ -389,8 +391,14 @@ def api_lights_post():
     else:
         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
         dev = data.get("dev", "all")
+        if dev == "partylight":
+            color = data.get("color")
+            rgb = lights.COLORS.get(color) if isinstance(color, str) else None
+            partylight.control_async(cfg, on=data.get("on"), rgb=rgb, bri=data.get("bri"), pattern=data.get("pattern"))
+            return jsonify(lights_out())
         if dev == "all" and "on" in data:
             pc.queue(pc.rgb_cmd(on=data["on"]))
+            partylight.control_async(cfg, on=data["on"])
         lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
                      pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
                      pick(("on", "bri")) if dev in ("all", "ceiling") else None)
@@ -468,7 +476,8 @@ def api_panel():
         "events": tuya.state.get("events", [])[:6],
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
-                   "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")}},
+                   "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")},
+                   "partylight": partylight.panel(cfg)},
         "colors": lights.COLORS, "scenes": list(lights.SCENES),
         "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
         "pc": pc.status(cfg), "tv": tv.status(), "playing": playing, "recent": recent,
@@ -839,7 +848,13 @@ def tv_casa_loop():
         time.sleep(30)
 
 
-lights.on_scene = lambda name: pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
+def _scene_extras(name):
+    """O que muda junto com a cena: LEDs do PC e o JBL PartyLight (em segundo plano)."""
+    partylight.scene_async(cfg, name)
+    pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
+
+
+lights.on_scene = _scene_extras
 
 
 def main():

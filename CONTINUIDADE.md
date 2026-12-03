@@ -113,6 +113,7 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.
 - Comando de **desligar a TV**: o Pi responde ok, a TV continua ligada.
 - Teclas da TV: funcionaram em alguns momentos (Home) e não em outros.
+- **JBL PartyLight Stick (Pi, 02/12):** BLE pelo dongle CSR8510 (hci1); o Realtek hci0 fica só com a fita WS2811 (uma conexão extra nele derrubou a rede do Pi). Segue as cenas e tem cartão próprio na aba Luzes (liga/desliga, brilho, cores, fixo/animado); Ligar/Apagar tudo inclui o Stick. Acender = enviar padrão e cor (o Stick recusa o comando 0x99). Dono confirmou apagar pela cena e acender pelo cartão. Instalado a partir do branch `partylight-pi` sobre o `app.py` do Pi, que tem também os `home_charts` da Guition 2.4 ausentes no master. Cópias em `/opt/gamehub-backup-20261202-partylight*`. Guition 2.6.5 (branch `guition-v2.6-8150b15`, OTA 02/12) tem o cartão do PartyLight na tela Iluminação; o Pi envia `lights.partylight` no `/api/panel`. A conexão BLE fica aberta 3 min após o último comando: o primeiro leva ~7 s, os seguintes ~0,5 s (medido em 02/12); depois o Stick volta a aceitar o app da JBL. **Energia (02/12):** com Realtek 8821CU + CSR juntos o Pi travou e não iniciou; o Pi acusa tensão baixa (`throttled=0x50005`) mesmo sem eles, alimentado por carregador GaN com cabo micro-USB. Teste em andamento: só o CSR (hci0) para fita SP110E e Stick — a fita conectou; o Stick ainda não foi testado nessa configuração. O Wi-Fi RTL8188 (0bda:0179, dentro da case Retroflag, sem uso) foi desativado por `/etc/udev/rules.d/90-gamehub-sem-wifi-rtl8188.rules` e `/etc/modprobe.d/gamehub-sem-wifi-rtl8188.conf`; apagar os dois para reverter. Recomendação pendente: fonte oficial 5,1 V/2,5 A.
 
 ### Não iniciadas
 - Integração com Alexa ou Google Home.
@@ -217,5 +218,6 @@ As correções de paginação, distinção entre ausência/zero e recuperação 
 3. **Fallback de fuso** quando a imagem do Pi não tiver `tzdata`.
 4. **Investigar o comando de desligar a TV**, que responde ok sem efeito.
 5. **Alexa por emulação de Hue** (`fauxmo`/`hue-mock`), sem Home Assistant e sem nuvem.
+6. **Iluminação para 7 luzes (pedido do dono em 02/12, ainda não iniciado):** o dono vai instalar mais três luzes. Redistribuir a tela Iluminação da Guition (hoje 4 cartões lado a lado) e a aba Luzes do site para caberem as sete. Proposta: grade de blocos compactos (4 × 2) com nome, estado e liga/desliga em um toque; tocar no restante do bloco abre um painel com brilho, cores e efeitos daquela luz. Aguardar os modelos das luzes novas antes de desenhar.
 
 **Concluída quando:** o recurso aparece na tela ou no endpoint correspondente e foi visto funcionando, não apenas compilando.
