@@ -1,6 +1,8 @@
-# Migração do GameHub: Raspberry Pi 3B → mini PC Intel N150
+# Migração do GameHub: Raspberry Pi 3B → mini PC BMAX B1 Plus
 
 Documento vivo da migração. Começou em **03/12/2026**. Estado atual na seção 9.
+
+**Equipamento de destino (etiqueta conferida em 03/12):** BMAX **B1 Plus**, PN **G1C1**, 6 GB de RAM, eMMC de 64 GB, fonte 12 V 2 A. O pedido inicial citava um Intel N150 com 16 GB e NVMe de 512 GB; o dono confirmou que o aparelho é este. Segundo o guia do AstLinux (não é documentação da BMAX): Celeron N3350, Ethernet gigabit Realtek RTL8111/8168, entrada **M.2 2280 SATA** para SSD, BIOS por Esc/Del. Instalação prevista num SSD M.2 SATA do dono (tipo a confirmar), mantendo o eMMC.
 
 ---
 
@@ -53,14 +55,14 @@ Laços de fundo do `app.py`: Tuya (5 min), clima, rede AX53, plataformas de jogo
 | HDMI-CEC | **não usado** (há `/dev/cec0`, nenhum código o usa) | — |
 | GPIO, I²C, SPI | **não usados** pelo GameHub | — |
 
-## 2. Compatibilidade ARM (aarch64) → x86-64
+## 2. Compatibilidade ARM (aarch64) → x86-64 (Celeron N3350)
 
 | Componente | No x86-64 | Ação |
 |---|---|---|
 | Código Python do GameHub | idêntico (Python puro) | nenhuma |
 | Flask, requests, Pillow, bleak, dbus-fast, websocket, protobuf, aiofiles | pacotes Debian 13 amd64, mesmas versões | `apt` |
 | aiohttp, pydantic-core, yarl, cryptography, PyAV 14.2.0 | rodas prontas `manylinux x86_64` | `pip` (mesmas versões travadas) |
-| cage + Chromium (Wayland) | disponíveis no Debian 13 amd64; vídeo Intel pelo driver `i915`/`xe` do kernel | nenhuma |
+| cage + Chromium (Wayland) | disponíveis no Debian 13 amd64; vídeo Intel HD 500 pelo driver `i915` do kernel | nenhuma |
 | `dtoverlay=disable-bt`, `config.txt` | não existem no PC | `setup.sh` agora só aplica no Pi |
 | Pacotes de GPIO no venv (gpiozero, lgpio, spidev…) | vieram do sistema do Pi, não são usados | não instalar |
 | Dongle RTL8821CU | driver `rtw88_8821cu` no kernel do Debian 13 | levar o dongle; testar |
@@ -109,8 +111,9 @@ O que é preciso: pendrive de **8 GB ou mais** (será apagado), teclado USB, mon
 
 1. **Baixar o Debian 13** (site oficial): https://www.debian.org/download → botão de download do `debian-13.x.x-amd64-netinst.iso`.
 2. **Gravar no pendrive** com o **Rufus** (https://rufus.ie, programa oficial): abrir, escolher o pendrive em "Dispositivo", clicar em "SELECIONAR" e escolher o `.iso`, "Esquema de partição: GPT", "Sistema de destino: UEFI", clicar em "INICIAR" e aceitar o modo "Imagem ISO". ⚠️ Apaga o pendrive.
-3. **Entrar na BIOS/UEFI** do mini PC: ligar e apertar repetidamente **Del** (na maioria dos mini PCs N150) ou **F2**. Lá:
-   - **Restore on AC Power Loss / State After G3 → Power On** (liga sozinho quando a energia volta).
+3. **Entrar na BIOS/UEFI** do mini PC: ligar e apertar repetidamente **Esc** ou **Del**. Lá (caminhos do guia do AstLinux; confirmar na tela):
+   - **Chipset → Auto Power On Configuration → Power On** (liga sozinho quando a energia volta).
+   - **Chipset → South Bridge → OS Selection → Intel Linux** (botão de desligar funciona no Linux).
    - Ordem de inicialização: pendrive primeiro (ou usar **F7/F11** para menu de boot).
    - Secure Boot pode ficar ligado (o Debian é compatível).
 4. **Instalador do Debian** ("Install", não "Graphical install" — tanto faz):
@@ -118,7 +121,7 @@ O que é preciso: pendrive de **8 GB ou mais** (será apagado), teclado USB, mon
    - Nome da máquina: **`gamehub-n150`** (temporário; vira `gamehub` na troca). Domínio: vazio.
    - Senha de root: **deixar em branco** (assim o usuário criado ganha `sudo`).
    - Nome completo: GameHub · usuário: **`gamehub`** · senha: uma senha sua, anotada em local seguro (não me envie).
-   - Disco: "Assistido – usar o disco inteiro" → escolha o **NVMe de 512 GB** (aparece como `nvme0n1`, ~512 GB; **não** escolha o pendrive) → "todos os arquivos em uma partição" → confirmar. ⚠️ Apaga o SSD (está vazio).
+   - Disco: "Assistido – usar o disco inteiro" → escolha o **SSD** (aparece como `sda` ou `nvme0n1`, com o tamanho do SSD). **Não** escolha o eMMC de 64 GB (`mmcblk0`, tem o Windows de fábrica) nem o pendrive → "todos os arquivos em uma partição" → confirmar. ⚠️ Apaga o SSD escolhido.
    - Espelho: Brasil, `deb.debian.org`.
    - **Seleção de software:** desmarque "ambiente de área de trabalho Debian" e "GNOME"; marque **somente "servidor SSH" e "utilitários de sistema padrão"**.
    - GRUB no disco principal (o NVMe).

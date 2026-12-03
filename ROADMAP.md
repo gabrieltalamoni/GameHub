@@ -4,7 +4,7 @@ Atualizado em 03/12/2026. Detalhes técnicos em `CONTINUIDADE.md` e `MIGRACAO-N1
 
 Legenda: ✅ feito · 🔄 em andamento · ⏳ próximo · 💡 ideia
 
-## 1. Migração do Raspberry Pi para o mini PC Intel N150 🔄
+## 1. Migração do Raspberry Pi para o mini PC BMAX B1 Plus 🔄
 
 Objetivo: trocar o servidor sem perder funções, dados nem configurações, e sem regravar a Guition.
 
@@ -14,7 +14,8 @@ Objetivo: trocar o servidor sem perder funções, dados nem configurações, e s
 - [x] ✅ Backup do Pi verificado (179/179 arquivos, `history.db` íntegro)
 - [x] ✅ `setup.sh` funcionando no Pi e no x86-64
 - [ ] ⏳ Imagem completa do cartão microSD do Pi
-- [ ] ⏳ Pendrive e instalação do Debian 13 (sem área de trabalho) no mini PC
+- [ ] ⏳ Confirmar o tipo do SSD (M.2 SATA) e instalá-lo no B1 Plus
+- [ ] ⏳ Pendrive e instalação do Debian 13 (sem área de trabalho) no SSD
 - [ ] BIOS: ligar sozinho após falta de energia
 - [ ] Acesso SSH por chave, atualizações, sem suspensão
 - [ ] Instalar o GameHub e restaurar o backup no mini PC (serviço parado)
