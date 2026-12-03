@@ -106,7 +106,8 @@ ref/mm/                 código de terceiros (MiSTer Monitor), não usado
 
 ### Incompletas
 
-- **Guition 2.6 ("Sala de jogos"):** branch local `guition-v2.6-8150b15` (não enviado). Instalada em 02/12 com autorização; 2.6.4 (luzes legíveis, Consoles branco quente, teto branco frio; render ~180 ms) roda em `app1` e `app0` guarda a 2.6.3 (a 2.5 completa saiu do aparelho, com autorização; visual 2.5 segue disponível); arte em `gamehub/assets/2.6/` no microSD (6 arquivos, SHA-256 conferido), carregada no aparelho. Falta confirmação física do dono (toques, luzes compostas, páginas antigas). Ver `ATUALIZACAO-GUITION-2.6-2026-12-02.md`.
+- **Guition 2.6 ("Sala de jogos"):** branch `guition-v2.6-8150b15`, juntado ao master em 03/12. Instalada em 02/12 com autorização; 2.6.4 trouxe luzes legíveis, Consoles branco quente e teto branco frio (render ~180 ms); a 2.6.5 (cartão do PartyLight) foi gravada por OTA em 02/12 e é a versão em uso (a 2.5 completa saiu do aparelho, com autorização; visual 2.5 segue disponível); arte em `gamehub/assets/2.6/` no microSD (6 arquivos, SHA-256 conferido), carregada no aparelho. Falta confirmação física do dono (toques, luzes compostas, páginas antigas). Ver `ATUALIZACAO-GUITION-2.6-2026-12-02.md`.
+- **TV desligar (02/12):** a TCL ignorava SLEEP. Branch `tv-desligar-power`: SLEEP/WAKEUP primeiro e POWER só se a TV ainda informar o estado oposto após 6 s (nunca com estado desconhecido). `tv.py` instalado no Pi (cópia anterior em `/opt/gamehub/tv.py.bak-20261202`); dono confirmou em 02/12 que a TV desligou pelo painel.
 
 - **Controle Universal IR:** Led total e Led hexagonal já foram cadastrados e responderam em sessões anteriores. A anotação antiga de serviço não autorizado não representa a implementação atual; disponibilidade física do hub deve ser conferida se houver falha.
 - **LED TV e mesa por RF:** integração cancelada pelo dono devido a conflito com a controladora do PC. Não reativar nem enviar testes RF.

@@ -231,6 +231,23 @@ class ShutdownTests(unittest.TestCase):
             tv.command('off', {})
         remote.send_key_command.assert_called_once_with('SLEEP')
 
+    def _off_then_wait(self, on_after):
+        remote = Mock()
+        import asyncio
+        st = {'connected': True, 'on': True}
+        with patch.dict(tv.state, st), patch.dict(tv._remote, {'r': remote}),                 patch.object(tv, '_run', side_effect=asyncio.run), patch.object(tv, 'CONFIRM_WAIT', 0),                 patch.object(tv.threading, 'Thread') as thread:
+            tv.command('off', {})
+            tv.state['on'] = on_after
+            thread.call_args.kwargs['target']()
+        return [c.args[0] for c in remote.send_key_command.call_args_list]
+
+    def test_tv_manda_power_se_continuar_ligada_depois_do_sleep(self):
+        self.assertEqual(self._off_then_wait(True), ['SLEEP', 'POWER'])
+
+    def test_tv_nao_manda_power_se_desligou_ou_estado_desconhecido(self):
+        self.assertEqual(self._off_then_wait(False), ['SLEEP'])
+        self.assertEqual(self._off_then_wait(None), ['SLEEP'])
+
 
 class ShutdownRoutesTests(unittest.TestCase):
     def setUp(self):
