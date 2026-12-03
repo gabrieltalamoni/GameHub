@@ -117,6 +117,23 @@ static void drawCommandDeck() {
   g26Text("Cenas de luz", x0 + 3 * (cw + gap) + 20, y0 + 212, F26_M22, G6_TEXT, cw - 40);
   g26Text("Setup, Filme, Noite e Apagar ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 250, F26_R18, G6_DIM, cw - 40);
   g26Text("Escolher cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 300, F26_R18, G6_GRAY, cw - 40);
+
+  // Faixa de resumo: fecha o espaço livre abaixo dos cartões.
+  s26Panel(96, 470, 1160, 140);
+  const Temp *outside, *room;
+  g2Sensors(outside, room);
+  g26Text("Consumo", 120, 486, F26_M18, G6_DIM, 300);
+  g26Text(s26Watts() + " W", 120, 514, F26_B28, G6_YEL, 320);
+  g6Sep(470, 490, 2, 100);
+  g26Text("Ambiente", 510, 486, F26_M18, G6_DIM, 300);
+  g26Text(room ? num(room->temp, 1) + "°C · " + num(room->hum, 0) + "%" : String("Sem leitura"),
+          510, 514, F26_B28, room ? G6_TEXT : G6_GRAY, 340);
+  g6Sep(880, 490, 2, 100);
+  int open = 0, known = 0;
+  if (g2Fresh() && D.homeFresh) for (const auto& d : D.doors) if (!d.gate) { if (d.online) { known++; if (d.open) open++; } }
+  g26Text("Janelas", 920, 486, F26_M18, G6_DIM, 300);
+  g26Text(!known ? String("Sem leitura") : open ? String(open) + (open == 1 ? " aberta" : " abertas") : String(known) + " fechadas",
+          920, 514, F26_B28, open ? G6_YEL : known ? G6_LIME : G6_GRAY, 320);
 }
 
 // ---- Gaming ---------------------------------------------------------------
@@ -308,12 +325,12 @@ static void drawSecurity() {
   } else {
     for (int i = 0; i < 2; i++) {
       int x = 120 + i * 350;
-      s26Card(x, 358, 330, 124);
-      g26Icon(gh26icon::camera_34, x + 165, 388, G6_TEXT);
-      g26Text("Câmera " + String(i + 1), x + 165, 418, F26_M18, G6_TEXT, 300, middle_center);
-      g26Text("Sem transmissão", x + 165, 442, F26_R16, G6_GRAY, 300, middle_center);
-      s26Button(x + 40, 448, 250, 34, "Abrir", G6_BG, G6_LIME, true, []() { g2Go(T_CAMERAS); });
-      g26Stroke(x + 40, 448, 250, 34, 17, 2, G6_LIME);
+      s26Card(x, 356, 330, 136);
+      g26Icon(gh26icon::camera_34, x + 165, 384, G6_TEXT);
+      g26Text("Câmera " + String(i + 1), x + 165, 408, F26_M18, G6_TEXT, 300, middle_center);
+      g26Text("Sem transmissão", x + 165, 432, F26_R16, G6_GRAY, 300, middle_center);
+      s26Button(x + 40, 456, 250, 30, "Abrir", G6_BG, G6_LIME, true, []() { g2Go(T_CAMERAS); });
+      g26Stroke(x + 40, 456, 250, 30, 15, 2, G6_LIME);
     }
   }
 
