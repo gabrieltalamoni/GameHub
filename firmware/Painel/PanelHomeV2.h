@@ -34,6 +34,9 @@ static inline uint32_t g2Tint(uint32_t accent,uint8_t a) {
 static uint16_t g2TextBg = 0x10E5;
 
 static bool g2Fresh() { return D.ok && netOk && millis()-D.gotAt<15000; }
+// Seletor de cenas de exibição (PanelScenes26.h). Fica aqui porque o cabeçalho
+// desenha o botão de acesso antes da inclusão daquele arquivo.
+static bool scenePicker = false;
 static bool g2Ready() { return g2Fresh() && !commandBusy; }
 static void g2Go(Tab target, bool screens=false) {
   tab=target;
@@ -164,7 +167,11 @@ static void drawTopV2() {
   bool fresh=g2Fresh();cv->fillCircle(878,40,6,fresh?G2_GREEN:G2_RED);
   g2Text(fresh?"Pi OK":"Pi off",892,40,18,fresh?G2_GREEN:G2_RED,78,middle_left,true);
   long now=nowPi();
-  g2Text(now>1700000000?hhmm(now):String("--:--"),1183,40,23,G2_TEXT,112,middle_right,true);
+  g2Text(now>1700000000?hhmm(now):String("--:--"),1112,40,23,G2_TEXT,96,middle_right,true);
+  cv->fillRoundRect(1128,9,62,58,13,0x1A1C1Fu);
+  cv->drawRoundRect(1128,9,62,58,13,scenePicker?G2_BLUE:G2_BORDER);
+  g2Icon(G2_MONITOR,1159,38,G2_DIM,0.95f);
+  addButton(1128,9,62,58,[](){scenePicker=!scenePicker;dirty=true;});
   cv->fillRoundRect(1200,9,62,58,13,0x1A1C1Fu);
   cv->drawRoundRect(1200,9,62,58,13,tab==T_PANEL?G2_BLUE:G2_BORDER);
   g2Icon(G2_GEAR,1231,38,G2_DIM,1.10f);addButton(1200,9,62,58,[](){g2Go(T_PANEL);});
@@ -522,7 +529,7 @@ static void drawHomeV2() {
   g2BottomButton(480,707,142,75,"Apagar",G2_PILL,G2_SOFT,[](){
     if(g2Ready()&&sendCommand("/api/lights","{\"scene\":\"apagar\"}"))toast("Apagando...");});
   g2BottomButton(634,707,204,75,"Telas do PC",0x1F3350u,G2_BLUE,[](){g2Go(T_PC,true);},true);
-  g2BottomButton(850,707,122,75,"Cenas",G2_PILL,G2_SOFT,[](){g2Go(T_SHUTDOWN);});
+  g2BottomButton(850,707,122,75,"Telas",G2_PILL,G2_SOFT,[](){scenePicker=true;dirty=true;});
   bool ready=g2Ready()&&D.shutdownApi&&D.shutdownCanStart;
   bool asking=confirmKey=="shutdown-all"&&millis()-confirmAt<5000;
   cv->fillRoundRect(984,707,278,75,17,asking?0x823B46u:ready?0x4A2730u:G2_TILE);

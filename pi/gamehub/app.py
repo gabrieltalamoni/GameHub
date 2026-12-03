@@ -18,6 +18,7 @@ from PIL import Image
 import fetchers
 import lights
 import store
+import display_scenes
 import pc
 import consoles
 import shutdown_all
@@ -39,6 +40,7 @@ app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_pat
 
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
+scenes_doc = display_scenes.load()
 fail_streak = {pf: 0 for pf in store.PLATFORMS}
 refresh_now = threading.Event()
 fetching = {"on": False}
@@ -239,7 +241,9 @@ def casa_page():
 
 @app.route("/api/display", methods=["GET"])
 def api_display_get():
-    return jsonify(display=cfg["display"], screens=store.SCREENS, presets=list(store.PRESETS))
+    return jsonify(display=cfg["display"], screens=store.SCREENS, presets=list(store.PRESETS),
+                   scenes_config=scenes_doc, targets=display_scenes.TARGETS,
+                   layouts=list(display_scenes.LAYOUTS), widgets=list(display_scenes.WIDGETS))
 
 
 @app.route("/api/display", methods=["POST"])
@@ -267,6 +271,68 @@ def api_display_post():
         cfg["display"] = d
         store.save_config(cfg)
     return jsonify(display=d)
+
+
+@app.route("/api/display/scenes", methods=["GET"])
+def api_display_scenes_get():
+    return jsonify(scenes_config=scenes_doc, targets=display_scenes.TARGETS,
+                   target_names=display_scenes.TARGET_NAMES,
+                   layouts=list(display_scenes.LAYOUTS), layout_names=display_scenes.LAYOUT_NAMES,
+                   widgets=list(display_scenes.WIDGETS), grid={"cols": display_scenes.GRID_COLS,
+                                                               "rows": display_scenes.GRID_ROWS})
+
+
+@app.route("/api/display/scenes", methods=["POST"])
+def api_display_scenes_post():
+    global scenes_doc
+    data = request.get_json(force=True) or {}
+    ok, errors, normalized = display_scenes.validate(data.get("scenes_config", data))
+    if not ok:
+        return jsonify(ok=False, errors=errors), 400
+    with store.lock:
+        scenes_doc = normalized
+        display_scenes.save(scenes_doc)
+    return jsonify(ok=True, scenes_config=scenes_doc)
+
+
+@app.route("/api/display/select", methods=["POST"])
+def api_display_select():
+    global scenes_doc
+    data = request.get_json(force=True) or {}
+    target = data.get("target", "guition")
+    scene_id = str(data.get("scene") or "")
+    source = "manual" if data.get("source", "manual") == "manual" else "rule"
+    minutes = max(0, min(1440, int(data.get("manual_minutes") or 0)))
+    with store.lock:
+        ok, error, scene, updated = display_scenes.select(scenes_doc, target, scene_id,
+                                                          source=source, manual_minutes=minutes)
+        if not ok:
+            return jsonify(ok=False, error=error), 400
+        scenes_doc = updated
+        display_scenes.save(scenes_doc)
+        if target == "hdmi":
+            # Mantém o mecanismo HDMI existente coerente com a cena escolhida.
+            d = dict(cfg["display"])
+            d.update(fixed=scene["layout"], preset="", rest_snooze_until=int(time.time()) + 30 * 60)
+            cfg["display"] = d
+            store.save_config(cfg)
+    return jsonify(ok=True, scene=scene, revision=scenes_doc["revision"],
+                   display=display_scenes.panel_block(scenes_doc, target))
+
+
+@app.route("/api/display/mode", methods=["POST"])
+def api_display_mode():
+    global scenes_doc
+    data = request.get_json(force=True) or {}
+    with store.lock:
+        ok, error, updated = display_scenes.set_mode(scenes_doc, data.get("target", "guition"),
+                                                     data.get("mode", "auto"))
+        if not ok:
+            return jsonify(ok=False, error=error), 400
+        scenes_doc = updated
+        display_scenes.save(scenes_doc)
+    return jsonify(ok=True, revision=scenes_doc["revision"],
+                   display=display_scenes.panel_block(scenes_doc, data.get("target", "guition")))
 
 
 def lights_on():
@@ -491,6 +557,7 @@ def api_panel():
                      "keys": [{"id": k["id"], "name": k["name"].strip()} for k in d["keys"]]}
                     for d in tuya.remotes_status(cfg).get("devices", [])],
         "preset": (cfg.get("display") or {}).get("preset", ""),
+        "display_scenes": display_scenes.panel_block(scenes_doc, "guition"),
     })
 
 

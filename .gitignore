@@ -44,3 +44,6 @@ build-2.5/
 firmware/tests/preview-2.5.exe
 firmware/tests/preview-2.5.bmp
 firmware/tests/zoom-*.png
+
+# Saída de compilação por versão
+build-2.*/
