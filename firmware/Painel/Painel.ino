@@ -297,6 +297,11 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.cobOk = cob["ok"] | false; p.cobOn = cob["on"] | false; p.cobBri = cob["bri"] | 0;
   p.wsOk = ws["ok"] | false; p.wsOn = ws["on"] | false; p.wsBri = ws["bri"] | 0;
   p.wsR = ws["rgb"][0] | 0; p.wsG = ws["rgb"][1] | 0; p.wsB = ws["rgb"][2] | 0;
+  JsonObject party = doc["lights"]["partylight"];
+  p.partyConfigured = party["configured"] | false;
+  p.partyOk = party["ok"] | false; p.partyOn = party["on"] | false; p.partyBusy = party["busy"] | false;
+  p.partyAnim = String(party["pattern"] | "freeze") != "freeze"; p.partyBri = party["bri"] | 0;
+  p.partyR = party["rgb"][0] | 0; p.partyG = party["rgb"][1] | 0; p.partyB = party["rgb"][2] | 0;
   for (JsonPair kv : doc["colors"].as<JsonObject>())
     p.colors.push_back({kv.key().c_str(), kv.value()[0] | 0, kv.value()[1] | 0, kv.value()[2] | 0});
   for (JsonObject t : doc["tuya"].as<JsonArray>())
@@ -1131,37 +1136,64 @@ static void drawLuzes() {
   }
   y += 100;
 
-  // Fitas do setup: liga/desliga, brilho por toque na barra, cores (fita do PC)
+  // Fitas do setup: liga/desliga, brilho por toque na barra, cores (fita do PC e PartyLight)
   const int ch = 236;
-  const int stripWidth = D.ceilingConfigured ? (W - PAD * 2 - 32) / 3 : half;
+  const int ncards = 2 + (D.ceilingConfigured ? 1 : 0) + (D.partyConfigured ? 1 : 0);
+  const int stripWidth = ncards == 2 ? half : (W - PAD * 2 - 16 * (ncards - 1)) / ncards;
+  const bool narrow = ncards == 4;
   auto strip = [&](int x, const String& name, const String& sub, const String& dev, bool ok, bool on, int bri, uint32_t glow,
-                   bool colors) {
+                   bool colors, bool party) {
     card(x, y, stripWidth, ch, nullptr, ok && on ? mix(C_LINE, glow, 0.7f) : C_LINE);
-    cv->fillCircle(x + 38, y + 40, 18, ok && on ? glow : C_PANEL2);
-    text(name, x + 68, y + 16, D.ceilingConfigured ? F_S : F_M, C_TEXT, stripWidth - 210);
-    text(ok ? (on ? sub + " · " + String(bri) + "%" : "Apagada") : "Sem resposta", x + 68, y + 50, F_S, ok ? C_DIM : C_ALERT);
+    if (!narrow) cv->fillCircle(x + 38, y + 40, 18, ok && on ? glow : C_PANEL2);
+    const int tx = narrow ? x + 22 : x + 68, tw = narrow ? stripWidth - 150 : 0;
+    String st = party && D.partyBusy ? String("Enviando...") : ok ? (on ? sub + " · " + String(bri) + "%" : String("Apagada"))
+                                                                  : String("Sem resposta");
+    text(name, tx, y + 16, ncards > 2 ? F_S : F_M, C_TEXT, narrow ? tw : stripWidth - 210);
+    text(st, tx, y + 50, F_S, ok || (party && D.partyBusy) ? C_DIM : C_ALERT, narrow ? tw : stripWidth - 90);
     toggle(x + stripWidth - 120, y + 18, on, [dev, on]() {
       sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"on\":" + String(on ? "false" : "true") + "}"); });
     brightSlider(x + 30, y + 96, stripWidth - 60, bri, glow, [dev](int v) {
       sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"bri\":" + String(v) + ",\"on\":true}"); toast("Brilho " + String(v) + "%"); });
     if (colors) {
-      int cx = x + 46;
+      int n = D.colors.size(), r = narrow ? 16 : 24, cy = party ? y + 168 : y + 190;
+      int cx = x + 30 + r, pitch = n > 1 ? (stripWidth - 60 - 2 * r) / (n - 1) : 70;
+      int sr = party ? D.partyR : D.wsR, sg = party ? D.partyG : D.wsG, sb = party ? D.partyB : D.wsB;
       for (auto& c : D.colors) {
-        bool sel = D.wsOn && c.r == D.wsR && c.g == D.wsG && c.b == D.wsB;
-        cv->fillCircle(cx, y + 190, 24, rgb(c.r, c.g, c.b));
-        if (sel) for (int k = 28; k <= 30; k++) cv->drawCircle(cx, y + 190, k, C_TEXT);
+        bool sel = on && c.r == sr && c.g == sg && c.b == sb;
+        cv->fillCircle(cx, cy, r, rgb(c.r, c.g, c.b));
+        if (sel) for (int k = r + 4; k <= r + 6; k++) cv->drawCircle(cx, cy, k, C_TEXT);
         String key = c.key;
-        addButton(cx - 32, y + 158, 64, 64, [key]() { sendCommand("/api/lights", "{\"dev\":\"ws\",\"color\":\"" + key + "\",\"on\":true}"); });
-        cx += D.colors.size() > 1 ? (stripWidth - 92) / (D.colors.size() - 1) : 70;
+        int hw = max(pitch, 2 * r + 8);
+        addButton(cx - hw / 2, cy - 30, hw, 60, [key, dev]() {
+          sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"color\":\"" + key + "\",\"on\":true}"); });
+        cx += pitch;
+      }
+      if (party) {   // Fixo / Animado
+        int bw = (stripWidth - 60 - 10) / 2;
+        const char* pk[] = {"freeze", "club"}; const char* pn[] = {"Fixo", "Animado"};
+        for (int i = 0; i < 2; i++) {
+          bool sel = on && (i == 1) == D.partyAnim;
+          String key = pk[i];
+          drawButton(x + 30 + i * (bw + 10), y + 196, bw, 32, pn[i], sel ? mix(C_PANEL2, glow, 0.55f) : C_PANEL2, C_TEXT, [key]() {
+            sendCommand("/api/lights", "{\"dev\":\"partylight\",\"pattern\":\"" + key + "\",\"on\":true}"); }, F_S);
+        }
       }
     } else {
       text(dev == "ceiling" ? "Branco" : "Branco quente", x + 30, y + 176, F_S, C_FAINT);
     }
   };
-  strip(PAD, "Mesa · consoles", "COB", "cob", D.cobOk, D.cobOn, D.cobBri, 0xFFAA5Au, false);
-  strip(PAD + stripWidth + 16, "Mesa · PC", "WS2811", "ws", D.wsOk, D.wsOn, D.wsBri, rgb(D.wsR, D.wsG, D.wsB), true);
-  if (D.ceilingConfigured)
-    strip(PAD + (stripWidth + 16) * 2, "LED do teto", "Branco", "ceiling", D.ceilingOk, D.ceilingOn, D.ceilingBri, 0xFFE0A0u, false);
+  int sx = PAD;
+  strip(sx, narrow ? "Consoles" : "Mesa · consoles", "COB", "cob", D.cobOk, D.cobOn, D.cobBri, 0xFFAA5Au, false, false);
+  sx += stripWidth + 16;
+  strip(sx, narrow ? "Mesa PC" : "Mesa · PC", "WS2811", "ws", D.wsOk, D.wsOn, D.wsBri, rgb(D.wsR, D.wsG, D.wsB), true, false);
+  sx += stripWidth + 16;
+  if (D.ceilingConfigured) {
+    strip(sx, narrow ? "Teto" : "LED do teto", "Branco", "ceiling", D.ceilingOk, D.ceilingOn, D.ceilingBri, 0xFFE0A0u, false, false);
+    sx += stripWidth + 16;
+  }
+  if (D.partyConfigured)
+    strip(sx, "PartyLight", D.partyAnim ? "Animado" : "Fixo", "partylight", D.partyOk, D.partyOn, D.partyBri,
+          rgb(D.partyR, D.partyG, D.partyB), true, true);
   y += ch + 16;
 
   // Rodapé: LEDs do PC (quando ligado) e luzes Tuya
@@ -2056,7 +2088,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.6.4\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.6.5\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
