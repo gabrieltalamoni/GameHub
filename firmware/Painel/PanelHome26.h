@@ -78,6 +78,9 @@ static void drawSidebar26() {
     Tab dest = it.dest;
     addButton(6, it.y, 62, it.h, [dest]() { g2Go(dest); });
   }
+  // Seletor de cenas de exibição: fica no vão entre Histórico e Configurações.
+  g26Icon(gh26icon::monitor_34, 37, 531, scenePicker ? G6_LIME : G6_TEXT);
+  addButton(6, 502, 62, 59, []() { scenePicker = !scenePicker; dirty = true; });
 }
 
 static void drawHeader26() {
