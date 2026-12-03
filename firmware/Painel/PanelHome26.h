@@ -78,11 +78,11 @@ static void drawSidebar26() {
     g26Icon(*it.icon, 37, it.y + it.h / 2, on ? G6_LIME : G6_TEXT);
     Tab dest = it.dest;
     addButton(6, it.y, 62, it.h, [dest]() {
-      // Com uma cena ativa, o ícone Home volta à cena padrão em vez de
-      // apenas reabrir a aba, que já é a atual.
-      if (dest == T_HOME && (scenePicker || (D.scenesOk && D.sceneCurrent != D.sceneDefault))) {
-        scenePicker = false;
-        sceneSelect(D.sceneDefault);
+      // Com uma cena ativa, o ícone Home abre o seletor em vez de navegar:
+      // a aba já é a Home, e um POST automático aqui desfazia a cena escolhida.
+      if (dest == T_HOME && D.scenesOk && D.sceneCurrent != D.sceneDefault) {
+        scenePicker = true;
+        dirty = true;
         return;
       }
       g2Go(dest);

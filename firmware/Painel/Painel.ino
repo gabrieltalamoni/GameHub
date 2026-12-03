@@ -2108,7 +2108,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.8\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.9\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2148,20 +2148,23 @@ void setup() {
 void loop() {
   static bool touching = false;
   static int sx = 0, sy = 0;
+  static uint32_t pressAt = 0;
   static uint32_t lastMinute = 0, lastStatus = 0;
   static bool consumeTouch = false;
 
   Board.update();
   auto t = Board.Touch.getDetail();
   if (t.wasPressed()) {
-    touching=true; sx=t.x; sy=t.y; lastInteractionAt=millis();
+    touching=true; sx=t.x; sy=t.y; pressAt=millis(); lastInteractionAt=millis();
     consumeTouch=idleClock;
     if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
   }
   else if (touching && !t.held) {
     touching = false;
     lastInteractionAt=millis();
-    if(consumeTouch) { consumeTouch=false; } else {
+    // Toque fantasma do controlador no boot e toques muito curtos são ignorados.
+    uint32_t held = millis() - pressAt;
+    if(consumeTouch) { consumeTouch=false; } else if (held >= 40 && held <= 4000 && millis() > 2500) {
       for (auto& b : buttons)
         if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx - b.ox; tapY = sy; b.fn(); dirty = true; break; }
     }
