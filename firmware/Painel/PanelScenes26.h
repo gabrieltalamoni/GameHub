@@ -115,8 +115,9 @@ static void drawCommandDeck() {
   }
   s26Panel(x0 + 3 * (cw + gap), y0 + 192, cw, 176);
   g26Text("Cenas de luz", x0 + 3 * (cw + gap) + 20, y0 + 212, F26_M22, G6_TEXT, cw - 40);
-  g26Text("Setup, Filme, Noite e Apagar ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 250, F26_R18, G6_DIM, cw - 40);
-  g26Text("Escolher cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 300, F26_R18, G6_GRAY, cw - 40);
+  g26Text("Setup, Filme, Noite e Apagar", x0 + 3 * (cw + gap) + 20, y0 + 250, F26_R18, G6_DIM, cw - 40);
+  g26Text("ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 276, F26_R18, G6_DIM, cw - 40);
+  g26Text("Cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 320, F26_R18, G6_GRAY, cw - 40);
 
   // Faixa de resumo: fecha o espaço livre abaixo dos cartões.
   s26Panel(96, 470, 1160, 140);
