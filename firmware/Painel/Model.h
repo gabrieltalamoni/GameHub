@@ -39,7 +39,9 @@ struct HomeCharts {
   bool energyComplete = false;
 };
 struct MonitorPreset { String id, name; bool canApply = false, active = false; };
-struct EnergyDay { String date; float kwh; bool hasData = false; };
+// Cena de exibição vinda de /api/panel (display_scenes). Só apresentação:
+// escolher cena não aciona luz, TV, PC nem console.
+struct SceneItem { String id, name, layout; bool enabled = false; };struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
 struct PanelData {
@@ -80,6 +82,10 @@ struct PanelData {
   HomeCharts charts;
   std::vector<EnergyDevice> energyDevices;
   std::vector<MonitorPreset> monitorPresets;
+  bool scenesOk = false;
+  uint32_t scenesRev = 0;
+  String sceneCurrent, sceneDefault, sceneMode;
+  std::vector<SceneItem> scenes;
   bool monitorReady = false, piRebootReady = false, piRebootPending = false;
   String monitorChange, monitorState, monitorMessage, piToken, piError;
   long monitorExpires = 0;

@@ -303,6 +303,13 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.monitorRemaining = monitors["remaining_seconds"].isNull() ? max(0L,p.monitorExpires-p.piTime) : monitors["remaining_seconds"].as<float>();
   for (JsonObject preset : monitors["presets"].as<JsonArray>())
     p.monitorPresets.push_back({preset["id"] | "", preset["name"] | "", preset["can_apply"] | false, preset["active"] | false});
+  JsonObject scenes = doc["display_scenes"];
+  p.scenesOk = scenes["ok"] | false;
+  p.scenesRev = scenes["revision"] | 0u;
+  p.sceneCurrent = scenes["current"] | ""; p.sceneDefault = scenes["default"] | "";
+  p.sceneMode = scenes["mode"] | "auto";
+  for (JsonObject item : scenes["scenes"].as<JsonArray>())
+    p.scenes.push_back({item["id"] | "", item["name"] | "", item["layout"] | "", item["enabled"] | false});
   p.piRebootReady = doc["system"]["can_reboot"] | false; p.piRebootPending = doc["system"]["pending"] | false;
   p.piToken = doc["system"]["token"] | ""; p.piError = doc["system"]["error"] | "";
   JsonObject metrics = pc["metrics"];
@@ -1708,11 +1715,13 @@ static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
 
 #include "PanelScreens.h"
 #include "PanelHomeV2.h"
+#include "PanelScenes26.h"
 
 static void render() {
   buttons.clear();
-  if(idleClock) { drawIdleClock(); present(); dirty=false; return; }
-  if(g2FullScreen(tab))cv->fillScreen(G2_BG);
+  if (idleClock) { drawIdleClock(); present(); dirty=false; return; }
+  if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;
+  if (g2FullScreen(tab))cv->fillScreen(G2_BG);
   else for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
   drawTopV2();
   if (apMode) {
@@ -1722,7 +1731,7 @@ static void render() {
   } else if (!D.ok) {
     text(netErr, W / 2, H / 2, F_M, C_DIM, W - 100, middle_center);
   } else {
-    if (tab == T_HOME || tab == T_JOGOS) drawHomeV2(); // Jogos não é mais acessível.
+    if (tab == T_HOME || tab == T_JOGOS) drawSceneLayout(); // Jogos não é mais acessível.
     else if (tab == T_CASA_MENU) drawCasaMenuV2();
     else if (tab == T_EQUIP_MENU) drawEquipMenuV2();
     else if (tab == T_CASA) drawCasa();

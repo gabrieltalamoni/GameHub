@@ -35,6 +35,11 @@ class PanelAPITests(unittest.TestCase):
             "cfg": {}, "time": types.SimpleNamespace(time=lambda: 10),
             "lights_on": lambda: [], "jsonify": lambda data: data,
             "home_charts": lambda ids, devices: {"version": 1, "temperatures": {}, "energy_today": {}},
+            "display_scenes": types.SimpleNamespace(panel_block=lambda doc, target: {"ok": True, "revision": 1,
+                                                                                    "target": target, "current": "spatial",
+                                                                                    "default": "spatial", "mode": "auto",
+                                                                                    "scenes": []}),
+            "scenes_doc": {},
         }
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), self.namespace)
 

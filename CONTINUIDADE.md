@@ -216,3 +216,32 @@ As correções de paginação, distinção entre ausência/zero e recuperação 
 5. **Alexa por emulação de Hue** (`fauxmo`/`hue-mock`), sem Home Assistant e sem nuvem.
 
 **Concluída quando:** o recurso aparece na tela ou no endpoint correspondente e foi visto funcionando, não apenas compilando.
+
+---
+
+## 10. Cenas de exibição (2026-12-03)
+
+Implementação da especificação de oito layouts, sobre o código real e sem trocar a base gráfica.
+
+**O que existe agora**
+
+- `pi/gamehub/display_scenes.py`: documento versionado (`display_scenes.json` em `/var/lib/gamehub`), validação com IDs únicos, layouts por alvo, grade 12×4 sem sobreposição, brilho 5–100, `idle_scene` existente, cena padrão existente. Regras determinísticas: manual com validade, gatilho por evento, janela de horário (inclusive atravessando meia-noite), inatividade, prioridade e desempate por id. `revision` só cresce.
+- Rotas: `GET/POST /api/display/scenes`, `POST /api/display/select`, `POST /api/display/mode`. O `/api/display` existente (presets da TV) continua igual e agora também devolve `scenes_config`.
+- `/api/panel` publica `display_scenes` compacto (revisão, cena atual, padrão, modo e lista de cenas) para a Guition reconciliar.
+- HDMI aceita só as apresentações que o site já tem (`store.SCREENS`); as oito telas novas são da Guition.
+- Firmware: `PanelScenes26.h` com seletor de cenas, Command Deck, Gaming, Cinema, Security, Energy e Personalizado. Spatial reutiliza a Home 2.5 e Ambient reutiliza o relógio de repouso. Botão de telas no cabeçalho (1128×9) e atalho "Telas" no dock.
+- Escolher cena **não** aciona luz, TV, PC nem console: só apresentação.
+
+**Verificação**
+
+- ✅ `python -m unittest discover -s pi/tests`: 209 testes, 10 erros — todos em `test_consoles`, por falta do módulo `ps5_remoteplay` neste Windows (pré-existentes, não relacionados).
+- ✅ `test_display_scenes`: 25 testes, todos passando.
+- ✅ Rotas exercitadas com o cliente de teste do Flask: `GET /api/display/scenes` 200 com 8 cenas; `select` 200 revisão 2; cena inexistente 400; `mode` 200.
+- ✅ `arduino-cli compile` com o FQBN de `CONTINUIDADE.md` §7: 2.893.742 bytes (91%) de flash e 51.472 bytes (15%) de RAM.
+- ⚠️ Não gravado na placa e não visto na tela: falta autorização e conferência física.
+
+**Pendências**
+
+- Widgets do Personalizado ainda não são editáveis na placa; a composição vem do Pi.
+- Brilho de cena é configurável no documento, mas o firmware ainda não aplica backlight por cena.
+- Gatilhos de evento (jogar/filme) existem no Pi; o firmware ainda não envia o evento.
