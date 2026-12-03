@@ -1781,7 +1781,8 @@ static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
 #include "PanelHomeV2.h"
 #include "PanelScenes26.h"
 
-// Acesso ao microSD para a biblioteca 2.6 (somente leitura, antes do Wi-Fi).struct G26File {
+// Acesso ao microSD para a biblioteca 2.6 (somente leitura, antes do Wi-Fi).
+struct G26File {
   File f;
   bool open(const String& p) { f = SD_MMC.open(p, FILE_READ); return (bool)f && !f.isDirectory(); }
   size_t size() { return f.size(); }
