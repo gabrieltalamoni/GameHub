@@ -2105,7 +2105,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-02-guition-v2.6.5\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.6\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2123,6 +2123,7 @@ void setup() {
     idleClock=false; lastInteractionAt=millis();
     if(web.hasArg("relogio") && web.arg("relogio")=="1")showIdleClock();
     if (web.hasArg("telas")) pcScreensView = web.arg("telas").toInt() != 0;
+    if (web.hasArg("cenas")) { scenePicker = web.arg("cenas").toInt() != 0; tab = T_HOME; }
     if (web.hasArg("consumo")) historyEnergy = web.arg("consumo").toInt() != 0;
     if (web.hasArg("dia")) historyDay = energyDay = constrain(web.arg("dia").toInt(), 0, 14);
     if(web.hasArg("n")){tab = (Tab)constrain(web.arg("n").toInt(), 0, T_COUNT - 1); if(tab==T_JOGOS)tab=T_HOME;confirmKey="";}
