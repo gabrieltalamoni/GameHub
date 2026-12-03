@@ -1779,7 +1779,6 @@ static void drawPC() { if(pcScreensView)drawPCMonitors();else drawPCMetrics(); }
 
 #include "PanelScreens.h"
 #include "PanelHomeV2.h"
-#include "PanelScenes26.h"
 
 // Acesso ao microSD para a biblioteca 2.6 (somente leitura, antes do Wi-Fi).
 struct G26File {
@@ -1795,6 +1794,7 @@ static uint8_t* g26AllocMem(size_t n) { return (uint8_t*)heap_caps_malloc(n, MAL
 static void g26FreeMem(uint8_t* p) { heap_caps_free(p); }
 static size_t g26FreeMemBytes() { return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM); }
 #include "PanelHome26.h"
+#include "PanelScenes26.h"
 
 // Páginas internas existentes (2.5), compartilhadas pelas duas interfaces.
 static void drawLegacyPage() {
@@ -1852,6 +1852,7 @@ static void render25() {
 static void render() {
   buttons.clear();
   g26Use(frameMap);
+  sceneTitleOverride = "";
   if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;
   if (!cfgS.ui26) { render25(); return; }
   if (idleClock) { drawIdleClock26(); present(); dirty = false; return; }
@@ -1866,13 +1867,15 @@ static void render() {
   } else if (full) {
     if (tab == T_CASA_MENU) drawCasaMenu26();
     else if (tab == T_EQUIP_MENU) drawEquipMenu26();
-    else if (scenePicker) { drawScenePicker(); present(); dirty = false; return; }
-    else {
-      // Spatial é a Home 2.6 aprovada (sala ilustrada). As demais cenas usam
-      // as telas próprias em largura total, sem o menu lateral.
+    else if (scenePicker) {
+      sceneTitleOverride = "Cenas de exibição";
+      drawScenePicker();
+    } else {
+      // Spatial e Ambient usam a Home 2.6 aprovada (sala ilustrada). As demais
+      // cenas desenham a própria tela e mantêm menu lateral, cabeçalho e rodapé.
       String layout = sceneLayoutNow();
-      if (layout == "spatial" || layout == "ambient") drawHome26();
-      else { drawSceneLayout(); present(); dirty = false; return; }
+      if (layout == "spatial" || layout == "ambient") { sceneTitleOverride = ""; drawHome26(); }
+      else { sceneTitleOverride = sceneTitleFor(layout); drawSceneLayout(); drawScenes26(); }
     }
   } else if (pageReady) {
     // Página antiga desenhada no sprite próprio e colada à direita do menu.

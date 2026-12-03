@@ -33,6 +33,7 @@ static int g6Group(Tab t) {
   return g2Group(t);
 }
 static const char* g6Title(Tab t) {
+  if (sceneTitleOverride.length()) return sceneTitleOverride.c_str();
   switch (t) {
     case T_HOME: case T_JOGOS: return "Sala de jogos";
     case T_CASA_MENU: return "Casa";

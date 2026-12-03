@@ -37,6 +37,8 @@ static bool g2Fresh() { return D.ok && netOk && millis()-D.gotAt<15000; }
 // Seletor de cenas de exibição (PanelScenes26.h). Fica aqui porque o cabeçalho
 // desenha o botão de acesso antes da inclusão daquele arquivo.
 static bool scenePicker = false;
+// Título da cena em exibição; vazio usa o título normal da aba.
+static String sceneTitleOverride;
 static bool g2Ready() { return g2Fresh() && !commandBusy; }
 static void g2Go(Tab target, bool screens=false) {
   tab=target;
