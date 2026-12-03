@@ -556,6 +556,7 @@ static void sceneSelect(const String& id) {
   if (!g2Ready()) { toast("Aguarde a atualização do Pi."); return; }
   if (sendCommand("/api/display/select", "{\"target\":\"guition\",\"scene\":" + jsonStr(id) + "}")) {
     scenePicker = false;
+    dirty = true;
     toast("Cena " + id);
   }
 }
@@ -622,12 +623,14 @@ static void drawScenePicker() {
     g26Round(836, y + 24, 396, 34, 6, 0x1E2022u);
     g26Text(fields[i].value, 850, y + 30, F26_R18, G6_TEXT, 370);
   }
-  s26Button(836, 520, 396, 52, "Testar na Guition", G6_SURF, G6_TEXT, D.scenesOk && cur.length(), [cur]() {
+  s26Button(836, 486, 396, 42, "Testar na Guition", G6_SURF, G6_TEXT, D.scenesOk && cur.length(), [cur]() {
     sceneSelect(cur);
   });
-  g26Text("Nome, brilho, inatividade e gatilho", 836, 584, F26_R16, G6_GRAY, 396);
-  g26Text("são editados no site.", 836, 604, F26_R16, G6_GRAY, 396);
-  g26Text("A cena muda só a tela.", 836, 628, F26_R16, G6_GRAY, 396);
+  s26Button(836, 534, 396, 42, "Voltar ao padrão", G6_SURF, G6_TEXT, D.scenesOk && D.sceneDefault.length(), []() {
+    sceneSelect(D.sceneDefault);
+  });
+  s26Button(836, 582, 396, 42, "Fechar", G6_SURF, G6_TEXT, true, []() { scenePicker = false; dirty = true; });
+  g26Text("A cena muda só a tela.", 836, 632, F26_R16, G6_GRAY, 396);
 }
 
 // ---- Despacho -------------------------------------------------------------

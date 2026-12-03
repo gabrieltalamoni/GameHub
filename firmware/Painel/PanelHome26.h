@@ -77,11 +77,23 @@ static void drawSidebar26() {
     }
     g26Icon(*it.icon, 37, it.y + it.h / 2, on ? G6_LIME : G6_TEXT);
     Tab dest = it.dest;
-    addButton(6, it.y, 62, it.h, [dest]() { g2Go(dest); });
+    addButton(6, it.y, 62, it.h, [dest]() {
+      // Com uma cena ativa, o ícone Home volta à cena padrão em vez de
+      // apenas reabrir a aba, que já é a atual.
+      if (dest == T_HOME && (scenePicker || (D.scenesOk && D.sceneCurrent != D.sceneDefault))) {
+        scenePicker = false;
+        sceneSelect(D.sceneDefault);
+        return;
+      }
+      g2Go(dest);
+    });
   }
   // Seletor de cenas de exibição: fica no vão entre Histórico e Configurações.
-  g26Icon(gh26icon::monitor_34, 37, 531, scenePicker ? G6_LIME : G6_TEXT);
-  addButton(6, 502, 62, 59, []() { scenePicker = !scenePicker; dirty = true; });
+  bool sceneOn = scenePicker || (D.scenesOk && D.sceneCurrent != D.sceneDefault);
+  if (sceneOn) g26Round(6, 496, 62, 72, 10, G6_SURF);
+  g26Icon(gh26icon::monitor_34, 37, 522, sceneOn ? G6_LIME : G6_TEXT);
+  g26Text("Cenas", 37, 552, F26_R16, sceneOn ? G6_LIME : G6_DIM, 60, middle_center);
+  addButton(6, 496, 62, 72, []() { scenePicker = !scenePicker; dirty = true; });
 }
 
 static void drawHeader26() {
