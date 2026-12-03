@@ -114,7 +114,45 @@ def pick_adapter(cfg, found=None):
     return ""
 
 
-async def _apply(look, adapter):
+# Conexão mantida por alguns minutos depois do último comando: o primeiro comando
+# procura e conecta (5-10 s); os seguintes saem na hora. Depois do tempo ocioso o
+# GameHub solta o Stick, que volta a aceitar o app da JBL.
+KEEP_SECONDS = 180
+_loop = None
+_client = None
+_idle = None
+
+
+def _run(coro, timeout=90):
+    """Executa no laço asyncio próprio do PartyLight (a conexão vive nele)."""
+    global _loop
+    if _loop is None:
+        _loop = asyncio.new_event_loop()
+        threading.Thread(target=_loop.run_forever, name="partylight", daemon=True).start()
+    return asyncio.run_coroutine_threadsafe(coro, _loop).result(timeout)
+
+
+async def _drop():
+    global _client
+    client, _client = _client, None
+    if client is not None:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+
+
+async def _idle_drop():
+    await asyncio.sleep(KEEP_SECONDS)
+    await _drop()
+    log.info("PartyLight: conexão liberada")
+
+
+async def _connect(adapter):
+    global _client
+    if _client is not None and _client.is_connected:
+        return _client
+    await _drop()
     from bleak import BleakClient, BleakScanner
     device = await BleakScanner.find_device_by_filter(
         lambda d, adv: "partylight" in (d.name or adv.local_name or "").lower(), timeout=20, adapter=adapter)
@@ -122,16 +160,25 @@ async def _apply(look, adapter):
         raise OSError("PartyLight não anunciou")
     client = BleakClient(device, timeout=40, adapter=adapter)
     await client.connect()
+    await asyncio.sleep(SETTLE_SECONDS)
+    _client = client
+    return client
+
+
+async def _apply(look, adapter):
+    global _idle
+    if _idle is not None:
+        _idle.cancel()
     try:
-        await asyncio.sleep(SETTLE_SECONDS)
+        client = await _connect(adapter)
         for frame in look_frames(look):
             await client.write_gatt_char(WRITE_UUID, frame, response=True)
-            await asyncio.sleep(0.35)
+            await asyncio.sleep(0.15)
+    except Exception:
+        await _drop()
+        raise
     finally:
-        try:
-            await client.disconnect()
-        except Exception:
-            pass
+        _idle = asyncio.get_running_loop().create_task(_idle_drop())
 
 
 def apply_look(cfg, look, label, tries=3):
@@ -149,7 +196,7 @@ def apply_look(cfg, look, label, tries=3):
         try:
             for attempt in range(tries):
                 try:
-                    asyncio.run(_apply(look, adapter))
+                    _run(_apply(look, adapter))
                     state.update(ok=True, scene=label, err="", at=int(time.time()), on=look["on"])
                     if look["on"]:
                         state.update(rgb=list(look["rgb"]), bri=look["bri"], pattern=look["pattern"])
@@ -158,7 +205,7 @@ def apply_look(cfg, look, label, tries=3):
                 except Exception as e:
                     last = e
                     log.warning("PartyLight tentativa %d: %s", attempt + 1, e or type(e).__name__)
-                    time.sleep(2)
+                    time.sleep(1)
             state.update(ok=False, err="PartyLight não respondeu no Bluetooth")
             log.warning("PartyLight: %s", last)
         finally:

@@ -111,5 +111,26 @@ class ApplyTests(unittest.TestCase):
             self.assertFalse(partylight.panel({})["configured"])
 
 
+class KeepConnectionTests(unittest.TestCase):
+    def test_reaproveita_conexao_aberta_sem_nova_busca(self):
+        class Fake:
+            is_connected = True
+            def __init__(self): self.writes, self.closed = [], False
+            async def write_gatt_char(self, uuid, data, response=True): self.writes.append(bytes(data))
+            async def disconnect(self): self.closed = True
+        fake = Fake()
+        partylight._client = fake
+        try:
+            with patch.object(partylight, "KEEP_SECONDS", 0.05):
+                partylight._run(partylight._apply(partylight.SCENES["noite"], "hci1"))
+                partylight._run(partylight._apply(partylight.SCENES["apagar"], "hci1"))
+                self.assertEqual(fake.writes, partylight.frames("noite") + partylight.frames("apagar"))
+                partylight._run(__import__("asyncio").sleep(0.2))
+            self.assertTrue(fake.closed)
+            self.assertIsNone(partylight._client)
+        finally:
+            partylight._client = None
+
+
 if __name__ == "__main__":
     unittest.main()
