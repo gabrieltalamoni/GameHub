@@ -623,7 +623,7 @@ async function drawLights() {
 }
 
 function partyHTML(P) {
-  if (!P?.configured && P?.ok == null) return "";
+  if (!P) return "";
   const rgb = (P.rgb || [255, 140, 40]).join(",");
   const st = P.busy ? "Enviando pelo Bluetooth..." : P.ok === false ? `<span style="color:var(--err)">${esc(P.err)}</span>`
     : P.on ? `Aceso · ${P.bri}% · ${P.pattern === "freeze" ? "fixo" : "animado"}` : "Apagado";
