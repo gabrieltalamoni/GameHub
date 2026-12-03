@@ -101,6 +101,15 @@ class ApplyTests(unittest.TestCase):
         look = partylight.control_look(rgb=[300, -5, 9], pattern="club")
         self.assertEqual((look["rgb"], look["pattern"], look["on"]), ((255, 0, 9), "club", False))
 
+    def test_resumo_do_painel(self):
+        with patch.object(partylight, "adapters", return_value={"hci0": "0bda", "hci1": "0a12"}):
+            p = partylight.panel({})
+            self.assertTrue(p["configured"])
+            self.assertTrue(p["ok"])
+            self.assertFalse(partylight.panel({"partylight": False})["configured"])
+        with patch.object(partylight, "adapters", return_value={"hci0": "0bda"}):
+            self.assertFalse(partylight.panel({})["configured"])
+
 
 if __name__ == "__main__":
     unittest.main()

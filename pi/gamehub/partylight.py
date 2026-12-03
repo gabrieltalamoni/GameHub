@@ -198,3 +198,11 @@ def control_async(cfg, **kw):
 
 def status():
     return {k: state[k] for k in ("configured", "ok", "err", "busy", "on", "rgb", "bri", "pattern", "scene")}
+
+
+def panel(cfg):
+    """Resumo para a Guition: aparece quando há adaptador separado; ok só é falso após uma falha real."""
+    st = status()
+    st["configured"] = cfg.get("partylight") is not False and bool(pick_adapter(cfg))
+    st["ok"] = st["ok"] is not False
+    return st
