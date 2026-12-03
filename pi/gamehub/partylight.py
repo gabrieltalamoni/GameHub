@@ -43,7 +43,8 @@ SCENES = {
     "apagar": {"on": False},
 }
 
-state = {"configured": False, "ok": None, "adapter": "", "scene": "", "err": "", "at": 0}
+state = {"configured": False, "ok": None, "adapter": "", "scene": "", "err": "", "at": 0, "busy": False,
+         "on": False, "rgb": [255, 140, 40], "bri": 60, "pattern": "freeze"}
 _lock = threading.Lock()
 
 
@@ -72,12 +73,16 @@ def scale(rgb, percent):
     return tuple(max(0, min(255, round(c * p / 100))) for c in rgb)
 
 
-def frames(name):
-    """Quadros enviados para uma cena (apagar = cor preta: o Stick ignora 0x99=0)."""
-    s = SCENES[name]
-    if not s["on"]:
+def look_frames(look):
+    """Quadros de um visual {on, pattern, rgb, bri}. Apagar = cor preta e acender = enviar a cor:
+    o Stick recusa o comando 0x99 (ATT 0x0e) e isso abortava a cena inteira."""
+    if not look["on"]:
         return [set_light_color((0, 0, 0))]
-    return [set_light_on(True), set_light_mode(PATTERNS[s["pattern"]]), set_light_color(scale(s["rgb"], s["bri"]))]
+    return [set_light_mode(PATTERNS[look["pattern"]]), set_light_color(scale(look["rgb"], look["bri"]))]
+
+
+def frames(name):
+    return look_frames(SCENES[name])
 
 
 def adapters(root="/sys/class/bluetooth"):
@@ -109,7 +114,7 @@ def pick_adapter(cfg, found=None):
     return ""
 
 
-async def _apply(name, adapter):
+async def _apply(look, adapter):
     from bleak import BleakClient, BleakScanner
     device = await BleakScanner.find_device_by_filter(
         lambda d, adv: "partylight" in (d.name or adv.local_name or "").lower(), timeout=20, adapter=adapter)
@@ -119,7 +124,7 @@ async def _apply(name, adapter):
     await client.connect()
     try:
         await asyncio.sleep(SETTLE_SECONDS)
-        for frame in frames(name):
+        for frame in look_frames(look):
             await client.write_gatt_char(WRITE_UUID, frame, response=True)
             await asyncio.sleep(0.35)
     finally:
@@ -129,9 +134,9 @@ async def _apply(name, adapter):
             pass
 
 
-def apply_scene(cfg, name, tries=3):
-    """Aplica a cena no Stick (bloqueia; chame numa thread). Nunca levanta erro."""
-    if name not in SCENES or cfg.get("partylight") is False:
+def apply_look(cfg, look, label, tries=3):
+    """Aplica um visual no Stick (bloqueia; chame numa thread). Nunca levanta erro."""
+    if cfg.get("partylight") is False:
         return state
     adapter = pick_adapter(cfg)
     state.update(configured=bool(adapter), adapter=adapter)
@@ -139,21 +144,57 @@ def apply_scene(cfg, name, tries=3):
         state.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
         return state
     with _lock:
+        state["busy"] = True
         last = None
-        for attempt in range(tries):
-            try:
-                asyncio.run(_apply(name, adapter))
-                state.update(ok=True, scene=name, err="", at=int(time.time()))
-                log.info("PartyLight: cena %s (%s)", name, adapter)
-                return state
-            except Exception as e:
-                last = e
-                log.warning("PartyLight tentativa %d: %s", attempt + 1, e or type(e).__name__)
-                time.sleep(2)
-        state.update(ok=False, err="PartyLight não respondeu no Bluetooth")
-        log.warning("PartyLight: %s", last)
+        try:
+            for attempt in range(tries):
+                try:
+                    asyncio.run(_apply(look, adapter))
+                    state.update(ok=True, scene=label, err="", at=int(time.time()), on=look["on"])
+                    if look["on"]:
+                        state.update(rgb=list(look["rgb"]), bri=look["bri"], pattern=look["pattern"])
+                    log.info("PartyLight: %s (%s)", label, adapter)
+                    return state
+                except Exception as e:
+                    last = e
+                    log.warning("PartyLight tentativa %d: %s", attempt + 1, e or type(e).__name__)
+                    time.sleep(2)
+            state.update(ok=False, err="PartyLight não respondeu no Bluetooth")
+            log.warning("PartyLight: %s", last)
+        finally:
+            state["busy"] = False
     return state
+
+
+def apply_scene(cfg, name, tries=3):
+    if name not in SCENES:
+        return state
+    return apply_look(cfg, SCENES[name], "cena " + name, tries)
 
 
 def scene_async(cfg, name):
     threading.Thread(target=apply_scene, args=(cfg, name), daemon=True).start()
+
+
+def control_look(on=None, rgb=None, bri=None, pattern=None):
+    """Visual pedido pelo controle manual, partindo do último estado conhecido."""
+    look = {"on": state["on"] if on is None else bool(on), "rgb": tuple(state["rgb"]),
+            "bri": state["bri"], "pattern": state["pattern"]}
+    if rgb is not None:
+        look["rgb"] = tuple(max(0, min(255, int(c))) for c in rgb)[:3]
+    if bri is not None:
+        look["bri"] = max(3, min(100, int(bri)))
+    if pattern in PATTERNS:
+        look["pattern"] = pattern
+    return look
+
+
+def control_async(cfg, **kw):
+    look = control_look(**kw)
+    state["busy"] = True   # a tela mostra "Enviando..." já na resposta
+    threading.Thread(target=apply_look, args=(cfg, look, "controle"), daemon=True).start()
+    return look
+
+
+def status():
+    return {k: state[k] for k in ("configured", "ok", "err", "busy", "on", "rgb", "bri", "pattern", "scene")}

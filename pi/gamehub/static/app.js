@@ -550,6 +550,7 @@ async function drawLights() {
         `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-color="${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"${w.ok ? "" : " disabled"}></button>`).join("")}</div>
     </div>
 
+    ${partyHTML(L.partylight)}
     ${remotesHTML(L.remotes)}
     <h3>Automático</h3>
     <div class="opts">
@@ -610,8 +611,32 @@ async function drawLights() {
     pcAction("rgb", b, b.dataset.pccolor === "off" ? { on: false } : { color: b.dataset.pccolor, on: true }));
   const pb = $("[data-pcbri]", root);
   if (pb) pb.onchange = () => pcAction("rgb", null, { bri: +pb.value, on: true });
+  root.querySelectorAll("[data-party]").forEach(b => b.onclick = () => {
+    const [k, v] = b.dataset.party.split(":");
+    setLights({ dev: "partylight", ...(k === "on" ? { on: v === "1" } : { [k]: v, on: true }) }, b);
+  });
+  const pl = $("[data-partybri]", root);
+  if (pl) pl.onchange = () => setLights({ dev: "partylight", bri: +pl.value, on: true });
+  if (L.partylight?.busy) setTimeout(() => { if (!lightsBusy && $("#lights [data-partybri]")) { L = null; drawLights(); } }, 4000);
   const ps = $("[data-playscene]", root);
   if (ps) ps.onchange = () => setLights({ play_scene: ps.value });
+}
+
+function partyHTML(P) {
+  if (!P?.configured && P?.ok == null) return "";
+  const rgb = (P.rgb || [255, 140, 40]).join(",");
+  const st = P.busy ? "Enviando pelo Bluetooth..." : P.ok === false ? `<span style="color:var(--err)">${esc(P.err)}</span>`
+    : P.on ? `Aceso · ${P.bri}% · ${P.pattern === "freeze" ? "fixo" : "animado"}` : "Apagado";
+  return `<div class="lamp${P.on ? " lit" : ""}" style="--glow:${rgb}">
+      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight</b><small>Bluetooth · ${st}</small></div>
+        <button class="sw${P.on ? " on" : ""}" data-party="on:${P.on ? 0 : 1}" aria-label="ligar PartyLight"></button></div>
+      <input type="range" min="3" max="100" value="${P.bri || 60}" data-partybri>
+      <div class="swatches">${Object.entries(L.colors).map(([k, v]) =>
+        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-party="color:${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"></button>`).join("")}</div>
+      <div class="allbtns"><button class="big${P.pattern === "freeze" ? " on" : ""}" data-party="pattern:freeze">Fixo</button>
+        <button class="big${P.pattern !== "freeze" ? " on" : ""}" data-party="pattern:club">Animado</button></div>
+      <small class="dim">Cada comando leva de 5 a 10 s: o GameHub conecta, envia e solta o Stick para o app da JBL.</small>
+    </div>`;
 }
 
 function remotesHTML(R) {

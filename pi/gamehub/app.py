@@ -299,7 +299,8 @@ def lights_out():
     return {"state": lights.state, "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
             "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
-            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status()}
+            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status(),
+            "partylight": partylight.status()}
 
 
 @app.route("/api/lights", methods=["GET"])
@@ -390,8 +391,14 @@ def api_lights_post():
     else:
         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
         dev = data.get("dev", "all")
+        if dev == "partylight":
+            color = data.get("color")
+            rgb = lights.COLORS.get(color) if isinstance(color, str) else None
+            partylight.control_async(cfg, on=data.get("on"), rgb=rgb, bri=data.get("bri"), pattern=data.get("pattern"))
+            return jsonify(lights_out())
         if dev == "all" and "on" in data:
             pc.queue(pc.rgb_cmd(on=data["on"]))
+            partylight.control_async(cfg, on=data["on"])
         lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
                      pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
                      pick(("on", "bri")) if dev in ("all", "ceiling") else None)
