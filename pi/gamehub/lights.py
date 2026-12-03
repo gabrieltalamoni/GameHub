@@ -177,7 +177,10 @@ async def _ws_connect():
         await _bluez_prepare(_cfg.get("ws_mac", ""))
     except Exception as e:
         log.warning("Bluetooth: %s", e)
-    c = BleakClient(_cfg.get("ws_mac", ""), timeout=20)
+    # Fica no dongle Realtek: o adaptador extra (PartyLight) pode virar hci0 após reiniciar.
+    import partylight
+    realtek = [n for n, v in partylight.adapters().items() if v == partylight.REALTEK_VENDOR]
+    c = BleakClient(_cfg.get("ws_mac", ""), timeout=20, **({"adapter": realtek[0]} if realtek else {}))
     await c.connect()
 
     def on_reply(_, data):

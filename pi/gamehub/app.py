@@ -24,6 +24,7 @@ import shutdown_all
 import tuya
 import tv
 import weather
+import partylight
 import energy_history
 import temperature_history
 import system_control
@@ -812,7 +813,13 @@ def tv_casa_loop():
         time.sleep(30)
 
 
-lights.on_scene = lambda name: pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
+def _scene_extras(name):
+    """O que muda junto com a cena: LEDs do PC e o JBL PartyLight (em segundo plano)."""
+    partylight.scene_async(cfg, name)
+    pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
+
+
+lights.on_scene = _scene_extras
 
 
 def main():

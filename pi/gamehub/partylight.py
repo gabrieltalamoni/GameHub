@@ -1,0 +1,159 @@
+# GameHub (Raspberry Pi) - JBL PartyLight Stick por Bluetooth LE
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# O Stick não tem rede nem API pública: fala BLE proprietário no serviço
+# "excelpoint.com". Os quadros seguem o protocolo da família PartyBox
+# (https://github.com/pauci/ha-jbl-partybox), conferido no aparelho real:
+# leitura do aparelho e da cor, padrão "freeze" e troca de cor pelo Pi em 02/12.
+#
+# Usa um adaptador próprio (dongle CSR), separado do Realtek da fita WS2811:
+# o Realtek é Wi-Fi + Bluetooth no mesmo chip e uma conexão extra nele derrubou
+# a rede do Pi. Sem adaptador separado, o Stick simplesmente não é usado.
+# O endereço BLE do Stick muda; a busca é sempre pelo nome. Ele atende um cliente
+# por vez e ignora os primeiros ~2 s depois de conectar.
+
+import asyncio
+import glob
+import logging
+import os
+import threading
+import time
+
+log = logging.getLogger("gamehub")
+
+WRITE_UUID = "65786365-6c70-6f69-6e74-2e636f6d0002"
+SYNC = 0xAA
+CMD_SET_LIGHT = 0x33
+TLV_LIGHT_MODE = 0x31
+TLV_LIGHT_COLOR = 0x32
+TLV_LIGHT_CUSTOM = 0x36
+TLV_LIGHT_ON = 0x99
+PATTERNS = {"rock": 0x01, "neon": 0x02, "club": 0x03, "flow": 0x04, "ripple": 0x05, "cross": 0x06,
+            "flash": 0x07, "custom": 0x08, "loop": 0x09, "bounce": 0x0A, "trim": 0x0B, "switch": 0x0C,
+            "freeze": 0x0D}
+SETTLE_SECONDS = 2.5
+REALTEK_VENDOR = "0bda"   # dongle Wi-Fi + Bluetooth da fita WS2811: nunca usar aqui
+
+# Cenas do GameHub no Stick. Ele não tem brilho próprio: o brilho escala a cor.
+SCENES = {
+    "jogar":  {"on": True, "pattern": "club",   "rgb": (0, 180, 170),  "bri": 70},
+    "filme":  {"on": True, "pattern": "freeze", "rgb": (30, 40, 255),  "bri": 12},
+    "noite":  {"on": True, "pattern": "freeze", "rgb": (255, 140, 40), "bri": 8},
+    "acesas": {"on": True, "pattern": "freeze", "rgb": (255, 140, 40), "bri": 100},
+    "apagar": {"on": False},
+}
+
+state = {"configured": False, "ok": None, "adapter": "", "scene": "", "err": "", "at": 0}
+_lock = threading.Lock()
+
+
+def encode(cmd, data=b""):
+    return bytes([SYNC, cmd, len(data)]) + data
+
+
+def _tlv_set(tag, value):
+    return encode(CMD_SET_LIGHT, bytes([0, tag, len(value)]) + value)
+
+
+def set_light_on(on):
+    return _tlv_set(TLV_LIGHT_ON, bytes([1 if on else 0]))
+
+
+def set_light_mode(mode):
+    return _tlv_set(TLV_LIGHT_MODE, bytes([mode]))
+
+
+def set_light_color(rgb):
+    return encode(CMD_SET_LIGHT, bytes([0, TLV_LIGHT_CUSTOM, 1, 1, TLV_LIGHT_COLOR, 3, *rgb]))
+
+
+def scale(rgb, percent):
+    p = max(0, min(100, int(percent)))
+    return tuple(max(0, min(255, round(c * p / 100))) for c in rgb)
+
+
+def frames(name):
+    """Quadros enviados para uma cena (apagar = cor preta: o Stick ignora 0x99=0)."""
+    s = SCENES[name]
+    if not s["on"]:
+        return [set_light_color((0, 0, 0))]
+    return [set_light_on(True), set_light_mode(PATTERNS[s["pattern"]]), set_light_color(scale(s["rgb"], s["bri"]))]
+
+
+def adapters(root="/sys/class/bluetooth"):
+    """{hciN: fabricante USB} dos adaptadores presentes."""
+    out = {}
+    for path in sorted(glob.glob(os.path.join(root, "hci*"))):
+        name = os.path.basename(path)
+        if ":" in name:
+            continue
+        vendor = ""
+        try:
+            with open(os.path.join(os.path.realpath(os.path.join(path, "device")), "..", "idVendor")) as f:
+                vendor = f.read().strip().lower()
+        except OSError:
+            pass
+        out[name] = vendor
+    return out
+
+
+def pick_adapter(cfg, found=None):
+    """Adaptador do Stick: o configurado, ou o primeiro que não seja o Realtek."""
+    found = adapters() if found is None else found
+    wanted = str(cfg.get("partylight_adapter", "")).strip()
+    if wanted:
+        return wanted if wanted in found else ""
+    for name, vendor in found.items():
+        if vendor and vendor != REALTEK_VENDOR:
+            return name
+    return ""
+
+
+async def _apply(name, adapter):
+    from bleak import BleakClient, BleakScanner
+    device = await BleakScanner.find_device_by_filter(
+        lambda d, adv: "partylight" in (d.name or adv.local_name or "").lower(), timeout=20, adapter=adapter)
+    if device is None:
+        raise OSError("PartyLight não anunciou")
+    client = BleakClient(device, timeout=40, adapter=adapter)
+    await client.connect()
+    try:
+        await asyncio.sleep(SETTLE_SECONDS)
+        for frame in frames(name):
+            await client.write_gatt_char(WRITE_UUID, frame, response=True)
+            await asyncio.sleep(0.35)
+    finally:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+
+
+def apply_scene(cfg, name, tries=3):
+    """Aplica a cena no Stick (bloqueia; chame numa thread). Nunca levanta erro."""
+    if name not in SCENES or cfg.get("partylight") is False:
+        return state
+    adapter = pick_adapter(cfg)
+    state.update(configured=bool(adapter), adapter=adapter)
+    if not adapter:
+        state.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
+        return state
+    with _lock:
+        last = None
+        for attempt in range(tries):
+            try:
+                asyncio.run(_apply(name, adapter))
+                state.update(ok=True, scene=name, err="", at=int(time.time()))
+                log.info("PartyLight: cena %s (%s)", name, adapter)
+                return state
+            except Exception as e:
+                last = e
+                log.warning("PartyLight tentativa %d: %s", attempt + 1, e or type(e).__name__)
+                time.sleep(2)
+        state.update(ok=False, err="PartyLight não respondeu no Bluetooth")
+        log.warning("PartyLight: %s", last)
+    return state
+
+
+def scene_async(cfg, name):
+    threading.Thread(target=apply_scene, args=(cfg, name), daemon=True).start()
