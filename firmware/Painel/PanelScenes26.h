@@ -94,7 +94,7 @@ static void drawCommandDeck() {
   };
   for (int i = 0; i < 3; i++) {
     const Row& r = rows[i];
-    int x = x0 + i * (cw + gap), y = y0 + 192;
+    int x = x0 + i * (cw + gap), y = y0 + 384;
     s26Panel(x, y, cw, 176);
     bool known = g2Fresh() && r.configured && r.ok;
     bool lit = known && r.on;
@@ -113,10 +113,10 @@ static void drawCommandDeck() {
       sendCommand("/api/lights", "{\"dev\":" + jsonStr(dev) + ",\"on\":" + String(on ? "false" : "true") + "}");
     });
   }
-  s26Panel(x0 + 3 * (cw + gap), y0 + 192, cw, 176);
-  g26Text("Cenas de luz", x0 + 3 * (cw + gap) + 20, y0 + 212, F26_M22, G6_TEXT, cw - 40);
-  g26Text("Setup, Filme, Noite e Apagar ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 250, F26_R18, G6_DIM, cw - 40);
-  g26Text("Escolher cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 300, F26_R18, G6_GRAY, cw - 40);
+  s26Panel(x0 + 3 * (cw + gap), y0 + 384, cw, 176);
+  g26Text("Cenas de luz", x0 + 3 * (cw + gap) + 20, y0 + 404, F26_M22, G6_TEXT, cw - 40);
+  g26Text("Setup, Filme, Noite e Apagar ficam no rodapé.", x0 + 3 * (cw + gap) + 20, y0 + 442, F26_R18, G6_DIM, cw - 40);
+  g26Text("Escolher cena de tela não muda a luz.", x0 + 3 * (cw + gap) + 20, y0 + 492, F26_R18, G6_GRAY, cw - 40);
 }
 
 // ---- Gaming ---------------------------------------------------------------
