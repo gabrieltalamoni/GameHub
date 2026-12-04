@@ -177,10 +177,12 @@ async def _ws_connect():
         await _bluez_prepare(_cfg.get("ws_mac", ""))
     except Exception as e:
         log.warning("Bluetooth: %s", e)
-    # Fica no dongle Realtek: o adaptador extra (PartyLight) pode virar hci0 após reiniciar.
+    # Usa o fabricante USB, pois hci0/hci1 podem trocar de ordem após reiniciar.
+    # No mini PC, ws_adapter_vendor permite dividir o CSR com o PartyLight.
+    # Sem CSR, volta ao Realtek para preservar o controle da fita.
     import partylight
-    realtek = [n for n, v in partylight.adapters().items() if v == partylight.REALTEK_VENDOR]
-    c = BleakClient(_cfg.get("ws_mac", ""), timeout=20, **({"adapter": realtek[0]} if realtek else {}))
+    adapter = pick_ws_adapter(_cfg, partylight.adapters())
+    c = BleakClient(_cfg.get("ws_mac", ""), timeout=20, **({"adapter": adapter} if adapter else {}))
     await c.connect()
 
     def on_reply(_, data):
@@ -191,6 +193,17 @@ async def _ws_connect():
     _ws["client"] = c
     log.info("WS2811 conectada")
     return c
+
+
+def pick_ws_adapter(cfg, found):
+    """Seleciona a fita por fabricante USB, independente da ordem hci."""
+    import partylight
+    wanted = str(cfg.get("ws_adapter_vendor") or partylight.REALTEK_VENDOR).strip().lower()
+    for vendor_id in (wanted, partylight.REALTEK_VENDOR):
+        adapter = next((name for name, vendor in found.items() if vendor == vendor_id), "")
+        if adapter:
+            return adapter
+    return ""
 
 
 async def _ws_do(cmds):

@@ -250,3 +250,14 @@ Implementação da especificação de oito layouts, sobre o código real e sem t
 - Widgets do Personalizado ainda não são editáveis na placa; a composição vem do Pi.
 - Brilho de cena é configurável no documento, mas o firmware ainda não aplica backlight por cena.
 - Gatilhos de evento (jogar/filme) existem no Pi; o firmware ainda não envia o evento.
+
+---
+
+## 11. Migração para o mini PC (2026-12-04)
+
+- Destino: BMAX B1 Plus com Debian 13 x86_64, SSD de 256 GB e Wi-Fi; IP observado `192.168.3.211`. Código instalado do commit `3f0c255`; serviços `gamehub` e `gamehub-kiosk` ativos e habilitados. O Pi anterior (`192.168.3.107`) teve os serviços parados na troca.
+- Backup final privado restaurado: `20261204T144011Z.tar.gz` no diretório privado de migração do Windows, SHA-256 `ef375f03470a38565a57d265e2a0ca6572ba1fbc7bbe7730e7b656c929827daa`. Não publicar dados de execução, tokens ou o backup.
+- Site e `/api/panel` responderam HTTP 200; o painel HDMI foi visto em 2560×1440. Guition aponta para o novo servidor e foi vista online; o aplicativo Windows também aponta para `192.168.3.211`. A Guition não foi regravada durante a migração.
+- A fita SP110E da mesa respondeu ao comando da Guition, confirmado pelo dono. O JBL PartyLight mudou para índigo por comando do GameHub, confirmado pelo dono, depois que o adaptador CSR USB `0a12:0001` foi conectado. O Realtek interno não conseguiu conectar ao JBL.
+- `lights.py` agora permite selecionar o adaptador da fita pelo fabricante USB (`ws_adapter_vendor`) sem depender da ordem `hci0`/`hci1`, com retorno ao Realtek se o solicitado faltar. **Esta mudança ainda não foi instalada no mini PC**: arquivo e instalador com backup estão preparados em `/home/gamehub/`. A conexão direta da fita no CSR funcionou depois de liberar a conexão antiga no Realtek. Falta verificar controle real da fita e JBL simultaneamente após instalar o patch.
+- Há perdas intermitentes de pacotes no Wi-Fi do BMAX durante os testes Bluetooth. Confirmar estabilidade depois da troca; reservar `192.168.3.211` no DHCP do AX53 para evitar mudança do servidor. O botão da Guition ainda diz “Reiniciar Pi”; atualizar o texto em uma futura versão do firmware.

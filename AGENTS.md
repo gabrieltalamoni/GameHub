@@ -52,5 +52,6 @@
 
 ## Instalação existente
 
-- Pi: serviço `gamehub`, código `/opt/gamehub`, dados privados `/var/lib/gamehub`, ambiente `/opt/gamehub-venv`.
+- Mini PC BMAX B1 Plus (Debian 13 x86_64): serviços `gamehub` e `gamehub-kiosk`, código `/opt/gamehub`, dados privados `/var/lib/gamehub`, ambiente `/opt/gamehub-venv`, IP observado `192.168.3.211` em 04/12/2026. O Pi anterior foi parado na troca; ver `CONTINUIDADE.md` para validação e pendências do Bluetooth.
+- JBL PartyLight usa dongle CSR separado. A fita SP110E ainda usa o Bluetooth Realtek interno; uma mudança para o CSR está preparada, mas requer instalação e confirmação física antes de ser declarada concluída.
 - O início automático do Windows ainda aponta para `C:/Users/gabri/Desktop/Gamehub/windows/dist/GameHub.exe`. Essa pasta antiga não é a fonte principal; não alterar o início automático sem necessidade.
