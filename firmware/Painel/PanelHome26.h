@@ -81,6 +81,9 @@ static void drawSidebar26() {
       // Com uma cena ativa, o ícone Home abre o seletor em vez de navegar:
       // a aba já é a Home, e um POST automático aqui desfazia a cena escolhida.
       if (dest == T_HOME && D.scenesOk && D.sceneCurrent != D.sceneDefault) {
+        // Sem trocar a aba o render() zera scenePicker (só vale na Home) e o
+        // toque não fazia nada fora da Home.
+        tab = T_HOME;
         scenePicker = true;
         dirty = true;
         return;
