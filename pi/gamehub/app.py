@@ -374,8 +374,7 @@ def lights_out():
             "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
             "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
-            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status(),
-            "partylight": partylight.status()}
+            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status()}
 
 
 @app.route("/api/lights", methods=["GET"])
