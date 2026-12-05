@@ -32,8 +32,10 @@
 
 struct Settings {
   String ssid, pass;
-  String pi = "gamehub.local";   // nome ou IP do Raspberry Pi
-  String piIp = "192.168.3.107"; // último IP que funcionou
+  String pi = "gamehub.local";   // nome ou IP do Raspberry Pi (primário)
+  String piIp = "192.168.3.107"; // IP do servidor que está no ar
+  String pi2 = "192.168.3.210";  // reserva: mini PC
+  String piIp2 = "";             // último IP da reserva que funcionou
   int    bright = 80;            // %
   bool   flip = false;
   bool   panelV2 = true;
@@ -62,6 +64,8 @@ static void loadSettings() {
   cfgS.pass    = prefs.getString("pass", "");
   cfgS.pi      = prefs.getString("pi", cfgS.pi);
   cfgS.piIp    = prefs.getString("piip", cfgS.piIp);
+  cfgS.pi2     = prefs.getString("pi2", cfgS.pi2);
+  cfgS.piIp2   = prefs.getString("piip2", cfgS.piIp2);
   cfgS.bright  = prefs.getInt("bright", cfgS.bright);
   cfgS.flip    = prefs.getBool("flip", false);
   cfgS.panelV2 = prefs.getBool("v2", true);
@@ -111,6 +115,8 @@ static void saveSettings() {
   prefs.putString("pass", cfgS.pass);
   prefs.putString("pi", cfgS.pi);
   prefs.putString("piip", cfgS.piIp);
+  prefs.putString("pi2", cfgS.pi2);
+  prefs.putString("piip2", cfgS.piIp2);
   prefs.putInt("bright", cfgS.bright);
   prefs.putBool("flip", cfgS.flip);
   prefs.putBool("v2", cfgS.panelV2);
@@ -429,17 +435,47 @@ static bool sendCommand(const String& path, const String& body) {
 
 static String piBase() { return "http://" + cfgS.piIp + ":8080"; }
 
-static void resolvePi() {
-  // Nome .local: pergunta pelo mDNS; se falhar, fica com o último IP que funcionou.
-  String host = cfgS.pi;
+static String resolveHost(const String& host) {
+  if (!host.length()) return "";
   if (host.endsWith(".local")) {
-    IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 3000);
-    if (ip != IPAddress((uint32_t)0)) cfgS.piIp = ip.toString();
-  } else if (host.length()) {
-    IPAddress ip;
-    if (ip.fromString(host)) cfgS.piIp = host;
-    else if (WiFi.hostByName(host.c_str(), ip)) cfgS.piIp = ip.toString();
+    IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 2000);
+    return ip != IPAddress((uint32_t)0) ? ip.toString() : String("");
   }
+  IPAddress ip;
+  if (ip.fromString(host)) return host;
+  return WiFi.hostByName(host.c_str(), ip) ? ip.toString() : String("");
+}
+
+// Sonda rápida: só troca de servidor quando o outro realmente responde /api/panel.
+static bool probeServer(const String& ip, uint32_t timeoutMs) {
+  if (!ip.length()) return false;
+  WiFiClient c;
+  if (!c.connect(ip.c_str(), 8080, timeoutMs)) { c.stop(); return false; }
+  c.print(String("GET /api/panel HTTP/1.1\r\nHost: ") + ip + "\r\nConnection: close\r\n\r\n");
+  uint32_t until = millis() + timeoutMs;
+  while (millis() < until && !c.available()) delay(10);
+  String line;
+  if (c.available()) line = c.readStringUntil('\n');
+  c.stop();
+  return line.startsWith("HTTP/1.1 200") || line.startsWith("HTTP/1.0 200");
+}
+
+// Servidor ativo: o primário (Pi) tem prioridade; se não responder, a reserva
+// (mini PC) assume. cfgS.piIp guarda sempre o IP que está no ar, então o painel
+// nunca fica sem servidor enquanto um dos dois estiver ligado.
+static void resolvePi() {
+  const String* hosts[2] = { &cfgS.pi, &cfgS.pi2 };
+  String* last[2] = { &cfgS.piIp, &cfgS.piIp2 };
+  for (int i = 0; i < 2; i++) {
+    String ip = resolveHost(*hosts[i]);
+    if (!ip.length()) ip = *last[i];   // nome não resolveu: tenta o último IP conhecido
+    if (!ip.length() || !probeServer(ip, 1500)) continue;
+    *last[i] = ip;
+    cfgS.piIp = ip;
+    Serial.printf("[REDE] servidor %d ativo: %s\n", i + 1, ip.c_str());
+    return;
+  }
+  Serial.println("[REDE] nenhum servidor respondeu");
 }
 
 static bool httpGet(const String& path, String& out) {
@@ -627,7 +663,7 @@ static void netTask(void*) {
       } else {
         fails++;
         netOk = false;
-        netErr = "Raspberry Pi não respondeu (" + cfgS.piIp + ")";
+        netErr = "Servidor não respondeu (" + cfgS.piIp + ")";
       }
     }
     // 3) uma capa por vez
@@ -1934,6 +1970,8 @@ static void handleRoot() {
   h += String("<label>Senha do Wi-Fi</label><input type=password name=pass placeholder='") +
        (cfgS.pass.length() ? "(salva - deixe vazio para manter)" : "") + "'>";
   h += "<label>Endereço do Raspberry Pi</label><input name=pi value=\"" + htmlEscape(cfgS.pi) + "\" placeholder='gamehub.local'>";
+  h += "<label>Servidor reserva (mini PC)</label><input name=pi2 value=\"" + htmlEscape(cfgS.pi2) + "\" placeholder='192.168.3.210'>";
+  h += "<p style='color:#8b93a7'>O painel usa o primeiro que responder. Se o Pi estiver desligado, assume a reserva.</p>";
   h += "<label>Brilho da tela (%)</label><input name=bright type=number min=5 max=100 value=" + String(cfgS.bright) + ">";
   h += "<p>Após 15 minutos sem toque, a Guition mostra o relógio com clima. Toque para voltar.</p><p><a href=/ota style='color:#66c0f4'>Atualizar firmware pela rede</a></p>";
   h += String("<label><input type=checkbox name=flip style='width:auto'") + (cfgS.flip ? " checked" : "") + "> Tela de cabeça para baixo</label>";
@@ -1947,6 +1985,7 @@ static void handleSave() {
   cfgS.ssid = web.arg("ssid");
   if (web.arg("pass").length()) cfgS.pass = web.arg("pass");
   if (web.arg("pi").length()) cfgS.pi = web.arg("pi");
+  if (web.hasArg("pi2")) cfgS.pi2 = web.arg("pi2");
   cfgS.bright = constrain(web.arg("bright").toInt(), 5, 100);
   cfgS.flip = web.hasArg("flip");
   saveSettings();
@@ -2108,7 +2147,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.9\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.10\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2119,7 +2158,8 @@ void setup() {
              ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
              ",\"render_ms\":" + String(lastRenderMs) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
-             ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") + "}");
+             ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") +
+             ",\"server\":" + jsonStr(cfgS.piIp) + ",\"server_primary\":" + jsonStr(cfgS.pi) + ",\"server_backup\":" + jsonStr(cfgS.pi2) + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
   web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)
