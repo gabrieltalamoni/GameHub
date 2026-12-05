@@ -1899,7 +1899,21 @@ static void render() {
     g26Text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", 670, 360, F26_R28, G6_DIM, 1100, middle_center);
     g26Text("2. Abra  http://192.168.4.1  e preencha a rede e o endereço do Pi", 670, 410, F26_R28, G6_DIM, 1100, middle_center);
   } else if (!D.ok) {
-    g26Text(netErr, 670, H / 2, F26_R28, G6_DIM, 1100, middle_center);
+    // Sem servidor o painel não desenha a página, mas a atualização OTA precisa
+    // continuar alcançável: senão o painel fica sem saída quando o Pi cai.
+    g26Text(netErr, 670, H / 2 - 60, F26_R28, G6_DIM, 1100, middle_center);
+    if (panelOta.active()) {
+      g26Text(panelOta.code(), 670, H / 2 + 10, F26_B46, G6_TEXT, 1100, middle_center);
+      g26Text("http://" + WiFi.localIP().toString() + "/ota", 670, H / 2 + 70, F26_M18, G6_CYAN, 1100, middle_center);
+      g26Text("Expira em " + String(panelOta.secondsLeft()) + " segundos", 670, H / 2 + 110, F26_M18, G6_DIM, 1100, middle_center);
+    } else {
+      g26Round(520, H / 2 + 20, 300, 64, 10, G6_SURF);
+      g26Text("Ativar atualização OTA", 670, H / 2 + 52, F26_M18, G6_TEXT, 284, middle_center);
+      addButton(520, H / 2 + 20, 300, 64, [](){
+        if (commandBusy) toast("Aguarde a operação atual terminar.");
+        else { panelOta.enable(); dirty = true; }
+      });
+    }
   } else if (full) {
     if (tab == T_CASA_MENU) drawCasaMenu26();
     else if (tab == T_EQUIP_MENU) drawEquipMenu26();
