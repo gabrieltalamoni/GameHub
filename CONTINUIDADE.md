@@ -1,6 +1,6 @@
 # GameHub — documento de continuidade
 
-Estado em **2026-12-05**. Interface Guition **2.6.16 instalada e conferida em captura real de 640×400**: build `2026-12-03-guition-v2.6.16` em `app1`, branch `codex/guition-v2.6-sala` no commit `4f6c396`, **13 commits à frente do `master`** (`3f0c255`). Servidor no **Raspberry Pi** `192.168.3.107`, `gamehub` `enabled` + `active`. Ver §11 para o estado detalhado desta rodada.
+Estado em **2026-12-05**. Interface Guition **2.6.16 instalada e conferida em captura real de 640×400**: build `2026-12-03-guition-v2.6.16` em `app1`, branch `codex/guition-v2.6-sala` no commit `9ade0da`, **unificada no `master`** pelo merge `f036410` (seguido de `cd0c855`). Servidor no **Raspberry Pi** `192.168.3.107`, `gamehub` `enabled` + `active`. Ver §11 para o estado detalhado desta rodada.
 
 **Versão instalada:** interface Guition **2.6.16**, build `2026-12-03-guition-v2.6.16`, partição ativa `app1`, conferida em capturas reais de 640×400. O mini PC foi **abandonado** por decisão do dono (§11). A 2.6.9 continua sendo o ponto de rollback conhecido com toque funcionando.
 
@@ -258,7 +258,20 @@ Implementação da especificação de oito layouts, sobre o código real e sem t
 
 ## 11. Rodada de 05/12/2026 — toque, servidor e PartyLight
 
-Branch `codex/guition-v2.6-sala`, commit `4f6c396`, **13 commits à frente do `master`** (`3f0c255`). Árvore limpa, tudo enviado ao `origin`.
+Branch `codex/guition-v2.6-sala`, commit `9ade0da`, **unificada no `master`** pelo merge `f036410` e pela correção `cd0c855`. Árvore limpa, tudo enviado ao `origin`.
+
+### 11.0 Merge no master (05/12/2026)
+
+O `master` estava 51 commits à frente da branch, então o merge teve conflitos em três arquivos, resolvidos preservando os dois lados:
+
+- `lights.py`: `BleakClient(dev["mac"], ...)` com o `adapter` do dongle Realtek. O `master` fixava o adaptador porque o dongle da PartyLight pode virar `hci0` após reiniciar; a branch trazia o MAC por dispositivo para as várias fitas. Ficaram os dois.
+- `app.py` (`/api/lights`): a versão da branch é superset — trata `dev == "partylight"` por `lights.party()` e passa `ws_dev` e `party_set` para `apply()`.
+- `app.py` (`/api/panel`): usa o estado atualizado por `party_refresh()`.
+- `app.js`: guarda `if (!P || !P.configured) return "";` e uma linha em branco.
+
+**Bug encontrado depois do merge:** `lights_out()` tinha `"partylight"` **duas vezes** no mesmo dicionário — a segunda (`partylight.status()`) sobrescrevia a primeira, e o topo do `/api/lights` vinha com `configured: false` mesmo com o Stick funcionando. Corrigido em `cd0c855`.
+
+Verificado após publicar no Pi: `/api/lights` topo `configured: true, ok: true`; `POST {"dev":"ws","on":true,"bri":60,"color":[0,180,170]}` → `ok: true, rgb: [0,180,170]`; `POST {"dev":"partylight","on":true,"bri":70}` → `on: true, bri: 70` (levou ~84 s); `/api/panel` com `lights.partylight` e `lights.ws` corretos; captura da Guition com "Mesa PC 60%" e "PartyLight 70%" na mesma tela.
 
 ### 11.1 Servidor: Pi definitivo, mini PC abandonado
 
@@ -313,7 +326,7 @@ Para as outras três fitas, basta preencher `ws_devices` com os MACs; nenhum có
 
 ### 11.7 Próximos passos sugeridos
 
-1. **Abrir PR** de `codex/guition-v2.6-sala` para `master` (13 commits). O `git push` funciona, mas a criação de PR pelo GitHub App retorna 403 (`Resource not accessible by integration`); é preciso conceder **Contents** e **Pull requests** com escrita em https://github.com/apps/abacusai/installations/select_target.
+1. **PR já não é necessário**: a branch foi unificada no `master` em 05/12/2026 (`f036410` + `cd0c855`). A criação de PR pelo GitHub App continua retornando 403 (`Resource not accessible by integration`); para voltar a abrir PRs, conceder **Contents** e **Pull requests** com escrita em https://github.com/apps/abacusai/installations/select_target.
 2. **Lentidão da interface**: `render_ms` medido em 182–213 ms por quadro. É o próximo alvo depois do toque; medir antes de mudar.
 3. **Três fitas WS2811 restantes**: preencher `ws_devices` com os MACs.
 4. **Teto** segue `ok=false` ("LED do teto não respondeu na rede"), sem relação com o Bluetooth.
