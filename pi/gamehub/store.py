@@ -66,6 +66,7 @@ DEFAULT_DISPLAY = {"preset": "padrao", "mode": "rotate", "fixed": "painel",
 
 # Fitas de LED do setup. Editado pela aba Luzes no celular.
 DEFAULT_LIGHTS = {"ceiling_ip": "", "cob_ip": "192.168.3.200", "ws_mac": "36:63:05:2D:38:B2",
+                  "ws_devices": [{"id": "ws", "name": "Mesa · PC", "mac": "36:63:05:2D:38:B2"}],
                   "auto_play": False, "play_scene": "jogar", "auto_off": False}
 
 # Campos que nunca voltam para a página (só "salvo" / "não salvo").

@@ -129,7 +129,46 @@ def ceiling(on=None, bri=None):
 
 WS_CH = "0000ffe1-0000-1000-8000-00805f9b34fb"
 _loop = asyncio.new_event_loop()
-_ws = {"client": None, "reply": None, "lock": None}
+_ws = {}          # id da fita -> {"client", "reply", "lock"}
+_ws_states = {}   # id da fita -> estado publicado
+
+
+def _ws_devices():
+    """Fitas WS2811 configuradas. Usa ws_devices e cai em ws_mac (uma só)."""
+    devs = _cfg.get("ws_devices")
+    out = []
+    if isinstance(devs, list):
+        for i, d in enumerate(devs):
+            if not isinstance(d, dict):
+                continue
+            mac = str(d.get("mac") or "").strip()
+            if not mac:
+                continue
+            out.append({"id": str(d.get("id") or "ws%d" % (i + 1)),
+                        "name": str(d.get("name") or "PartyLight %d" % (i + 1)),
+                        "mac": mac})
+    if out:
+        return out
+    mac = str(_cfg.get("ws_mac") or "").strip()
+    return [{"id": "ws", "name": "Mesa · PC", "mac": mac}] if mac else []
+
+
+def _ws_state(dev_id):
+    """Estado de uma fita. A primeira usa state['ws'] para o painel não mudar."""
+    devs = _ws_devices()
+    if devs and dev_id == devs[0]["id"]:
+        return state["ws"]
+    st = _ws_states.get(dev_id)
+    if st is None:
+        st = {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0}
+        _ws_states[dev_id] = st
+    return st
+
+
+def ws_list():
+    """Lista das fitas com o estado de cada uma, para o painel e o app."""
+    return [{"id": d["id"], "name": d["name"], "mac": d["mac"], **_ws_state(d["id"])}
+            for d in _ws_devices()]
 
 
 async def _bluez_prepare(mac):
@@ -163,9 +202,10 @@ async def _bluez_prepare(mac):
         bus.disconnect()
 
 
-async def _ws_connect():
+async def _ws_connect(dev):
     from bleak import BleakClient
-    c = _ws["client"]
+    slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
+    c = slot["client"]
     if c and c.is_connected:
         return c
     if c:
@@ -174,37 +214,38 @@ async def _ws_connect():
         except Exception:
             pass
     try:
-        await _bluez_prepare(_cfg.get("ws_mac", ""))
+        await _bluez_prepare(dev["mac"])
     except Exception as e:
         log.warning("Bluetooth: %s", e)
-    c = BleakClient(_cfg.get("ws_mac", ""), timeout=20)
+    c = BleakClient(dev["mac"], timeout=20)
     await c.connect()
 
     def on_reply(_, data):
-        f = _ws["reply"]
+        f = slot["reply"]
         if f and not f.done() and len(data) >= 11:
             f.set_result(bytes(data))
     await c.start_notify(WS_CH, on_reply)
-    _ws["client"] = c
-    log.info("WS2811 conectada")
+    slot["client"] = c
+    log.info("WS2811 %s conectada", dev["name"])
     return c
 
 
-async def _ws_do(cmds):
+async def _ws_do(dev, cmds):
+    slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
     for attempt in range(3):
         try:
-            c = await _ws_connect()
+            c = await _ws_connect(dev)
             while cmds:
                 await c.write_gatt_char(WS_CH, bytes(cmds[0]), response=True)
                 cmds = cmds[1:]                # só sai da fila o que a fita confirmou
                 await asyncio.sleep(.12)       # o controlador ignora rajadas
-            _ws["reply"] = _loop.create_future()
+            slot["reply"] = _loop.create_future()
             await c.write_gatt_char(WS_CH, bytes([0, 0, 0, 0x10]), response=True)
-            r = await asyncio.wait_for(_ws["reply"], 3)
+            r = await asyncio.wait_for(slot["reply"], 3)
             return {"on": r[0] == 1, "bri": round(r[3] * 100 / 255), "rgb": [r[8], r[9], r[10]]}
         except Exception as e:
-            log.warning("WS2811 tentativa %d: %s", attempt + 1, e or type(e).__name__)
-            old, _ws["client"] = _ws["client"], None
+            log.warning("WS2811 %s tentativa %d: %s", dev["name"], attempt + 1, e or type(e).__name__)
+            old, slot["client"] = slot["client"], None
             if old:
                 try:
                     await old.disconnect()
@@ -214,15 +255,23 @@ async def _ws_do(cmds):
     raise OSError("sem resposta")
 
 
-async def _ws_locked(cmds):
-    if _ws["lock"] is None:
-        _ws["lock"] = asyncio.Lock()
-    async with _ws["lock"]:
-        return await _ws_do(cmds)
+async def _ws_locked(dev, cmds):
+    slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
+    if slot["lock"] is None:
+        slot["lock"] = asyncio.Lock()
+    async with slot["lock"]:
+        return await _ws_do(dev, cmds)
 
 
-def ws(on=None, bri=None, color=None):
-    st = state["ws"]
+def ws(on=None, bri=None, color=None, dev=None):
+    """Controla uma fita. Sem dev, usa a primeira configurada."""
+    devs = _ws_devices()
+    if not devs:
+        st = _ws_state("ws")
+        st.update(ok=False, err="Nenhuma fita WS2811 configurada")
+        return st
+    target = next((d for d in devs if d["id"] == dev), devs[0]) if dev else devs[0]
+    st = _ws_state(target["id"])
     cmds = []
     if color is not None:
         rgb = COLORS.get(color) if isinstance(color, str) else color
@@ -236,11 +285,11 @@ def ws(on=None, bri=None, color=None):
     elif on is not None:
         cmds.append([0, 0, 0, 0xAB])
     try:
-        r = asyncio.run_coroutine_threadsafe(_ws_locked(cmds), _loop).result(40)
+        r = asyncio.run_coroutine_threadsafe(_ws_locked(target, cmds), _loop).result(40)
         st.update(r, ok=True, err="", at=int(time.time()))
     except Exception as e:
-        st.update(ok=False, err="Fita do PC não respondeu no Bluetooth")
-        log.warning("WS2811: %s", e or type(e).__name__)
+        st.update(ok=False, err="%s não respondeu no Bluetooth" % target["name"])
+        log.warning("WS2811 %s: %s", target["name"], e or type(e).__name__)
     return st
 
 
@@ -248,7 +297,7 @@ def ws(on=None, bri=None, color=None):
 #  Cenas, regras automáticas e laço de fundo
 # ---------------------------------------------------------------------------
 
-def apply(cob_set=None, ws_set=None, ceiling_set=None):
+def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None):
     """Executa os controladores de rede em paralelo, sem esperar pelo Bluetooth."""
     threads = []
     for function, settings in ((cob, cob_set), (ceiling, ceiling_set)):
@@ -258,7 +307,10 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None):
             thread.start()
     try:
         if ws_set:
-            ws(**ws_set)
+            if ws_dev:
+                ws(dev=ws_dev, **ws_set)
+            else:
+                ws(**ws_set)
     finally:
         for thread in threads:
             thread.join()
@@ -275,7 +327,21 @@ def scene(name):
             on_scene(name)
         except Exception as e:
             log.warning("cena %s: %s", name, e)
-    return apply(s["cob"], s["ws"], s.get("ceiling")) if s else state
+    if not s:
+        return state
+    # A cena vale para todas as fitas WS2811 configuradas.
+    devs = _ws_devices()
+    if s.get("ws") and len(devs) > 1:
+        threads = [threading.Thread(target=ws, kwargs={"dev": d["id"], **s["ws"]}) for d in devs[1:]]
+        for t in threads:
+            t.start()
+        try:
+            ws(dev=devs[0]["id"], **s["ws"])
+        finally:
+            for t in threads:
+                t.join()
+        return apply(s["cob"], None, s.get("ceiling"))
+    return apply(s["cob"], s["ws"], s.get("ceiling"))
 
 
 def loop(get_cfg, get_playing, get_rest_hour):
@@ -301,7 +367,8 @@ def loop(get_cfg, get_playing, get_rest_hour):
                 last_poll = time.time()
                 cob()
                 ceiling()
-                ws()
+                for d in (_ws_devices() or [{"id": "ws"}]):
+                    ws(dev=d["id"])
         except Exception:
             log.exception("luzes")
         time.sleep(15)

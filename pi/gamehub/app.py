@@ -361,7 +361,8 @@ def weather_loop():
 
 
 def lights_out():
-    return {"state": lights.state, "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
+    return {"state": lights.state, "ws_list": lights.ws_list(),
+            "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
             "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
             "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status()}
@@ -459,7 +460,8 @@ def api_lights_post():
             pc.queue(pc.rgb_cmd(on=data["on"]))
         lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
                      pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
-                     pick(("on", "bri")) if dev in ("all", "ceiling") else None)
+                     pick(("on", "bri")) if dev in ("all", "ceiling") else None,
+                     ws_dev=data.get("ws_id"))
     return jsonify(lights_out())
 
 
