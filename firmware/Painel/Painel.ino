@@ -2162,7 +2162,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.13\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.14\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2174,7 +2174,11 @@ void setup() {
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
              ",\"render_ms\":" + String(lastRenderMs) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
              ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") +
-             ",\"server\":" + jsonStr(cfgS.piIp) + ",\"server_primary\":" + jsonStr(cfgS.pi) + ",\"server_backup\":" + jsonStr(cfgS.pi2) + "}");
+             ",\"server\":" + jsonStr(cfgS.piIp) + ",\"server_primary\":" + jsonStr(cfgS.pi) + ",\"server_backup\":" + jsonStr(cfgS.pi2) +
+             ",\"touch_ready\":" + String(Board.touchReady() ? "true" : "false") +
+             ",\"touch_polls\":" + String(Board.touchPolls()) +
+             ",\"touch_raw\":" + String(Board.touchRawReads()) +
+             ",\"touch_edges\":" + String(Board.touchEdges()) + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
   web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)

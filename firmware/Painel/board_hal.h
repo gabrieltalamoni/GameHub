@@ -113,14 +113,13 @@ struct BoardClass {
 
   bool touchReady() const { return _touchReady; }
 
-  // A task lê o controlador a cada TOUCH_POLL_MS e publica as bordas. O laço
-  // principal só consome, então um quadro longo não perde mais o toque.
+  // A fila existe para o laço principal publicar as bordas e para o comando
+  // serial "toque" injetar eventos. Quem lê o controlador é o próprio laço
+  // (update()), como na 2.6.10: a leitura em task separada (2.6.11) deixou o
+  // painel sem toque nenhum no vidro.
   void startTouchTask() {
     if (!_touchReady || _touchQ) return;
     _touchQ = xQueueCreate(32, sizeof(TouchEvent));
-    if (!_touchQ) return;
-    xTaskCreatePinnedToCore([](void* arg) { static_cast<BoardClass*>(arg)->touchLoop(); },
-                            "touch", 3072, this, 3, nullptr, 0);
   }
 
   bool nextTouch(TouchEvent& e) {
@@ -141,21 +140,39 @@ struct BoardClass {
     // wasPressed() == true for exactly one update cycle on the press edge.
     Touch._current._pressed = false;
     if (!_touchReady) return;
-    // Com a task de toque ativa ela é a única dona do I2C; aqui não se lê nada.
-    if (_touchQ) return;
 
     // The controller is polled over I2C; a short cadence is plenty for taps.
     const unsigned long now = millis();
     if (now - _lastPoll < TOUCH_POLL_MS) return;
     _lastPoll = now;
+    _polls++;
 
     uint16_t rx = 0, ry = 0;
     const bool nowPressed = _touch.getTouch(&rx, &ry);
-    if (nowPressed) mapPoint(rx, ry, Touch._current.x, Touch._current.y);
+    if (nowPressed) {
+      mapPoint(rx, ry, Touch._current.x, Touch._current.y);
+      _rawReads++;
+    }
     Touch._current.held = nowPressed;
     Touch._current._pressed = (nowPressed && !_lastTouchState);
-    _lastTouchState = nowPressed;
+    if (nowPressed != _lastTouchState) {
+      TouchEvent e;
+      e.down = nowPressed;
+      e.at   = now;
+      if (nowPressed) {
+        e.x = (uint16_t)Touch._current.x;
+        e.y = (uint16_t)Touch._current.y;
+      }
+      if (_touchQ) xQueueSend(_touchQ, &e, 0);
+      _edges++;
+      _lastTouchState = nowPressed;
+    }
   }
+
+  // Contadores publicados em /api/status para diagnosticar o toque sem adivinhar.
+  uint32_t touchPolls()    const { return _polls; }
+  uint32_t touchRawReads() const { return _rawReads; }
+  uint32_t touchEdges()    const { return _edges; }
 
 private:
   static constexpr unsigned long TOUCH_POLL_MS = 10;
@@ -174,35 +191,14 @@ private:
     if (ty > display.height() - 1) ty = display.height() - 1;
   }
 
-  void touchLoop() {
-    bool last = false;
-    for (;;) {
-      uint16_t rx = 0, ry = 0;
-      const bool now = _touch.getTouch(&rx, &ry);
-      if (now != last) {
-        TouchEvent e;
-        e.down = now;
-        e.at   = millis();
-        if (now) {
-          // mapPoint escreve int: usar temporários evita sobrescrever e.at,
-          // que fica colado em x/y no struct (uint16_t).
-          int tx = 0, ty = 0;
-          mapPoint(rx, ry, tx, ty);
-          e.x = (uint16_t)tx;
-          e.y = (uint16_t)ty;
-        }
-        xQueueSend(_touchQ, &e, 0);
-        last = now;
-      }
-      vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
-    }
-  }
-
   gsl3680_touch _touch{JC8012_TP_SDA, JC8012_TP_SCL, JC8012_TP_RST, JC8012_TP_INT};
   bool          _touchReady     = false;
   bool          _lastTouchState = false;
   unsigned long _lastPoll       = 0;
   QueueHandle_t _touchQ         = nullptr;
+  uint32_t      _polls          = 0;
+  uint32_t      _rawReads       = 0;
+  uint32_t      _edges          = 0;
 };
 
 extern BoardClass Board;
