@@ -65,6 +65,15 @@ struct BoardTouch {
   TouchDetail getDetail() { return _current; }
 };
 
+// Um toque é publicado como evento (borda de pressão e de soltura) por uma task
+// própria. Sem isso o render() de ~220 ms bloqueava a leitura do controlador e
+// engolia qualquer toque mais curto que um quadro.
+struct TouchEvent {
+  uint16_t x = 0, y = 0;
+  uint32_t at = 0;
+  bool down = false;
+};
+
 struct BoardSpeaker {
   // No-op: the board has an audio codec on I2S, but this port does not drive it.
   void begin() {}
@@ -104,6 +113,20 @@ struct BoardClass {
 
   bool touchReady() const { return _touchReady; }
 
+  // A task lê o controlador a cada TOUCH_POLL_MS e publica as bordas. O laço
+  // principal só consome, então um quadro longo não perde mais o toque.
+  void startTouchTask() {
+    if (!_touchReady || _touchQ) return;
+    _touchQ = xQueueCreate(32, sizeof(TouchEvent));
+    if (!_touchQ) return;
+    xTaskCreatePinnedToCore([](void* arg) { static_cast<BoardClass*>(arg)->touchLoop(); },
+                            "touch", 3072, this, 3, nullptr, 0);
+  }
+
+  bool nextTouch(TouchEvent& e) {
+    return _touchQ && xQueueReceive(_touchQ, &e, 0) == pdTRUE;
+  }
+
   // Mount the card. Slot, pins and LDO come from the board variant.
   bool beginSD() {
     return SD_MMC.begin("/sdcard", false);
@@ -113,6 +136,8 @@ struct BoardClass {
     // wasPressed() == true for exactly one update cycle on the press edge.
     Touch._current._pressed = false;
     if (!_touchReady) return;
+    // Com a task de toque ativa ela é a única dona do I2C; aqui não se lê nada.
+    if (_touchQ) return;
 
     // The controller is polled over I2C; a short cadence is plenty for taps.
     const unsigned long now = millis();
@@ -121,24 +146,7 @@ struct BoardClass {
 
     uint16_t rx = 0, ry = 0;
     const bool nowPressed = _touch.getTouch(&rx, &ry);
-    if (nowPressed) {
-      int tx = (int)rx;
-      int ty = (int)ry - JD9365_UI_INSET;    // panel space -> UI window space
-
-      // A 180-degree flip of the display mirrors both axes of the touch too.
-      if ((display.getRotation() & 3) == 3) {
-        tx = display.width()  - 1 - tx;
-        ty = display.height() - 1 - ty;
-      }
-      // Clamp to the actual UI bounds, including the full-height area.
-      if (tx < 0) tx = 0;
-      if (ty < 0) ty = 0;
-      if (tx > display.width()  - 1) tx = display.width()  - 1;
-      if (ty > display.height() - 1) ty = display.height() - 1;
-
-      Touch._current.x = tx;
-      Touch._current.y = ty;
-    }
+    if (nowPressed) mapPoint(rx, ry, Touch._current.x, Touch._current.y);
     Touch._current.held = nowPressed;
     Touch._current._pressed = (nowPressed && !_lastTouchState);
     _lastTouchState = nowPressed;
@@ -146,10 +154,43 @@ struct BoardClass {
 
 private:
   static constexpr unsigned long TOUCH_POLL_MS = 10;
+
+  // Painel -> janela da interface: recorte do topo, espelho de 180 graus e limite.
+  static void mapPoint(uint16_t rx, uint16_t ry, int& tx, int& ty) {
+    tx = (int)rx;
+    ty = (int)ry - JD9365_UI_INSET;
+    if ((display.getRotation() & 3) == 3) {
+      tx = display.width()  - 1 - tx;
+      ty = display.height() - 1 - ty;
+    }
+    if (tx < 0) tx = 0;
+    if (ty < 0) ty = 0;
+    if (tx > display.width()  - 1) tx = display.width()  - 1;
+    if (ty > display.height() - 1) ty = display.height() - 1;
+  }
+
+  void touchLoop() {
+    bool last = false;
+    for (;;) {
+      uint16_t rx = 0, ry = 0;
+      const bool now = _touch.getTouch(&rx, &ry);
+      if (now != last) {
+        TouchEvent e;
+        e.down = now;
+        e.at   = millis();
+        if (now) mapPoint(rx, ry, (int&)e.x, (int&)e.y);
+        xQueueSend(_touchQ, &e, 0);
+        last = now;
+      }
+      vTaskDelay(pdMS_TO_TICKS(TOUCH_POLL_MS));
+    }
+  }
+
   gsl3680_touch _touch{JC8012_TP_SDA, JC8012_TP_SCL, JC8012_TP_RST, JC8012_TP_INT};
   bool          _touchReady     = false;
   bool          _lastTouchState = false;
   unsigned long _lastPoll       = 0;
+  QueueHandle_t _touchQ         = nullptr;
 };
 
 extern BoardClass Board;
