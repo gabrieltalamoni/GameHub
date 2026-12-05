@@ -32,8 +32,10 @@
 
 struct Settings {
   String ssid, pass;
-  String pi = "gamehub.local";   // nome ou IP do Raspberry Pi
-  String piIp = "192.168.3.107"; // último IP que funcionou
+  String pi = "gamehub.local";   // nome ou IP do Raspberry Pi (primário)
+  String piIp = "192.168.3.107"; // IP do servidor que está no ar
+  String pi2 = "192.168.3.210";  // reserva: mini PC
+  String piIp2 = "";             // último IP da reserva que funcionou
   int    bright = 80;            // %
   bool   flip = false;
   bool   panelV2 = true;
@@ -62,6 +64,8 @@ static void loadSettings() {
   cfgS.pass    = prefs.getString("pass", "");
   cfgS.pi      = prefs.getString("pi", cfgS.pi);
   cfgS.piIp    = prefs.getString("piip", cfgS.piIp);
+  cfgS.pi2     = prefs.getString("pi2", cfgS.pi2);
+  cfgS.piIp2   = prefs.getString("piip2", cfgS.piIp2);
   cfgS.bright  = prefs.getInt("bright", cfgS.bright);
   cfgS.flip    = prefs.getBool("flip", false);
   cfgS.panelV2 = prefs.getBool("v2", true);
@@ -111,6 +115,8 @@ static void saveSettings() {
   prefs.putString("pass", cfgS.pass);
   prefs.putString("pi", cfgS.pi);
   prefs.putString("piip", cfgS.piIp);
+  prefs.putString("pi2", cfgS.pi2);
+  prefs.putString("piip2", cfgS.piIp2);
   prefs.putInt("bright", cfgS.bright);
   prefs.putBool("flip", cfgS.flip);
   prefs.putBool("v2", cfgS.panelV2);
@@ -429,17 +435,47 @@ static bool sendCommand(const String& path, const String& body) {
 
 static String piBase() { return "http://" + cfgS.piIp + ":8080"; }
 
-static void resolvePi() {
-  // Nome .local: pergunta pelo mDNS; se falhar, fica com o último IP que funcionou.
-  String host = cfgS.pi;
+static String resolveHost(const String& host) {
+  if (!host.length()) return "";
   if (host.endsWith(".local")) {
-    IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 3000);
-    if (ip != IPAddress((uint32_t)0)) cfgS.piIp = ip.toString();
-  } else if (host.length()) {
-    IPAddress ip;
-    if (ip.fromString(host)) cfgS.piIp = host;
-    else if (WiFi.hostByName(host.c_str(), ip)) cfgS.piIp = ip.toString();
+    IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 2000);
+    return ip != IPAddress((uint32_t)0) ? ip.toString() : String("");
   }
+  IPAddress ip;
+  if (ip.fromString(host)) return host;
+  return WiFi.hostByName(host.c_str(), ip) ? ip.toString() : String("");
+}
+
+// Sonda rápida: só troca de servidor quando o outro realmente responde /api/panel.
+static bool probeServer(const String& ip, uint32_t timeoutMs) {
+  if (!ip.length()) return false;
+  WiFiClient c;
+  if (!c.connect(ip.c_str(), 8080, timeoutMs)) { c.stop(); return false; }
+  c.print(String("GET /api/panel HTTP/1.1\r\nHost: ") + ip + "\r\nConnection: close\r\n\r\n");
+  uint32_t until = millis() + timeoutMs;
+  while (millis() < until && !c.available()) delay(10);
+  String line;
+  if (c.available()) line = c.readStringUntil('\n');
+  c.stop();
+  return line.startsWith("HTTP/1.1 200") || line.startsWith("HTTP/1.0 200");
+}
+
+// Servidor ativo: o primário (Pi) tem prioridade; se não responder, a reserva
+// (mini PC) assume. cfgS.piIp guarda sempre o IP que está no ar, então o painel
+// nunca fica sem servidor enquanto um dos dois estiver ligado.
+static void resolvePi() {
+  const String* hosts[2] = { &cfgS.pi, &cfgS.pi2 };
+  String* last[2] = { &cfgS.piIp, &cfgS.piIp2 };
+  for (int i = 0; i < 2; i++) {
+    String ip = resolveHost(*hosts[i]);
+    if (!ip.length()) ip = *last[i];   // nome não resolveu: tenta o último IP conhecido
+    if (!ip.length() || !probeServer(ip, 1500)) continue;
+    *last[i] = ip;
+    cfgS.piIp = ip;
+    Serial.printf("[REDE] servidor %d ativo: %s\n", i + 1, ip.c_str());
+    return;
+  }
+  Serial.println("[REDE] nenhum servidor respondeu");
 }
 
 static bool httpGet(const String& path, String& out) {
@@ -627,7 +663,7 @@ static void netTask(void*) {
       } else {
         fails++;
         netOk = false;
-        netErr = "Raspberry Pi não respondeu (" + cfgS.piIp + ")";
+        netErr = "Servidor não respondeu (" + cfgS.piIp + ")";
       }
     }
     // 3) uma capa por vez
@@ -1863,7 +1899,21 @@ static void render() {
     g26Text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", 670, 360, F26_R28, G6_DIM, 1100, middle_center);
     g26Text("2. Abra  http://192.168.4.1  e preencha a rede e o endereço do Pi", 670, 410, F26_R28, G6_DIM, 1100, middle_center);
   } else if (!D.ok) {
-    g26Text(netErr, 670, H / 2, F26_R28, G6_DIM, 1100, middle_center);
+    // Sem servidor o painel não desenha a página, mas a atualização OTA precisa
+    // continuar alcançável: senão o painel fica sem saída quando o Pi cai.
+    g26Text(netErr, 670, H / 2 - 60, F26_R28, G6_DIM, 1100, middle_center);
+    if (panelOta.active()) {
+      g26Text(panelOta.code(), 670, H / 2 + 10, F26_B46, G6_TEXT, 1100, middle_center);
+      g26Text("http://" + WiFi.localIP().toString() + "/ota", 670, H / 2 + 70, F26_M18, G6_CYAN, 1100, middle_center);
+      g26Text("Expira em " + String(panelOta.secondsLeft()) + " segundos", 670, H / 2 + 110, F26_M18, G6_DIM, 1100, middle_center);
+    } else {
+      g26Round(520, H / 2 + 20, 300, 64, 10, G6_SURF);
+      g26Text("Ativar atualização OTA", 670, H / 2 + 52, F26_M18, G6_TEXT, 284, middle_center);
+      addButton(520, H / 2 + 20, 300, 64, [](){
+        if (commandBusy) toast("Aguarde a operação atual terminar.");
+        else { panelOta.enable(); dirty = true; }
+      });
+    }
   } else if (full) {
     if (tab == T_CASA_MENU) drawCasaMenu26();
     else if (tab == T_EQUIP_MENU) drawEquipMenu26();
@@ -1934,6 +1984,8 @@ static void handleRoot() {
   h += String("<label>Senha do Wi-Fi</label><input type=password name=pass placeholder='") +
        (cfgS.pass.length() ? "(salva - deixe vazio para manter)" : "") + "'>";
   h += "<label>Endereço do Raspberry Pi</label><input name=pi value=\"" + htmlEscape(cfgS.pi) + "\" placeholder='gamehub.local'>";
+  h += "<label>Servidor reserva (mini PC)</label><input name=pi2 value=\"" + htmlEscape(cfgS.pi2) + "\" placeholder='192.168.3.210'>";
+  h += "<p style='color:#8b93a7'>O painel usa o primeiro que responder. Se o Pi estiver desligado, assume a reserva.</p>";
   h += "<label>Brilho da tela (%)</label><input name=bright type=number min=5 max=100 value=" + String(cfgS.bright) + ">";
   h += "<p>Após 15 minutos sem toque, a Guition mostra o relógio com clima. Toque para voltar.</p><p><a href=/ota style='color:#66c0f4'>Atualizar firmware pela rede</a></p>";
   h += String("<label><input type=checkbox name=flip style='width:auto'") + (cfgS.flip ? " checked" : "") + "> Tela de cabeça para baixo</label>";
@@ -1947,6 +1999,7 @@ static void handleSave() {
   cfgS.ssid = web.arg("ssid");
   if (web.arg("pass").length()) cfgS.pass = web.arg("pass");
   if (web.arg("pi").length()) cfgS.pi = web.arg("pi");
+  if (web.hasArg("pi2")) cfgS.pi2 = web.arg("pi2");
   cfgS.bright = constrain(web.arg("bright").toInt(), 5, 100);
   cfgS.flip = web.hasArg("flip");
   saveSettings();
@@ -2079,6 +2132,7 @@ void setup() {
   jd9365UseV2Panel() = cfgS.panelV2;
   auto bc = Board.config();
   Board.begin(bc);
+  Board.startTouchTask();
   Serial.printf("\n=== GameHub Painel ===\n[TELA] painel %s, toque %s\n", cfgS.panelV2 ? "v2" : "v1",
                 Board.touchReady() ? "ok" : "FALHOU");
   if (cfgS.flip) display.setRotation(3);
@@ -2108,7 +2162,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.7\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.16\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2119,7 +2173,12 @@ void setup() {
              ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
              ",\"render_ms\":" + String(lastRenderMs) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
-             ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") + "}");
+             ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") +
+             ",\"server\":" + jsonStr(cfgS.piIp) + ",\"server_primary\":" + jsonStr(cfgS.pi) + ",\"server_backup\":" + jsonStr(cfgS.pi2) +
+             ",\"touch_ready\":" + String(Board.touchReady() ? "true" : "false") +
+             ",\"touch_polls\":" + String(Board.touchPolls()) +
+             ",\"touch_raw\":" + String(Board.touchRawReads()) +
+             ",\"touch_edges\":" + String(Board.touchEdges()) + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
   web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)
@@ -2148,22 +2207,26 @@ void setup() {
 void loop() {
   static bool touching = false;
   static int sx = 0, sy = 0;
+  static uint32_t pressAt = 0;
   static uint32_t lastMinute = 0, lastStatus = 0;
   static bool consumeTouch = false;
 
   Board.update();
-  auto t = Board.Touch.getDetail();
-  if (t.wasPressed()) {
-    touching=true; sx=t.x; sy=t.y; lastInteractionAt=millis();
-    consumeTouch=idleClock;
-    if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
-  }
-  else if (touching && !t.held) {
-    touching = false;
-    lastInteractionAt=millis();
-    if(consumeTouch) { consumeTouch=false; } else {
-      for (auto& b : buttons)
-        if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx - b.ox; tapY = sy; b.fn(); dirty = true; break; }
+  TouchEvent ev;
+  while (Board.nextTouch(ev)) {
+    if (ev.down) {
+      touching=true; sx=ev.x; sy=ev.y; pressAt=ev.at; lastInteractionAt=millis();
+      consumeTouch=idleClock;
+      if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
+    } else {
+      touching = false;
+      lastInteractionAt=millis();
+      // Toque fantasma do controlador no boot e toques muito curtos são ignorados.
+      uint32_t held = ev.at - pressAt;
+      if(consumeTouch) { consumeTouch=false; } else if (held >= 15 && held <= 4000 && millis() > 2500) {
+        for (auto& b : buttons)
+          if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx - b.ox; tapY = sy; b.fn(); dirty = true; break; }
+      }
     }
   }
   if(!apMode && !idleClock && !touching && !panelOta.active() && !panelOta.uploading && !commandBusy &&
@@ -2195,6 +2258,15 @@ void loop() {
       tab=T_PANEL; idleClock=false; lastInteractionAt=millis(); panelOta.enable();
       Serial.println("OTA_CODE="+panelOta.code()); dirty=true;
     } else if(command=="relogio")showIdleClock();
+    else if(command.startsWith("toque ")) {
+      int sp=command.indexOf(' ',6);
+      if(sp>6) {
+        TouchEvent d; d.x=(uint16_t)command.substring(6,sp).toInt(); d.y=(uint16_t)command.substring(sp+1).toInt();
+        d.at=millis(); d.down=true;
+        TouchEvent u=d; u.at=millis()+80; u.down=false;
+        Serial.println(Board.pushTouch(d)&&Board.pushTouch(u)?"TOQUE_INJETADO":"FILA_CHEIA");
+      }
+    }
     else if(command.startsWith("aba ")) { idleClock=false; lastInteractionAt=millis(); tab=(Tab)constrain(command.substring(4).toInt(),0,T_COUNT-1); if(tab==T_JOGOS)tab=T_HOME; confirmKey="";dirty=true; }
     else if(command.startsWith("consumo ")) { historyEnergy=command.substring(8).toInt()!=0; dirty=true; }
     else if(command=="ui 25") setUi26(false);

@@ -24,7 +24,7 @@
 ## Decisões a preservar
 
 - Portões e fechaduras são somente leitura. Não enviar comandos.
-- Guition 2.3 foi instalada após autorização explícita em 30/11, por USB em `app1`; `app0` conserva a versão anterior. API `home_status` instalada. Preservar o binário de retorno, NVS, bootloader e partições. Antes de nova gravação, conferir a partição ativa; não gravar app0 automaticamente. Capturas completas funcionam rapidamente via HTTP a partir do Pi.
+- Guition 2.6.16 está instalada em `app1` (build `2026-12-03-guition-v2.6.16`, branch `codex/guition-v2.6-sala`); a 2.6.9 (`02cf6da`) é o rollback conhecido com toque funcionando. Preservar o binário de retorno, NVS, bootloader e partições. Antes de nova gravação, conferir a partição ativa; não gravar app0 automaticamente. Capturas completas funcionam rapidamente via HTTP a partir do Pi.
 - LED TV e mesa por RF foi cancelado por conflito com a controladora do PC; não reativar nem testar.
 - Preservar a economia Tuya: estados a cada 5 minutos, catálogo IR a cada 6 horas, importação de temperatura limitada e pausa persistente de 6 horas quando esgota a cota.
 - Histórico de temperaturas de 15 dias inclui sensores da casa; não incluir sensores do PC.

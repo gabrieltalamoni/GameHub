@@ -39,6 +39,8 @@ static bool g2Fresh() { return D.ok && netOk && millis()-D.gotAt<15000; }
 static bool scenePicker = false;
 // Título da cena em exibição; vazio usa o título normal da aba.
 static String sceneTitleOverride;
+// Definidos em PanelScenes26.h, incluído depois deste arquivo.
+static void sceneSelect(const String& id);
 static bool g2Ready() { return g2Fresh() && !commandBusy; }
 static void g2Go(Tab target, bool screens=false) {
   tab=target;

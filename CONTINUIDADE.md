@@ -1,8 +1,12 @@
 # GameHub — documento de continuidade
 
-Estado em **2026-12-01**. Interface Guition **2.4 instalada e conferida em captura real de 1280×800**: build `2026-12-01-guition-v2.4` em `app0`, `app1` preservando a 2.3, branch `codex/guition-v2.4-92ef489` no commit `1ebf760` enviada ao `origin`. Tela cheia com `JD9365_UI_INSET 0`, Home de 14 cartões e 7 atalhos nas coordenadas de `04-layout.json`. Gravação por cabo em COM9 com hash verificado; rollback testado de verdade (`slot0 seq=6` → 2.3, `slot1 seq=7` → 2.4) e persistência conferida em três reinícios. Backend `home_charts` implantado no Pi em 01/12, com backup em `/var/backups/gamehub-before-guition-v24-api-20261201-174618.tgz`; as 12 páginas internas foram capturadas em 1280×800. Backup verificável em `C:\Users\gabri\Documents\GameHub-backups\guition-2.4-20261201`. Ver **ATUALIZACAO-GUITION-2.4-2026-12-01.md**.
+Estado em **2026-12-05**. Interface Guition **2.6.16 instalada e conferida em captura real de 640×400**: build `2026-12-03-guition-v2.6.16` em `app1`, branch `codex/guition-v2.6-sala` no commit `4f6c396`, **13 commits à frente do `master`** (`3f0c255`). Servidor no **Raspberry Pi** `192.168.3.107`, `gamehub` `enabled` + `active`. Ver §11 para o estado detalhado desta rodada.
 
-**Versão instalada:** interface Guition **2.3**, build `2026-11-30-guition-v2.3`, partição ativa `app1`, conferida em capturas físicas de 1280×720. O dono autorizou a gravação e informou a conexão USB; os envios pela rede não concluíram, então a instalação foi feita pelo cabo, com leitura de volta e SHA-256 verificado. `app0` conserva o firmware anterior. API `home_status` instalada com backup no Pi. Ver **ATUALIZACAO-GUITION-2.3-2026-11-30.md** para prova de instalação, capturas reais e retorno. A revisão foi registrada na branch `codex/guition-v2.3-31ff84028f89` e incorporada ao master por avanço direto, preservando a branch de segurança em `31ff840`.
+**Versão instalada:** interface Guition **2.6.16**, build `2026-12-03-guition-v2.6.16`, partição ativa `app1`, conferida em capturas reais de 640×400. O mini PC foi **abandonado** por decisão do dono (§11). A 2.6.9 continua sendo o ponto de rollback conhecido com toque funcionando.
+
+**Versão anterior preservada de 01/12/2026:** interface Guition **2.4 instalada e conferida em captura real de 1280×800**: build `2026-12-01-guition-v2.4` em `app0`, `app1` preservando a 2.3, branch `codex/guition-v2.4-92ef489` no commit `1ebf760` enviada ao `origin`. Tela cheia com `JD9365_UI_INSET 0`, Home de 14 cartões e 7 atalhos nas coordenadas de `04-layout.json`. Gravação por cabo em COM9 com hash verificado; rollback testado de verdade (`slot0 seq=6` → 2.3, `slot1 seq=7` → 2.4) e persistência conferida em três reinícios. Backend `home_charts` implantado no Pi em 01/12, com backup em `/var/backups/gamehub-before-guition-v24-api-20261201-174618.tgz`; as 12 páginas internas foram capturadas em 1280×800. Backup verificável em `C:\Users\gabri\Documents\GameHub-backups\guition-2.4-20261201`. Ver **ATUALIZACAO-GUITION-2.4-2026-12-01.md**.
+
+**Versão anterior preservada de 30/11/2026:** interface Guition **2.3**, build `2026-11-30-guition-v2.3`, partição ativa `app1`, conferida em capturas físicas de 1280×720. O dono autorizou a gravação e informou a conexão USB; os envios pela rede não concluíram, então a instalação foi feita pelo cabo, com leitura de volta e SHA-256 verificado. `app0` conserva o firmware anterior. API `home_status` instalada com backup no Pi. Ver **ATUALIZACAO-GUITION-2.3-2026-11-30.md** para prova de instalação, capturas reais e retorno. A revisão foi registrada na branch `codex/guition-v2.3-31ff84028f89` e incorporada ao master por avanço direto, preservando a branch de segurança em `31ff840`.
 
 **Versão anterior preservada de 29/11/2026:** projeto em **C:\Users\gabri\Desktop\novo gamehub**, retorno disponível em `31ff840`. Atualização mais recente: **ATUALIZACAO-CAMERAS-QUADRO-2026-11-29.md**. DVR Intelbras cadastrado: quadro 2×2 dos canais 1, 5, 7 e 8 no site e na Guition, com ciclo compartilhado de 30 segundos e alternativa RTSP de um quadro para o canal 7. Guition atualizada por OTA para `2026-11-29-cameras-quadro-30s`, em `app0`. OTA e relógio com clima após 15 minutos sem toque estão documentados em **ATUALIZACAO-OTA-RELOGIO-CAMERAS-2026-11-29.md**. A ordenação da aba Rede e sua confirmação estão em **ATUALIZACAO-REDE-2026-11-28.md**. Atualização anterior: **ATUALIZACAO-PI-TELAS-2026-11-28.md**: botão Reiniciar Pi somente na Guition e sete combinações de monitores físicos, com confirmação e reversão automática. O dono confirmou que a troca pela Guition permanece após tocar em Manter. A economia de consultas continua documentada em **ATUALIZACAO-ECONOMIA-TUYA-2026-11-27.md**. A revisão anterior e a recuperação das fontes Windows estão em ATUALIZACAO-REVISAO-2026-11-27.md.
 
@@ -249,4 +253,69 @@ Implementação da especificação de oito layouts, sobre o código real e sem t
 
 - Widgets do Personalizado ainda não são editáveis na placa; a composição vem do Pi.
 - Brilho de cena é configurável no documento, mas o firmware ainda não aplica backlight por cena.
+
+---
+
+## 11. Rodada de 05/12/2026 — toque, servidor e PartyLight
+
+Branch `codex/guition-v2.6-sala`, commit `4f6c396`, **13 commits à frente do `master`** (`3f0c255`). Árvore limpa, tudo enviado ao `origin`.
+
+### 11.1 Servidor: Pi definitivo, mini PC abandonado
+
+O dono decidiu abandonar o mini PC. O `192.168.3.210` ficou inalcançável por completo — sem ping, **sem entrada ARP**, sem SSH; só a 8080 aberta quando acordava. Sem ARP a máquina não responde nem na camada 2, então não era o Flask caindo: era o host suspenso ou desligado. Como o dono também não acessa a interface gráfica dele, não havia como desativar a suspensão remotamente.
+
+- `/save` com `pi=192.168.3.107` e `pi2=` vazio. `/api/status` confirma `server: 192.168.3.107`, `server_backup: ""`.
+- `systemctl enable gamehub` no Pi: symlink criado em `multi-user.target.wants`, agora `enabled` + `active`.
+- O código do failover continua no firmware (`cfgS.pi` primário, `cfgS.pi2` reserva, `probeServer()` sondando `/api/panel`), apenas desativado por configuração. Para reativar, basta preencher o campo de reserva.
+
+### 11.2 Toque: regressão minha, causa e correção
+
+A 2.6.11 tirou a leitura do I2C do `loop()` e colocou numa task no core 0. Isso deixou o painel **sem toque nenhum no vidro**. Além disso, havia um bug de memória: `mapPoint(rx, ry, (int&)e.x, (int&)e.y)` com `e.x`/`e.y` declarados `uint16_t` escrevia 4 bytes em campos de 2 e sobrescrevia `e.at` (offset 4). Reproduzido com `ctypes` sobre o layout real do struct (`x=0, y=2, at=4, down=8`): `at` virava 65536, `held` virava 4294932832 e o filtro `held <= 4000` descartava todo toque.
+
+- **2.6.12** (`27e488d`): temporários `int tx, ty` e cast para `uint16_t`.
+- **2.6.13** (`985b292`): comando serial `toque <x> <y>` injeta um par down/up de 80 ms na mesma fila (`Board.pushTouch`). Verificado: `toque 37 531` → `TOQUE_INJETADO` e a tela mudou (192.139 pixels).
+- **2.6.14** (`7fc3eea`): leitura de volta no `loop()`, como na 2.6.9, mais contadores `touch_ready`, `touch_polls`, `touch_raw`, `touch_edges` no `/api/status`.
+- **2.6.15** (`b2d078e`): o ícone Home abria o seletor mas não mudava a aba para `T_HOME`, então o seletor nunca era desenhado fora da Home. Corrigido; os dois ramos (voltar para a Home e abrir o seletor com cena ativa) verificados por captura.
+- **2.6.9** (`02cf6da`): ponto de rollback conhecido, com toque funcionando. Regravada a pedido do dono e depois substituída pela 2.6.16.
+
+O dono confirmou que o toque voltou na 2.6.9 e que "a maioria funcionou" na 2.6.14. Também relatou lentidão, que melhorou ao inverter e trocar o cabo USB.
+
+### 11.3 OTA sem servidor e sem serial
+
+Na 2.6.8, quando `!D.ok`, `render26()` desenhava só a mensagem de erro e **não registrava botão nenhum** — o painel ficava sem saída. A 2.6.10 (`2b4ff85`) passou a desenhar "Ativar atualização OTA" (ou o código e o endereço `/ota`) nesse ramo.
+
+Sobre o serial: o **COM9 (CH340) funciona a 115200** e o comando `ota` responde `OTA_CODE=<6 dígitos>`; é preciso limpar o buffer antes, senão vem o BMP anterior. O **COM8 (CH9102) nunca respondeu**, nem o log de boot. Com a troca de cabo o COM9 desapareceu e voltou depois; quando ele falta, a janela OTA só abre pelo toque no painel, porque o firmware bloqueia de propósito qualquer rota HTTP para isso.
+
+### 11.4 PartyLight integrado
+
+O `partylight.py` existia no Pi mas **ninguém importava** — `state.partylight` vinha `null` e o cartão nunca aparecia.
+
+- `lights.py` importa o módulo, tem `state["partylight"]`, `party()` e `party_refresh()`; `app.py` publica `partylight` em `/api/lights` e `/api/panel` e roteia `dev: "partylight"`.
+- Dois bugs corrigidos: `party()` chamava `control_look()` (só calcula, não envia) em vez de `control_async()`; e `party_refresh()` pulava quando `busy` era true, então o `busy` otimista nunca saía. Agora o `busy` vem sempre do módulo e o laço roda a cada 3 s.
+- Verificado no Stick real: ligar 70% → `ok=true, on=true, bri=70, busy=false, scene="controle"`; cor teal → `rgb=[0,180,170]`; padrão club → `pattern="club"`.
+- Site: cartão "JBL PartyLight" com switch, slider, 6 swatches e Fixo/Animado; o switch ligou o Stick.
+- Guition 2.6.16: linha `g6LightRow(r4, ..., "partylight", ...)` em `PanelHome26.h`, mostrando "PartyLight 70%" com a barra preenchida. Layout das luzes comprimido para 4 linhas (124/166/208/250, h=42) e separador em 296.
+- Cada comando leva de 5 a 10 s: o GameHub conecta, envia e solta o Stick para o app da JBL.
+
+### 11.5 Fitas WS2811 múltiplas
+
+`46e6941` transformou o `ws` fixo em lista por id (`ws_list`, `_ws_devices()`, `_ws_state(id)`), com `ws_dev` no `apply()`. A primeira fita continua usando `state["ws"]` para o painel não mudar. Verificado com a fita real: `ok=true, on=true, bri=60, rgb=[0,180,170]`.
+
+Para as outras três fitas, basta preencher `ws_devices` com os MACs; nenhum código novo é necessário.
+
+### 11.6 Verificação desta rodada
+
+- ✅ `python -m unittest discover -s pi/tests`: 209 testes, **10 erros** — todos em `test_consoles`, por falta do módulo `ps5_remoteplay` neste Windows (pré-existentes).
+- ✅ `arduino-cli compile` 2.6.16: 2.268.034 bytes (72%) de flash e 52.312 bytes (15%) de RAM.
+- ✅ Capturas reais de 640×400 em todas as telas citadas, lidas após cada gravação.
+- ✅ Pi `enabled` + `active`, `/api/panel` 200, `/api/lights` publicando `partylight`.
+- ⚠️ O toque físico no vidro foi confirmado pelo dono na 2.6.9 e na 2.6.14, não por medição minha.
+
+### 11.7 Próximos passos sugeridos
+
+1. **Abrir PR** de `codex/guition-v2.6-sala` para `master` (13 commits). O `git push` funciona, mas a criação de PR pelo GitHub App retorna 403 (`Resource not accessible by integration`); é preciso conceder **Contents** e **Pull requests** com escrita em https://github.com/apps/abacusai/installations/select_target.
+2. **Lentidão da interface**: `render_ms` medido em 182–213 ms por quadro. É o próximo alvo depois do toque; medir antes de mudar.
+3. **Três fitas WS2811 restantes**: preencher `ws_devices` com os MACs.
+4. **Teto** segue `ok=false` ("LED do teto não respondeu na rede"), sem relação com o Bluetooth.
+5. **Widgets do Personalizado** e **brilho por cena** continuam pendentes (§10).
 - Gatilhos de evento (jogar/filme) existem no Pi; o firmware ainda não envia o evento.

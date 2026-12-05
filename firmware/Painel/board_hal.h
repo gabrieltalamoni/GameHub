@@ -65,6 +65,15 @@ struct BoardTouch {
   TouchDetail getDetail() { return _current; }
 };
 
+// Um toque é publicado como evento (borda de pressão e de soltura) por uma task
+// própria. Sem isso o render() de ~220 ms bloqueava a leitura do controlador e
+// engolia qualquer toque mais curto que um quadro.
+struct TouchEvent {
+  uint16_t x = 0, y = 0;
+  uint32_t at = 0;
+  bool down = false;
+};
+
 struct BoardSpeaker {
   // No-op: the board has an audio codec on I2S, but this port does not drive it.
   void begin() {}
@@ -104,6 +113,24 @@ struct BoardClass {
 
   bool touchReady() const { return _touchReady; }
 
+  // A fila existe para o laço principal publicar as bordas e para o comando
+  // serial "toque" injetar eventos. Quem lê o controlador é o próprio laço
+  // (update()), como na 2.6.10: a leitura em task separada (2.6.11) deixou o
+  // painel sem toque nenhum no vidro.
+  void startTouchTask() {
+    if (!_touchReady || _touchQ) return;
+    _touchQ = xQueueCreate(32, sizeof(TouchEvent));
+  }
+
+  bool nextTouch(TouchEvent& e) {
+    return _touchQ && xQueueReceive(_touchQ, &e, 0) == pdTRUE;
+  }
+
+  // Diagnóstico pelo USB: injeta um evento na mesma fila do controlador.
+  bool pushTouch(const TouchEvent& e) {
+    return _touchQ && xQueueSend(_touchQ, &e, 0) == pdTRUE;
+  }
+
   // Mount the card. Slot, pins and LDO come from the board variant.
   bool beginSD() {
     return SD_MMC.begin("/sdcard", false);
@@ -118,38 +145,60 @@ struct BoardClass {
     const unsigned long now = millis();
     if (now - _lastPoll < TOUCH_POLL_MS) return;
     _lastPoll = now;
+    _polls++;
 
     uint16_t rx = 0, ry = 0;
     const bool nowPressed = _touch.getTouch(&rx, &ry);
     if (nowPressed) {
-      int tx = (int)rx;
-      int ty = (int)ry - JD9365_UI_INSET;    // panel space -> UI window space
-
-      // A 180-degree flip of the display mirrors both axes of the touch too.
-      if ((display.getRotation() & 3) == 3) {
-        tx = display.width()  - 1 - tx;
-        ty = display.height() - 1 - ty;
-      }
-      // Clamp to the actual UI bounds, including the full-height area.
-      if (tx < 0) tx = 0;
-      if (ty < 0) ty = 0;
-      if (tx > display.width()  - 1) tx = display.width()  - 1;
-      if (ty > display.height() - 1) ty = display.height() - 1;
-
-      Touch._current.x = tx;
-      Touch._current.y = ty;
+      mapPoint(rx, ry, Touch._current.x, Touch._current.y);
+      _rawReads++;
     }
     Touch._current.held = nowPressed;
     Touch._current._pressed = (nowPressed && !_lastTouchState);
-    _lastTouchState = nowPressed;
+    if (nowPressed != _lastTouchState) {
+      TouchEvent e;
+      e.down = nowPressed;
+      e.at   = now;
+      if (nowPressed) {
+        e.x = (uint16_t)Touch._current.x;
+        e.y = (uint16_t)Touch._current.y;
+      }
+      if (_touchQ) xQueueSend(_touchQ, &e, 0);
+      _edges++;
+      _lastTouchState = nowPressed;
+    }
   }
+
+  // Contadores publicados em /api/status para diagnosticar o toque sem adivinhar.
+  uint32_t touchPolls()    const { return _polls; }
+  uint32_t touchRawReads() const { return _rawReads; }
+  uint32_t touchEdges()    const { return _edges; }
 
 private:
   static constexpr unsigned long TOUCH_POLL_MS = 10;
+
+  // Painel -> janela da interface: recorte do topo, espelho de 180 graus e limite.
+  static void mapPoint(uint16_t rx, uint16_t ry, int& tx, int& ty) {
+    tx = (int)rx;
+    ty = (int)ry - JD9365_UI_INSET;
+    if ((display.getRotation() & 3) == 3) {
+      tx = display.width()  - 1 - tx;
+      ty = display.height() - 1 - ty;
+    }
+    if (tx < 0) tx = 0;
+    if (ty < 0) ty = 0;
+    if (tx > display.width()  - 1) tx = display.width()  - 1;
+    if (ty > display.height() - 1) ty = display.height() - 1;
+  }
+
   gsl3680_touch _touch{JC8012_TP_SDA, JC8012_TP_SCL, JC8012_TP_RST, JC8012_TP_INT};
   bool          _touchReady     = false;
   bool          _lastTouchState = false;
   unsigned long _lastPoll       = 0;
+  QueueHandle_t _touchQ         = nullptr;
+  uint32_t      _polls          = 0;
+  uint32_t      _rawReads       = 0;
+  uint32_t      _edges          = 0;
 };
 
 extern BoardClass Board;

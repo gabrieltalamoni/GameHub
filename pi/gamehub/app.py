@@ -361,8 +361,17 @@ def weather_loop():
         time.sleep(1800)
 
 
+def party_loop():
+    """Mantém o resumo do PartyLight atualizado sem abrir conexão BLE."""
+    while True:
+        lights.party_refresh(cfg)
+        time.sleep(3)
+
+
 def lights_out():
-    return {"state": lights.state, "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
+    return {"state": lights.state, "ws_list": lights.ws_list(),
+            "partylight": lights.state.get("partylight"),
+            "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
             "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
             "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status(),
@@ -464,10 +473,14 @@ def api_lights_post():
             return jsonify(lights_out())
         if dev == "all" and "on" in data:
             pc.queue(pc.rgb_cmd(on=data["on"]))
-            partylight.control_async(cfg, on=data["on"])
-        lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
-                     pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
-                     pick(("on", "bri")) if dev in ("all", "ceiling") else None)
+        if dev == "partylight":
+            lights.party(**pick(("on", "bri", "color", "pattern")))
+        else:
+            lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
+                         pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
+                         pick(("on", "bri")) if dev in ("all", "ceiling") else None,
+                         ws_dev=data.get("ws_id"),
+                         party_set=pick(("on", "bri", "color", "pattern")) if dev == "all" else None)
     return jsonify(lights_out())
 
 
@@ -543,7 +556,8 @@ def api_panel():
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
                    "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")},
-                   "partylight": partylight.panel(cfg)},
+                   "partylight": {k: (lights.state.get("partylight") or {}).get(k)
+                                  for k in ("configured", "ok", "on", "bri", "rgb", "pattern", "busy", "err")}},
         "colors": lights.COLORS, "scenes": list(lights.SCENES),
         "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
         "pc": pc.status(cfg), "tv": tv.status(), "playing": playing, "recent": recent,
@@ -941,6 +955,8 @@ def main():
         lambda: cfg["lights"],
         lambda: any(p.get("now_playing") for p in state["profiles"].values()),
         lambda: cfg["display"]["rest_from"] if cfg["display"].get("rest_enabled") else None)).start()
+    lights.party_refresh(cfg)
+    threading.Thread(target=party_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=8080, threaded=True)
 
 
