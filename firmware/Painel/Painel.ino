@@ -2162,7 +2162,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.12\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-03-guition-v2.6.13\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2254,6 +2254,15 @@ void loop() {
       tab=T_PANEL; idleClock=false; lastInteractionAt=millis(); panelOta.enable();
       Serial.println("OTA_CODE="+panelOta.code()); dirty=true;
     } else if(command=="relogio")showIdleClock();
+    else if(command.startsWith("toque ")) {
+      int sp=command.indexOf(' ',6);
+      if(sp>6) {
+        TouchEvent d; d.x=(uint16_t)command.substring(6,sp).toInt(); d.y=(uint16_t)command.substring(sp+1).toInt();
+        d.at=millis(); d.down=true;
+        TouchEvent u=d; u.at=millis()+80; u.down=false;
+        Serial.println(Board.pushTouch(d)&&Board.pushTouch(u)?"TOQUE_INJETADO":"FILA_CHEIA");
+      }
+    }
     else if(command.startsWith("aba ")) { idleClock=false; lastInteractionAt=millis(); tab=(Tab)constrain(command.substring(4).toInt(),0,T_COUNT-1); if(tab==T_JOGOS)tab=T_HOME; confirmKey="";dirty=true; }
     else if(command.startsWith("consumo ")) { historyEnergy=command.substring(8).toInt()!=0; dirty=true; }
     else if(command=="ui 25") setUi26(false);

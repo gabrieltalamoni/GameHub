@@ -127,6 +127,11 @@ struct BoardClass {
     return _touchQ && xQueueReceive(_touchQ, &e, 0) == pdTRUE;
   }
 
+  // Diagnóstico pelo USB: injeta um evento na mesma fila do controlador.
+  bool pushTouch(const TouchEvent& e) {
+    return _touchQ && xQueueSend(_touchQ, &e, 0) == pdTRUE;
+  }
+
   // Mount the card. Slot, pins and LDO come from the board variant.
   bool beginSD() {
     return SD_MMC.begin("/sdcard", false);
