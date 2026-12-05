@@ -364,7 +364,7 @@ def party_loop():
     """Mantém o resumo do PartyLight atualizado sem abrir conexão BLE."""
     while True:
         lights.party_refresh(cfg)
-        time.sleep(60)
+        time.sleep(3)
 
 
 def lights_out():

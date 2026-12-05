@@ -336,9 +336,11 @@ def party(on=None, bri=None, color=None, pattern=None):
         st.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
         return st
     try:
-        look = partylight.control_look(on=on, rgb=COLORS.get(color) if isinstance(color, str) else color,
-                                       bri=bri, pattern=pattern)
-        st.update(look, configured=True, err="")
+        # control_async calcula o visual E envia pelo Bluetooth numa thread própria.
+        look = partylight.control_async(_cfg, on=on, bri=bri,
+                                        rgb=COLORS.get(color) if isinstance(color, str) else color,
+                                        pattern=pattern)
+        st.update(look, configured=True, ok=True, err="", busy=True)
         st["at"] = int(time.time())
     except Exception as e:
         st.update(ok=False, err="PartyLight não respondeu no Bluetooth")
@@ -350,7 +352,14 @@ def party_refresh(cfg=None):
     """Atualiza o resumo do Stick para o painel (não abre conexão)."""
     try:
         st = state["partylight"]
-        st.update(partylight.panel(cfg or _cfg))
+        fresh = partylight.panel(cfg or _cfg)
+        # busy vem sempre do módulo: é ele quem termina o envio. Sem isso o
+        # estado otimista de party() nunca sairia de "Enviando...".
+        st["busy"] = bool(fresh.get("busy"))
+        if st["busy"]:
+            st["configured"] = fresh.get("configured", st.get("configured"))
+            return st
+        st.update(fresh)
         st["at"] = int(time.time())
     except Exception as e:
         log.warning("PartyLight status: %s", e or type(e).__name__)
