@@ -3,6 +3,7 @@
 #
 # Mesa e teto: controladores Magic Home, pela rede local (TCP 5577).
 # WS2811 (mesa direita): controlador SP110E, por Bluetooth (dongle USB).
+# JBL PartyLight Stick: BLE proprietário, em partylight.py (adaptador separado).
 # Brilho aqui é sempre 0-100.
 
 import asyncio
@@ -10,6 +11,8 @@ import logging
 import socket
 import threading
 import time
+
+import partylight
 
 log = logging.getLogger("gamehub")
 
@@ -29,7 +32,9 @@ SCENES = {
 
 state = {"ceiling": {"configured": False, "ok": False, "on": False, "bri": 0, "err": "", "at": 0},
          "cob": {"ok": False, "on": False, "bri": 0, "err": "", "at": 0},
-         "ws": {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0}}
+         "ws": {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0},
+         "partylight": {"configured": False, "ok": True, "on": False, "bri": 60, "rgb": [255, 140, 40],
+                        "pattern": "freeze", "scene": "", "busy": False, "err": ""}}
 _cfg = {}
 
 
@@ -297,7 +302,7 @@ def ws(on=None, bri=None, color=None, dev=None):
 #  Cenas, regras automáticas e laço de fundo
 # ---------------------------------------------------------------------------
 
-def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None):
+def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=None):
     """Executa os controladores de rede em paralelo, sem esperar pelo Bluetooth."""
     threads = []
     for function, settings in ((cob, cob_set), (ceiling, ceiling_set)):
@@ -305,6 +310,10 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None):
             thread = threading.Thread(target=function, kwargs=settings)
             threads.append(thread)
             thread.start()
+    if party_set:
+        thread = threading.Thread(target=party, kwargs=party_set)
+        threads.append(thread)
+        thread.start()
     try:
         if ws_set:
             if ws_dev:
@@ -318,6 +327,34 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None):
 
 
 on_scene = None      # o app.py liga aqui o que mais muda junto com a cena (LEDs do PC)
+
+
+def party(on=None, bri=None, color=None, pattern=None):
+    """Controla o JBL PartyLight Stick. Sem adaptador separado, devolve o motivo."""
+    st = state["partylight"]
+    if not st.get("configured"):
+        st.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
+        return st
+    try:
+        look = partylight.control_look(on=on, rgb=COLORS.get(color) if isinstance(color, str) else color,
+                                       bri=bri, pattern=pattern)
+        st.update(look, configured=True, err="")
+        st["at"] = int(time.time())
+    except Exception as e:
+        st.update(ok=False, err="PartyLight não respondeu no Bluetooth")
+        log.warning("PartyLight: %s", e or type(e).__name__)
+    return st
+
+
+def party_refresh(cfg=None):
+    """Atualiza o resumo do Stick para o painel (não abre conexão)."""
+    try:
+        st = state["partylight"]
+        st.update(partylight.panel(cfg or _cfg))
+        st["at"] = int(time.time())
+    except Exception as e:
+        log.warning("PartyLight status: %s", e or type(e).__name__)
+    return state["partylight"]
 
 
 def scene(name):

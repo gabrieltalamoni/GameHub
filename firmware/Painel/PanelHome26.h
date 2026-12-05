@@ -515,16 +515,20 @@ static void drawHome26() {
   g6Sep(884, 82, 1, 491);
 
   g26Text("Iluminação", 912, 100, F26_B28, G6_TEXT, 330, middle_left);
-  const int r1[4] = {914, 124, 338, 60}, s1[4] = {972, 152, 231, 30}, c1[4] = {1204, 132, 46, 44};
-  const int r2[4] = {914, 184, 338, 57}, s2[4] = {972, 212, 231, 28}, c2[4] = {1204, 190, 46, 44};
-  const int r3[4] = {914, 241, 338, 45}, s3[4] = {972, 259, 231, 27}, c3[4] = {1204, 243, 46, 42};
+  const int r1[4] = {914, 124, 338, 42}, s1[4] = {972, 142, 231, 22}, c1[4] = {1204, 128, 46, 36};
+  const int r2[4] = {914, 166, 338, 42}, s2[4] = {972, 184, 231, 22}, c2[4] = {1204, 170, 46, 36};
+  const int r3[4] = {914, 208, 338, 42}, s3[4] = {972, 226, 231, 22}, c3[4] = {1204, 212, 46, 36};
+  const int r4[4] = {914, 250, 338, 42}, s4[4] = {972, 268, 231, 22}, c4[4] = {1204, 254, 46, 36};
   uint32_t ws = (D.wsR || D.wsG || D.wsB) ? (((uint32_t)D.wsR << 16) | ((uint32_t)D.wsG << 8) | (uint32_t)D.wsB) : G6_CYAN;
+  uint32_t party = (D.partyR || D.partyG || D.partyB) ? (((uint32_t)D.partyR << 16) | ((uint32_t)D.partyG << 8) | (uint32_t)D.partyB) : G6_YEL;
   g6LightRow(r1, s1, c1, "Consoles", "cob", gh26icon::gamepad_34, true, D.cobOk, D.cobOn, D.cobBri, G6_CONSOLE_W);
   g6LightRow(r2, s2, c2, "Mesa PC", "ws", gh26icon::monitor_34, true, D.wsOk, D.wsOn, D.wsBri, ws);
   g6LightRow(r3, s3, c3, "LED teto", "ceiling", gh26icon::ceiling_34, D.ceilingConfigured, D.ceilingOk, D.ceilingOn,
              D.ceilingBri, G6_CEILING_W);
-  g6Sep(912, 289, 340, 1);
-  g26Text("Equipamentos", 912, 309, F26_B28, G6_TEXT, 330, middle_left);
+  g6LightRow(r4, s4, c4, "PartyLight", "partylight", gh26icon::sun_40, D.partyConfigured, D.partyOk, D.partyOn,
+             D.partyBri, party);
+  g6Sep(912, 296, 340, 1);
+  g26Text("Equipamentos", 912, 312, F26_B28, G6_TEXT, 330, middle_left);
   drawEquipment26();
   drawInfoStrip26();
   drawScenes26();
