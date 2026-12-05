@@ -178,7 +178,14 @@ private:
         TouchEvent e;
         e.down = now;
         e.at   = millis();
-        if (now) mapPoint(rx, ry, (int&)e.x, (int&)e.y);
+        if (now) {
+          // mapPoint escreve int: usar temporários evita sobrescrever e.at,
+          // que fica colado em x/y no struct (uint16_t).
+          int tx = 0, ty = 0;
+          mapPoint(rx, ry, tx, ty);
+          e.x = (uint16_t)tx;
+          e.y = (uint16_t)ty;
+        }
         xQueueSend(_touchQ, &e, 0);
         last = now;
       }
