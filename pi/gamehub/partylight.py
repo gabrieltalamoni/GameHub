@@ -377,7 +377,7 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
             result = {"id": ident["id"], "address": ident["address"], "ok": False, "verified": None}
             # Uma barra que estoura o tempo não pode ficar acesa enquanto as
             # outras apagam: tentar de novo, sozinha, antes de desistir.
-            for attempt in range(2):
+            for attempt in range(3):
                 try:
                     client = await _connect_target(adapter, device, ident, read_info=False)
                     for frame in frames:
@@ -403,8 +403,19 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
                 except Exception as e:
                     result["err"] = str(e) or type(e).__name__
                     await _drop()
-                    if attempt == 0:
+                    if attempt < 2:
+                        # O endereço BLE do stick rotaciona: o que veio do scan
+                        # pode não existir mais. Renovar antes de tentar de novo.
                         await asyncio.sleep(1.0)
+                        try:
+                            fresh = await _discover(adapter, preferred)
+                            for dev2, id2 in fresh:
+                                if id2["id"] == ident["id"]:
+                                    device, ident = dev2, id2
+                                    result["address"] = id2["address"]
+                                    break
+                        except Exception:
+                            pass
             results.append(result)
             state["power_results"] = list(results)
             await _drop()
@@ -486,7 +497,7 @@ def apply_look(cfg, look, label, tries=3):
                         success = _run(_power_all(look, adapter, preferred, allowed, expected),
                                        timeout=180)
                         if not success:
-                            state.update(ok=False, on=True, err="PartyLight: operação parcial; consulte o resultado de cada barra",
+                            state.update(ok=False, on=look["on"], err="PartyLight: operação parcial; consulte o resultado de cada barra",
                                          at=int(time.time()), scene=label)
                             return state
                     else:
@@ -569,9 +580,13 @@ async def _inspect(adapter, preferred):
         obs = state["observed"]
         state["verified"] = None
         if "rgb" in obs:
-            state["on"] = any(obs["rgb"])
-            if state["on"]:
-                state["rgb"] = obs["rgb"]
+            # Uma barra só não decide o estado do grupo: depois de uma operação
+            # parcial, a leitura de uma barra acesa não pode reverter o "apagado".
+            partial = any(not r.get("ok") for r in (state.get("power_results") or []))
+            if not partial:
+                state["on"] = any(obs["rgb"])
+                if state["on"]:
+                    state["rgb"] = obs["rgb"]
         for k in ("bri", "pattern", "speed", "rear"):
             if obs.get(k) is not None and (k != "pattern" or state["on"]):
                 state[k] = obs[k]

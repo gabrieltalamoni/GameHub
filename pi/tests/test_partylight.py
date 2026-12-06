@@ -268,7 +268,7 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(ok)
         # A barra que falha é tentada de novo sozinha antes de desistir, para não
         # ficar acesa enquanto as outras apagam.
-        self.assertEqual(touched, ["0", "1", "1", "2"])
+        self.assertEqual(touched, ["0", "1", "1", "1", "2"])
         self.assertEqual(partylight.state["power_results"][-1]["missing"], 1)
 
     def test_desligamento_usa_operacao_de_grupo(self):
