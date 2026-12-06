@@ -357,10 +357,23 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
     if _idle is not None:
         _idle.cancel()
     await _drop()
+    previous = {item["id"] for item in state.get("devices", []) if item.get("id")}
     state.update(power_results=[], observed={}, verified=None)
-    candidates = await _discover(adapter, preferred)
-    if allowed:
-        candidates = [(d, i) for d, i in candidates if i["id"] in allowed]
+    # Uma busca de 5 s pode ver só parte do grupo. Unir anúncios por identidade
+    # antes de começar a apagar, inclusive os vistos em buscas anteriores.
+    target = max(expected, len(allowed), len(previous))
+    # O ID do anúncio ajuda a encontrar candidatos, mas só o serial lido via
+    # GATT identifica definitivamente uma barra. Não eliminar MACs rotativos
+    # de buscas diferentes antes dessa leitura.
+    by_address = {}
+    for _ in range(3):
+        for device, ident in await _discover(adapter, preferred):
+            if not allowed or ident["id"] in allowed:
+                by_address[ident["address"]] = (device, ident)
+        if len(by_address) >= target and by_address:
+            break
+    candidates = list(by_address.values())
+    state["devices"] = [ident for _, ident in candidates]
     if not candidates:
         raise OSError("Nenhum PartyLight Stick do grupo anunciou")
     results = []
@@ -376,6 +389,8 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
         seen = set()
         for device, ident in candidates:
             result = {"id": ident["id"], "address": ident["address"], "ok": False, "verified": None}
+            serial = ""
+            duplicate = False
             # Uma barra que estoura o tempo não pode ficar acesa enquanto as
             # outras apagam: tentar de novo, sozinha, antes de desistir.
             for attempt in range(3):
@@ -392,26 +407,16 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
                     except (OSError, ValueError, asyncio.TimeoutError):
                         pass
                     if serial and serial in seen:
-                        result["err"] = "Endereço reapontou para barra já comandada"
+                        # Outro MAC da mesma barra; já recebeu o comando.
+                        duplicate = True
                         await _drop()
-                        if attempt < 2:
-                            await asyncio.sleep(1.0)
-                            try:
-                                fresh = await _discover(adapter, preferred)
-                                for dev2, id2 in fresh:
-                                    if id2["id"] == ident["id"]:
-                                        device, ident = dev2, id2
-                                        result["address"] = id2["address"]
-                                        break
-                            except Exception:
-                                pass
-                        continue
-                    if serial:
-                        seen.add(serial)
+                        break
                     for frame in frames:
                         await _protocol.request(client, frame)
                         await asyncio.sleep(0.15)
                     result["ok"] = True
+                    if serial:
+                        seen.add(serial)
                     result.pop("err", None)
                     try:
                         observed = decode_light(await _protocol.request(client, encode(0x31), 0x32))
@@ -444,10 +449,12 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
                                     break
                         except Exception:
                             pass
+            if duplicate:
+                continue
             results.append(result)
             state["power_results"] = list(results)
             await _drop()
-        missing = max(0, (len(allowed) if allowed else expected) - len(candidates))
+        missing = max(0, target - len(results)) if target else 0
         if missing:
             results.append({"ok": False, "verified": None, "missing": missing,
                             "err": "Barras esperadas não encontradas"})
