@@ -375,32 +375,39 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
         frames = look_frames(direct)
         for device, ident in candidates:
             result = {"id": ident["id"], "address": ident["address"], "ok": False, "verified": None}
-            try:
-                client = await _connect_target(adapter, device, ident, read_info=False)
-                for frame in frames:
-                    await _protocol.request(client, frame)
-                    await asyncio.sleep(0.15)
-                result["ok"] = True
+            # Uma barra que estoura o tempo não pode ficar acesa enquanto as
+            # outras apagam: tentar de novo, sozinha, antes de desistir.
+            for attempt in range(2):
                 try:
-                    observed = decode_light(await _protocol.request(client, encode(0x31), 0x32))
-                    result["observed"] = observed
-                    desired = list(direct["rgb"]) if direct["on"] else [0, 0, 0]
-                    result["verified"] = observed.get("rgb") == desired
-                    if not direct["on"]:
-                        result["verified"] &= observed.get("rear") is False
-                    elif direct.get("rear") is not None:
-                        result["verified"] &= observed.get("rear") == direct["rear"]
-                    if result["verified"] is False:
-                        result["ok"] = False
-                        result["err"] = "Estado reportado diferente"
-                except (OSError, ValueError, asyncio.TimeoutError):
-                    result["err"] = "ACK recebido; leitura não disponível"
-            except Exception as e:
-                result["err"] = str(e) or type(e).__name__
-            finally:
-                results.append(result)
-                state["power_results"] = list(results)
-                await _drop()
+                    client = await _connect_target(adapter, device, ident, read_info=False)
+                    for frame in frames:
+                        await _protocol.request(client, frame)
+                        await asyncio.sleep(0.15)
+                    result["ok"] = True
+                    result.pop("err", None)
+                    try:
+                        observed = decode_light(await _protocol.request(client, encode(0x31), 0x32))
+                        result["observed"] = observed
+                        desired = list(direct["rgb"]) if direct["on"] else [0, 0, 0]
+                        result["verified"] = observed.get("rgb") == desired
+                        if not direct["on"]:
+                            result["verified"] &= observed.get("rear") is False
+                        elif direct.get("rear") is not None:
+                            result["verified"] &= observed.get("rear") == direct["rear"]
+                        if result["verified"] is False:
+                            result["ok"] = False
+                            result["err"] = "Estado reportado diferente"
+                    except (OSError, ValueError, asyncio.TimeoutError):
+                        result["err"] = "ACK recebido; leitura não disponível"
+                    break
+                except Exception as e:
+                    result["err"] = str(e) or type(e).__name__
+                    await _drop()
+                    if attempt == 0:
+                        await asyncio.sleep(1.0)
+            results.append(result)
+            state["power_results"] = list(results)
+            await _drop()
         missing = max(0, (len(allowed) if allowed else expected) - len(candidates))
         if missing:
             results.append({"ok": False, "verified": None, "missing": missing,
