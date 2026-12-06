@@ -13,7 +13,7 @@ As duas barras aceitaram conexões simultâneas e reproduziram cor, efeitos, bri
 - Escrita sem resposta ATT (0x52), como capturado no JBL ONE. Esperar ACK proprietário correspondente; ACK não garante mudança visual.
 - Quadro: AA, opcode, comprimento de payload (1 byte), payload. SET contém byte inicial 00 seguido de TLVs (tag, tamanho, valor); resposta de consulta contém status 00 seguido de TLVs.
 - Anúncio observado: Legacy, nome JBL PartyLight Stick, fabricante 0x0ECB, primeiros bytes 09 21 (PID 2109), UUID anunciado FDDF. Os endereços BLE mudam quando reiniciados; nunca fixar MAC. Bytes 9–11 do manufacturer data são um candidato a identificação estável, não uma identidade garantida. A identidade de produto pode ser confirmada pelo serial em AA11/AA12.
-- Descobrir dispositivos quando precisar conectar ou ao solicitar busca. Uma conexão por vez para o grupo, priorizando ID opcional e sinal, com fallback para outra barra. Espera inicial 2,5 s, reutilização por 180 s, fila de comandos, releitura de estado e nova busca após falha. Não abre conexão a cada consulta HTTP.
+- Descobrir dispositivos quando precisar conectar ou ao solicitar busca. Uma conexão por vez para o grupo, priorizando ID opcional e sinal, com fallback para outra barra. Ligar a partir do estado apagado e apagar percorrem todas as barras descobertas, sequencialmente. Espera inicial 2,5 s, reutilização por 180 s, fila de comandos, releitura de estado e nova busca após falha. Não abre conexão a cada consulta HTTP.
 - Não é necessário Bluetooth Extended Advertising para o controle GATT já demonstrado. UGREEN CM748 (BARROT VID 33FA PID 0010) no Windows declarou BLE sim, Extended Advertising não; não selecionado automaticamente. Manter a exclusão automática do Realtek 0bda (conflito com fita/rede). O Pi 3B apresentou throttled=0x50005: tensão baixa e throttling atuais e históricos. Resolver alimentação em etapa separada; não adicionar dongle ou reiniciar como teste automático.
 
 ## Mapa de comandos (hex)
@@ -56,6 +56,20 @@ API POST /api/lights:
 - {"dev":"partylight","rear":true,"sound":false,"auracast":false}
 - {"dev":"partylight","refresh":true}
 
-Configuração raiz opcional de /var/lib/gamehub/config.json: partylight (true/false), partylight_adapter (hciN ou vazio para automático), partylight_preferred_id (seis dígitos hex ou vazio). Não editar credenciais/instalação existente. Guition mantém campos anteriores de /api/panel, sem novo firmware; opções adicionais ficam no site/API. Cenas e apagar tudo integram o grupo.
+Configuração raiz opcional de /var/lib/gamehub/config.json: partylight (true/false), partylight_adapter (hciN ou vazio para automático), partylight_preferred_id (seis dígitos hex ou vazio), partylight_ids (lista opcional de IDs autorizados) e partylight_expected_count (quantidade esperada, 0 = sem mínimo). Não editar credenciais/instalação existente. Guition mantém campos anteriores de /api/panel, sem novo firmware; opções adicionais ficam no site/API. Cenas e apagar tudo integram o grupo.
 
 Validação: testes de quadros, parser, identificação, ACK/timeout, fila/conexão e API com simulação; sintaxe Python e JavaScript. Validar fisicamente em uma barra, depois duas e quatro, quando o proprietário voltar aos testes. Não fazer ajustes adicionais no hardware nesta rodada.
+
+## Correção de apagar o grupo (revisão 2)
+
+Relato físico do proprietário: ao mandar apagar no GameHub anterior, só a principal apagava. Logo, o estado preto não deve ser tratado como alteração propagada. No novo driver, desligar visualmente significa descobrir as barras, abrir e liberar uma sessão GATT por aparelho, enviar freeze + RGB preto + luz traseira desligada e consultar AA31. A frente e a traseira permanecem apagadas sem cortar energia. Ao acender novamente, a operação também percorre as barras, para não depender da propagação a unidades que estavam apagadas. A última operação de energia publica resultados por dispositivo, total aceito e ausências esperadas. Se uma barra falhar, as outras são atendidas; a API não declara o grupo apagado quando a operação falha parcialmente. ACK sem leitura é distinguido da confirmação de estado. Não pressupor que as quatro foram alcançadas quando apenas duas anunciaram. A validação física desta correção está pendente.
+
+Para instalar, use o pacote de atualização e o instalador local no Pi. O instalador verifica se o patch aplica à base original ou à revisão anterior; se houver divergência, não sobrescreve arquivos. Efetua backup, valida sintaxe/testes, reinicia somente o serviço gamehub e restaura os arquivos se a verificação HTTP falhar.
+
+## Revisão 3 — GameHub + Guition
+
+O Pi foi atualizado com sucesso em 06/12/2026, após normalizar as quebras CRLF nas cópias temporárias do instalador (os quatro arquivos originais correspondiam à base GitHub). 26 testes do driver/API de iluminação e 8 do contrato de painel passaram diretamente no Raspberry Pi. Serviço e API HTTP respondendo. Backup da instalação anterior: /opt/gamehub-backup-partylight-v3-20261206-014844. A validação física das quatro barras, especialmente apagamento e reacendimento individual sequencial, continua pendente.
+
+O endpoint /api/panel mantém os campos anteriores e acrescenta lights.partylight.controls_version=2, speed, rear, sound, auracast, verified, detected, power_total, power_ok e power_missing. A versão 2.6.16 continua compatível. Código de interface 2.6.17 preparado em firmware/Painel/Model.h e Painel.ino: botão Mais controles dentro de Iluminação, 20 efeitos, três canais RGB com aplicação explícita, brilho, velocidade, opções e resultado de grupo. Não muda a Home, o número de abas nem outros controles. Testes simulados C++ confirmaram comandos JSON e áreas de toque em 1206/1280 px. Compilação real ESP32-P4, renderização física e OTA pendentes; não declarar como instaladas.
+
+Não publicar dados de capturas Bluetooth, arquivos APK/firmware proprietários, números de série, MACs, chaves ou configurações privadas. Ver PARTYLIGHT-HANDOFF-2026-12-06.md para a transferência técnica.

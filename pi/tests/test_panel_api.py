@@ -77,6 +77,19 @@ class PanelAPITests(unittest.TestCase):
         self.assertIn('temperatures',result['home_charts'])
         self.assertIn('energy_today',result['home_charts'])
 
+    def test_partylight_controles_avancados_e_resumo_sem_enderecos(self):
+        self.namespace["lights"].state["partylight"] = {
+            "configured": True, "ok": False, "on": True, "speed": 40,
+            "rear": False, "sound": True, "auracast": None,
+            "devices": [{"address": "privado"}] * 2,
+            "power_results": [{"ok": True, "address": "privado"}, {"ok": False}, {"missing": 2}],
+        }
+        p = self.namespace["api_panel"]()["lights"]["partylight"]
+        self.assertEqual(p["controls_version"], 2)
+        self.assertEqual((p["speed"], p["rear"], p["sound"], p["auracast"]), (40, False, True, None))
+        self.assertEqual((p["detected"], p["power_total"], p["power_ok"], p["power_missing"]), (2, 2, 1, 2))
+        self.assertNotIn("privado", str(p))
+
     def test_falha_tuya_preserva_horario_sem_confundir_com_pi_conectado(self):
         self.namespace['tuya'].state.update(ok=False,at=123)
         result=self.namespace['api_panel']()

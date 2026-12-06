@@ -36,6 +36,7 @@ state = {"ceiling": {"configured": False, "ok": False, "on": False, "bri": 0, "e
          "partylight": {"configured": False, "ok": True, "on": False, "bri": 60, "rgb": [255, 140, 40],
                         "pattern": "freeze", "scene": "", "busy": False, "err": ""}}
 _cfg = {}
+_party_cfg = {}
 
 
 def _pct(v):
@@ -333,38 +334,35 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=No
 on_scene = None      # o app.py liga aqui o que mais muda junto com a cena (LEDs do PC)
 
 
-def party(on=None, bri=None, color=None, pattern=None):
-    """Controla o JBL PartyLight Stick. Sem adaptador separado, devolve o motivo."""
+def party(on=None, bri=None, color=None, pattern=None, speed=None, rear=None,
+          sound=None, auracast=None, refresh=False, cfg=None):
+    """Controle do grupo de PartyLight; preserva o contrato da Guition."""
+    config = _party_cfg if cfg is None else cfg
     st = state["partylight"]
-    if not st.get("configured"):
-        st.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
+    if not partylight.panel(config)["configured"]:
+        st.update(configured=False, ok=False, err="Sem adaptador Bluetooth compatível para o PartyLight")
         return st
     try:
-        # control_async calcula o visual E envia pelo Bluetooth numa thread própria.
-        look = partylight.control_async(_cfg, on=on, bri=bri,
-                                        rgb=COLORS.get(color) if isinstance(color, str) else color,
-                                        pattern=pattern)
-        st.update(look, configured=True, ok=True, err="", busy=True)
-        st["at"] = int(time.time())
-    except Exception as e:
-        st.update(ok=False, err="PartyLight não respondeu no Bluetooth")
-        log.warning("PartyLight: %s", e or type(e).__name__)
+        if refresh:
+            partylight.refresh_async(config)
+        else:
+            partylight.control_async(config, on=on, bri=bri,
+                                     rgb=COLORS.get(color) if isinstance(color, str) else color,
+                                     pattern=pattern, speed=speed, rear=rear, sound=sound, auracast=auracast)
+        st.update(partylight.panel(config))
+    except (TypeError, ValueError) as e:
+        st.update(ok=False, err="Parâmetro PartyLight inválido")
+        log.warning("PartyLight: %s", e)
     return st
 
 
 def party_refresh(cfg=None):
-    """Atualiza o resumo do Stick para o painel (não abre conexão)."""
+    """Atualiza o resumo sem abrir BLE; usa a configuração raiz nas cenas."""
+    global _party_cfg
+    if cfg is not None:
+        _party_cfg = cfg
     try:
-        st = state["partylight"]
-        fresh = partylight.panel(cfg or _cfg)
-        # busy vem sempre do módulo: é ele quem termina o envio. Sem isso o
-        # estado otimista de party() nunca sairia de "Enviando...".
-        st["busy"] = bool(fresh.get("busy"))
-        if st["busy"]:
-            st["configured"] = fresh.get("configured", st.get("configured"))
-            return st
-        st.update(fresh)
-        st["at"] = int(time.time())
+        state["partylight"].update(partylight.panel(_party_cfg))
     except Exception as e:
         log.warning("PartyLight status: %s", e or type(e).__name__)
     return state["partylight"]

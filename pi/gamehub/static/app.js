@@ -616,6 +616,16 @@ async function drawLights() {
     const [k, v] = b.dataset.party.split(":");
     setLights({ dev: "partylight", ...(k === "on" ? { on: v === "1" } : { [k]: v, on: true }) }, b);
   });
+  root.querySelectorAll("[data-partyflag]").forEach(b => b.onclick = () =>
+    setLights({dev: "partylight", [b.dataset.partyflag]: b.dataset.value === "1"}, b));
+  const pr = $("[data-partyrefresh]", root);
+  if (pr) pr.onclick = () => setLights({dev: "partylight", refresh: true}, pr);
+  const pe = $("[data-partypattern]", root);
+  if (pe) pe.onchange = () => setLights({dev: "partylight", pattern: pe.value, on: true});
+  const pc = $("[data-partyrgb]", root);
+  if (pc) pc.onchange = () => setLights({dev: "partylight", color: [1, 3, 5].map(i => parseInt(pc.value.slice(i, i + 2), 16)), on: true});
+  const pv = $("[data-partyspeed]", root);
+  if (pv) pv.onchange = () => setLights({dev: "partylight", speed: +pv.value, on: true});
   const pl = $("[data-partybri]", root);
   if (pl) pl.onchange = () => setLights({ dev: "partylight", bri: +pl.value, on: true });
   if (L.partylight?.busy) setTimeout(() => { if (!lightsBusy && $("#lights [data-partybri]")) { L = null; drawLights(); } }, 4000);
@@ -625,18 +635,37 @@ async function drawLights() {
 
 function partyHTML(P) {
   if (!P || !P.configured) return "";
-  const rgb = (P.rgb || [255, 140, 40]).join(",");
+  const channels = P.rgb || [255, 140, 40];
+  const rgb = channels.join(",");
+  const hex = "#" + channels.map(c => Number(c).toString(16).padStart(2, "0")).join("");
+  const effects = P.patterns || {freeze: "Congelar", neon: "Neon"};
+  const count = (P.devices || []).length;
+  const flag = (k, label) => `<button class="big${P[k] === true ? " on" : ""}" data-partyflag="${k}"
+    data-value="${P[k] === true ? 0 : 1}">${label}: ${P[k] == null ? "—" : P[k] ? "Sim" : "Não"}</button>`;
   const st = P.busy ? "Enviando pelo Bluetooth..." : P.ok === false ? `<span style="color:var(--err)">${esc(P.err)}</span>`
-    : P.on ? `Aceso · ${P.bri}% · ${P.pattern === "freeze" ? "fixo" : "animado"}` : "Apagado";
+    : P.on ? `Aceso · ${P.bri}% · ${esc(effects[P.pattern] || P.pattern || "—")}` : "Apagado";
+  const power = P.power_results || [];
+  const total = power.filter(p => !p.missing).length;
+  const accepted = power.filter(p => p.ok).length;
+  const missing = power.reduce((n, p) => n + (p.missing || 0), 0);
+  const powerStatus = power.length ? `${accepted}/${total} barras aceitaram a última operação de ligar/apagar${missing ? "; " + missing + " não encontrada(s)" : ""}.` : "";
+  const readback = P.verified === true ? "Estado da barra consultada confirmado"
+    : P.verified === false ? "Estado reportado diverge do comando" : "Sem confirmação de leitura do último comando";
   return `<div class="lamp${P.on ? " lit" : ""}" style="--glow:${rgb}">
-      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight</b><small>Bluetooth · ${st}</small></div>
+      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight · Grupo</b><small>Bluetooth · ${st}</small></div>
         <button class="sw${P.on ? " on" : ""}" data-party="on:${P.on ? 0 : 1}" aria-label="ligar PartyLight"></button></div>
-      <input type="range" min="3" max="100" value="${P.bri || 60}" data-partybri>
+      <label>Brilho · ${P.bri ?? 60}% <input type="range" min="3" max="100" value="${P.bri ?? 60}" data-partybri></label>
       <div class="swatches">${Object.entries(L.colors).map(([k, v]) =>
-        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-party="color:${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"></button>`).join("")}</div>
-      <div class="allbtns"><button class="big${P.pattern === "freeze" ? " on" : ""}" data-party="pattern:freeze">Fixo</button>
-        <button class="big${P.pattern !== "freeze" ? " on" : ""}" data-party="pattern:club">Animado</button></div>
-      <small class="dim">Cada comando leva de 5 a 10 s: o GameHub conecta, envia e solta o Stick para o app da JBL.</small>
+        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-party="color:${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"></button>`).join("")}
+        <input type="color" value="${hex}" data-partyrgb aria-label="Cor personalizada"></div>
+      <label>Efeito <select data-partypattern>${Object.entries(effects).map(([k, v]) =>
+        `<option value="${esc(k)}"${k === P.pattern ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+      <label>Velocidade · ${P.speed ?? "—"} <input type="range" min="0" max="100" value="${P.speed ?? 50}" data-partyspeed></label>
+      <div class="allbtns">${flag("rear", "Luz traseira")}${flag("sound", "Reagir ao som")}${flag("auracast", "Auracast")}</div>
+      <div class="allbtns"><button class="big" data-partyrefresh>Buscar barras e consultar</button></div>
+      <small class="dim">${P.scan_at ? count + " barra(s) detectada(s) na última busca. " : "Nenhuma busca concluída. "}
+        ${P.active ? "Última barra: " + esc(P.active.serial || P.active.id || P.active.name) + (P.active.firmware ? " · FW " + esc(P.active.firmware) : "") + ". " : ""}
+        ${esc(powerStatus)} ${esc(readback)}. Controle sincronizado; conexão liberada após 3 min de inatividade.</small>
     </div>`;
 }
 

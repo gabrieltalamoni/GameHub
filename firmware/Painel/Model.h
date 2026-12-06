@@ -60,6 +60,9 @@ struct PanelData {
   bool wsOk = false, wsOn = false; int wsBri = 0; int wsR = 0, wsG = 0, wsB = 0;
   bool partyConfigured = false, partyOk = false, partyOn = false, partyBusy = false, partyAnim = false;
   int partyBri = 0, partyR = 0, partyG = 0, partyB = 0;
+  int partyControlsVersion = 0, partySpeed = -1, partyRear = -1, partySound = -1, partyAuracast = -1, partyVerified = -1;
+  int partyDetected = 0, partyPowerTotal = 0, partyPowerOk = 0, partyPowerMissing = 0;
+  String partyPattern, partyErr;
   std::vector<Color> colors;
   std::vector<Tuya> tuya;
   bool pcOnline = false, pcWaking = false; String pcName;

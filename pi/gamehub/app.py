@@ -466,15 +466,11 @@ def api_lights_post():
         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
         dev = data.get("dev", "all")
         if dev == "partylight":
-            color = data.get("color")
-            rgb = lights.COLORS.get(color) if isinstance(color, str) else None
-            partylight.control_async(cfg, on=data.get("on"), rgb=rgb, bri=data.get("bri"), pattern=data.get("pattern"))
-            return jsonify(lights_out())
-        if dev == "all" and "on" in data:
-            pc.queue(pc.rgb_cmd(on=data["on"]))
-        if dev == "partylight":
-            lights.party(**pick(("on", "bri", "color", "pattern")))
+            lights.party(cfg=cfg, **(pick(("on", "bri", "color", "pattern", "speed",
+                                          "rear", "sound", "auracast", "refresh")) or {}))
         else:
+            if dev == "all" and "on" in data:
+                pc.queue(pc.rgb_cmd(on=data["on"]))
             lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
                          pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
                          pick(("on", "bri")) if dev in ("all", "ceiling") else None,
@@ -540,6 +536,14 @@ def api_panel():
             tuya_sw.append({"id": d["id"], "code": "", "name": d["name"], "on": bool(d["on"]), "light": d["light"]})
     tuya_sw = tuya_sw[:8]
     cob, ws = lights.state["cob"], lights.state["ws"]
+    party = lights.state.get("partylight") or {}
+    power_results = party.get("power_results") or []
+    party_panel = {k: party.get(k) for k in ("configured", "ok", "on", "bri", "rgb", "pattern", "busy", "err",
+                                             "speed", "rear", "sound", "auracast", "verified")}
+    party_panel.update(controls_version=2, detected=len(party.get("devices") or []),
+                       power_total=sum(not r.get("missing") for r in power_results),
+                       power_ok=sum(bool(r.get("ok")) for r in power_results),
+                       power_missing=sum(r.get("missing", 0) for r in power_results))
     return jsonify({
         "t": int(time.time()),
         "system": system_control.status(),
@@ -555,8 +559,7 @@ def api_panel():
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
                    "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")},
-                   "partylight": {k: (lights.state.get("partylight") or {}).get(k)
-                                  for k in ("configured", "ok", "on", "bri", "rgb", "pattern", "busy", "err")}},
+                   "partylight": party_panel},
         "colors": lights.COLORS, "scenes": list(lights.SCENES),
         "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
         "pc": pc.status(cfg), "tv": tv.status(), "playing": playing, "recent": recent,
