@@ -224,6 +224,63 @@ class ApiTests(unittest.TestCase):
 
 
 class PowerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reune_barras_de_buscas_parciais_antes_de_apagar(self):
+        from unittest.mock import AsyncMock
+
+        devices = [(str(i), {"id": str(i), "address": "addr" + str(i)}) for i in range(4)]
+        seen = []
+
+        class Proto:
+            async def request(self, client, frame, reply=0):
+                if frame[1] == 0x31:
+                    return bytes.fromhex("003203000000490100")
+                if frame[1] == 0x11:
+                    serial = ("SN" + str(client)).encode()
+                    return bytes([0, 0x40, len(serial)]) + serial
+                seen.append(client)
+
+        async def connect(adapter, dev, ident, read_info=True):
+            partylight._protocol = Proto()
+            return dev
+
+        scans = [devices[:2], devices[1:3], devices[2:]]
+        with patch.object(partylight, "_discover", AsyncMock(side_effect=scans)) as discover, \
+                patch.object(partylight, "_connect_target", side_effect=connect), \
+                patch.object(partylight, "_drop", AsyncMock()), \
+                patch.object(partylight.asyncio, "sleep", AsyncMock()):
+            ok = await partylight._power_all({"on": False}, "hci0", expected=4)
+        self.assertTrue(ok)
+        self.assertEqual(discover.await_count, 3)
+        self.assertEqual(set(seen), {"0", "1", "2", "3"})
+
+    async def test_mac_rotativo_nao_conta_duas_vezes_o_mesmo_serial(self):
+        from unittest.mock import AsyncMock
+
+        devices = [(str(i), {"id": str(i), "address": "addr" + str(i)}) for i in range(4)]
+        commanded = []
+
+        class Proto:
+            async def request(self, client, frame, reply=0):
+                if frame[1] == 0x11:
+                    serial = ("SN0" if client == "1" else "SN" + client).encode()
+                    return bytes([0, 0x40, len(serial)]) + serial
+                if frame[1] == 0x31:
+                    return bytes.fromhex("003203000000490100")
+                commanded.append(client)
+
+        async def connect(adapter, dev, ident, read_info=True):
+            partylight._protocol = Proto()
+            return dev
+
+        with patch.object(partylight, "_discover", AsyncMock(return_value=devices)), \
+                patch.object(partylight, "_connect_target", side_effect=connect), \
+                patch.object(partylight, "_drop", AsyncMock()), \
+                patch.object(partylight.asyncio, "sleep", AsyncMock()):
+            ok = await partylight._power_all({"on": False}, "hci0", expected=4)
+        self.assertFalse(ok)
+        self.assertNotIn("1", commanded)
+        self.assertEqual(partylight.state["power_results"][-1]["missing"], 1)
+
     async def test_apaga_cada_barra_diretamente(self):
         from unittest.mock import AsyncMock
         devices = [(str(i), {"id": str(i), "address": "addr" + str(i)}) for i in range(4)]
@@ -249,7 +306,9 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(frames), 4)
         for writes in frames.values():
             self.assertEqual(writes, ["aa33040031010d", "aa3309003203000000360101", "aa330400490100"])
-        self.assertTrue(all(r["verified"] for r in partylight.state["power_results"]))
+        self.assertTrue(all(r["reported"] for r in partylight.state["power_results"]))
+        self.assertTrue(all(r["verified"] is None for r in partylight.state["power_results"]))
+        self.assertIsNone(partylight.state["verified"])
 
     async def test_falha_nao_interrompe_outras_barras(self):
         from unittest.mock import AsyncMock
@@ -257,6 +316,9 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         touched = []
         class Proto:
             async def request(self, client, frame, reply=0):
+                if frame[1] == 0x11:
+                    serial = ("SN" + str(client)).encode()
+                    return bytes([0, 0x40, len(serial)]) + serial
                 return bytes.fromhex("003203000000490100")
         async def connect(adapter, dev, ident, read_info=True):
             touched.append(dev)

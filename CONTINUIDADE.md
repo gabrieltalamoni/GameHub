@@ -332,3 +332,11 @@ Para as outras três fitas, basta preencher `ws_devices` com os MACs; nenhum có
 4. **Teto** segue `ok=false` ("LED do teto não respondeu na rede"), sem relação com o Bluetooth.
 5. **Widgets do Personalizado** e **brilho por cena** continuam pendentes (§10).
 - Gatilhos de evento (jogar/filme) existem no Pi; o firmware ainda não envia o evento.
+
+## 12. PartyLight: desligamento do grupo (06/12/2026)
+
+O dono relatou que desligar a principal deixava outras barras acesas. Um teste no Pi confirmou operação parcial: só três das quatro barras conhecidas foram encontradas. O driver agora reúne anúncios de até três buscas e confirma a identidade pelo serial GATT antes de escrever; MACs rotativos do mesmo serial não são contados duas vezes. A configuração privada do Pi passou a exigir `partylight_expected_count=4`, impedindo falso sucesso com menos barras.
+
+A revisão passou em 28 testes simulados no Pi e foi instalada com backup em `/opt/gamehub-backup-partylight-group-20261206T152544Z`; serviço e API responderam. O dono confirmou que **TV direita e sofá esquerdo apagaram, enquanto TV esquerda e sofá direito continuaram acesas**, apesar de três respostas GATT `RGB 0,0,0`. Isso demonstrou que o estado GATT é compartilhado e não confirma iluminação física de cada barra.
+
+Uma segunda revisão, instalada com backup em `/opt/gamehub-backup-partylight-group-20261206T181052Z`, exige a leitura do serial antes de enviar comandos e publica `reported` para a leitura GATT, mantendo `verified=null` até confirmação visual. Os 28 testes passaram novamente. Após religar as duas barras acesas, outra operação recebeu ACK de três seriais e não encontrou o quarto; a validação visual dessa tentativa ainda está pendente. **Não declarar desligamento completo até confirmar visualmente as quatro e localizar a que falta.**
