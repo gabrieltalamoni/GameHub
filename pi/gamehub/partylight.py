@@ -75,8 +75,10 @@ def look_frames(look):
     result = []
     if not look["on"]:
         if changed is None or "on" in changed:
-            # 0x99 não funciona no Stick. Preto no modo fixo = apagamento visual.
-            result = [set_light_mode(PATTERNS["freeze"]), set_light_color((0, 0, 0))]
+            # Algumas barras seguem acesas com preto e reportam RGB 0,0,0.
+            # Brilho nativo zero apagou fisicamente a unidade testada.
+            result = [set_light_mode(PATTERNS["freeze"]), set_light_color((0, 0, 0)),
+                      set_brightness(0)]
     else:
         pattern = ALIASES.get(look["pattern"], look["pattern"])
         if changed is None or "pattern" in changed:

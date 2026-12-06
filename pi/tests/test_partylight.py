@@ -32,8 +32,10 @@ class FramesTests(unittest.TestCase):
         self.assertEqual(partylight.set_light_color((1, 2, 3)).hex(), "aa3309003203010203360101")
         self.assertEqual(partylight.set_light_mode(0x0D).hex(), "aa33040031010d")
 
-    def test_apagar_usa_preto(self):
-        self.assertEqual(partylight.frames("apagar"), [partylight.set_light_mode(0x0D), partylight.set_light_color((0, 0, 0))])
+    def test_apagar_usa_preto_e_brilho_zero(self):
+        self.assertEqual(partylight.frames("apagar"), [partylight.set_light_mode(0x0D),
+                                                       partylight.set_light_color((0, 0, 0)),
+                                                       partylight.set_brightness(0)])
 
     def test_brilho_nativo_preserva_rgb(self):
         f = partylight.frames("noite")
@@ -305,7 +307,8 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(ok)
         self.assertEqual(len(frames), 4)
         for writes in frames.values():
-            self.assertEqual(writes, ["aa33040031010d", "aa3309003203000000360101", "aa330400490100"])
+            self.assertEqual(writes, ["aa33040031010d", "aa3309003203000000360101",
+                                      "aa330400450100", "aa330400490100"])
         self.assertTrue(all(r["reported"] for r in partylight.state["power_results"]))
         self.assertTrue(all(r["verified"] is None for r in partylight.state["power_results"]))
         self.assertIsNone(partylight.state["verified"])
