@@ -640,32 +640,40 @@ function partyHTML(P) {
   const hex = "#" + channels.map(c => Number(c).toString(16).padStart(2, "0")).join("");
   const effects = P.patterns || {freeze: "Congelar", neon: "Neon"};
   const count = (P.devices || []).length;
-  const flag = (k, label) => `<button class="big${P[k] === true ? " on" : ""}" data-partyflag="${k}"
-    data-value="${P[k] === true ? 0 : 1}">${label}: ${P[k] == null ? "—" : P[k] ? "Sim" : "Não"}</button>`;
+  const bri = P.bri ?? 60;
+  const speed = P.speed ?? 50;
+  const sw = (k, label) => `<button class="sw${P[k] === true ? " on" : ""}" data-partyflag="${k}"
+    data-value="${P[k] === true ? 0 : 1}" aria-label="${label}"></button>`;
   const st = P.busy ? "Enviando pelo Bluetooth..." : P.ok === false ? `<span style="color:var(--err)">${esc(P.err)}</span>`
     : P.on ? `Aceso · ${P.bri}% · ${esc(effects[P.pattern] || P.pattern || "—")}` : "Apagado";
   const power = P.power_results || [];
   const total = power.filter(p => !p.missing).length;
   const accepted = power.filter(p => p.ok).length;
   const missing = power.reduce((n, p) => n + (p.missing || 0), 0);
-  const powerStatus = power.length ? `${accepted}/${total} barras aceitaram a última operação de ligar/apagar${missing ? "; " + missing + " não encontrada(s)" : ""}.` : "";
-  const readback = P.verified === true ? "Estado da barra consultada confirmado"
-    : P.verified === false ? "Estado reportado diverge do comando" : "Sem confirmação de leitura do último comando";
+  const powerStatus = power.length ? `${accepted}/${total} barras aceitaram${missing ? " · " + missing + " não encontrada(s)" : ""}` : "";
+  const readback = P.verified === true ? "leitura confirmada" : P.verified === false ? "leitura divergente" : "";
+  const note = [P.scan_at ? count + " barra(s) na última busca" : "Nenhuma busca concluída",
+    P.active ? "última " + esc(P.active.serial || P.active.id || P.active.name) : "", powerStatus, readback]
+    .filter(Boolean).join(" · ");
   return `<div class="lamp${P.on ? " lit" : ""}" style="--glow:${rgb}">
-      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight · Grupo</b><small>Bluetooth · ${st}</small></div>
+      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight</b><small>Bluetooth · ${st}</small></div>
         <button class="sw${P.on ? " on" : ""}" data-party="on:${P.on ? 0 : 1}" aria-label="ligar PartyLight"></button></div>
-      <label>Brilho · ${P.bri ?? 60}% <input type="range" min="3" max="100" value="${P.bri ?? 60}" data-partybri></label>
+      <div class="plabel"><span>Brilho</span><b>${bri}%</b></div>
+      <input type="range" min="3" max="100" value="${bri}" data-partybri aria-label="Brilho da PartyLight">
       <div class="swatches">${Object.entries(L.colors).map(([k, v]) =>
         `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-party="color:${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"></button>`).join("")}
-        <input type="color" value="${hex}" data-partyrgb aria-label="Cor personalizada"></div>
-      <label>Efeito <select data-partypattern>${Object.entries(effects).map(([k, v]) =>
-        `<option value="${esc(k)}"${k === P.pattern ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
-      <label>Velocidade · ${P.speed ?? "—"} <input type="range" min="0" max="100" value="${P.speed ?? 50}" data-partyspeed></label>
-      <div class="allbtns">${flag("rear", "Luz traseira")}${flag("sound", "Reagir ao som")}${flag("auracast", "Auracast")}</div>
-      <div class="allbtns"><button class="big" data-partyrefresh>Buscar barras e consultar</button></div>
-      <small class="dim">${P.scan_at ? count + " barra(s) detectada(s) na última busca. " : "Nenhuma busca concluída. "}
-        ${P.active ? "Última barra: " + esc(P.active.serial || P.active.id || P.active.name) + (P.active.firmware ? " · FW " + esc(P.active.firmware) : "") + ". " : ""}
-        ${esc(powerStatus)} ${esc(readback)}. Controle sincronizado; conexão liberada após 3 min de inatividade.</small>
+        <label class="swatch pick" title="Cor personalizada"><input type="color" value="${hex}" data-partyrgb aria-label="Cor personalizada"></label></div>
+      <div class="opts">
+        <div class="opt"><div>Efeito</div><select data-partypattern>${Object.entries(effects).map(([k, v]) =>
+          `<option value="${esc(k)}"${k === P.pattern ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+        <div class="opt"><div>Velocidade<small>${speed}</small></div>
+          <input type="range" min="0" max="100" value="${speed}" data-partyspeed aria-label="Velocidade do efeito"></div>
+        <div class="opt"><div>Luz traseira</div>${sw("rear", "Luz traseira")}</div>
+        <div class="opt"><div>Reagir ao som</div>${sw("sound", "Reagir ao som")}</div>
+        <div class="opt"><div>Auracast</div>${sw("auracast", "Auracast")}</div>
+      </div>
+      <button class="pbtn" data-partyrefresh>Buscar barras e consultar</button>
+      <small class="dim pnote">${note}. Controle sincronizado; conexão liberada após 3 min de inatividade.</small>
     </div>`;
 }
 

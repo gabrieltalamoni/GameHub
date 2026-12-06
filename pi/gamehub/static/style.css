@@ -253,6 +253,20 @@ body.tv .tab { padding: 1.4em 1.6em 1em; overflow: hidden; }
   box-shadow: 0 0 0 1px #ffffff22 inset; }
 .swatch.on { border-color: #fff; }
 .swatch[disabled] { opacity: .3; }
+.swatch.pick { position: relative; overflow: hidden; display: grid; place-items: center; cursor: pointer;
+  background: conic-gradient(#ff5a5a, #ffd45a, #7bff8a, #5ad8ff, #8a7bff, #ff5ad8, #ff5a5a); }
+.swatch.pick::after { content: "+"; color: #10131a; font-weight: 800; font-size: 1.1em; line-height: 1; }
+.swatch.pick input[type=color] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0;
+  border: 0; padding: 0; cursor: pointer; }
+.plabel { display: flex; justify-content: space-between; align-items: baseline; margin-top: .9em;
+  font-size: .9em; color: var(--dim); }
+.plabel b { color: var(--text); font-size: 1.05em; }
+.pbtn { width: 100%; margin-top: .9em; padding: .8em; border-radius: 12px; background: var(--panel2);
+  font-weight: 600; }
+.pbtn:active { transform: scale(.98); }
+.pnote { display: block; margin-top: .8em; line-height: 1.45; }
+.lamp .opts { margin-top: .9em; }
+.lamp .opt input[type=range] { width: 45%; margin: 0; accent-color: rgb(var(--glow)); }
 .form select { width: 100%; padding: .8em; border-radius: 8px; border: 1px solid #333a4a; background: var(--bg); color: var(--text); font: inherit; }
 .tdev > div:first-child { flex: 1; min-width: 0; }
 .tdev input[type=range] { width: 100%; margin-top: .5em; accent-color: #ffb45a; }
