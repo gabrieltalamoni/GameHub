@@ -373,6 +373,7 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
         elif direct.get("rear") is None and state.get("rear") is not None:
             direct["rear"] = state["rear"]
         frames = look_frames(direct)
+        seen = set()
         for device, ident in candidates:
             result = {"id": ident["id"], "address": ident["address"], "ok": False, "verified": None}
             # Uma barra que estoura o tempo não pode ficar acesa enquanto as
@@ -380,6 +381,33 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
             for attempt in range(3):
                 try:
                     client = await _connect_target(adapter, device, ident, read_info=False)
+                    # O endereço BLE rotaciona a cada liga/desliga. Confirmar a
+                    # identidade pelo serial antes de comandar: sem isso o mesmo
+                    # stick recebe o comando várias vezes e os outros ficam acesos.
+                    serial = ""
+                    try:
+                        info = decode_device(await _protocol.request(client, encode(0x11), 0x12))
+                        serial = info.get("serial") or ""
+                        result["serial"] = serial
+                    except (OSError, ValueError, asyncio.TimeoutError):
+                        pass
+                    if serial and serial in seen:
+                        result["err"] = "Endereço reapontou para barra já comandada"
+                        await _drop()
+                        if attempt < 2:
+                            await asyncio.sleep(1.0)
+                            try:
+                                fresh = await _discover(adapter, preferred)
+                                for dev2, id2 in fresh:
+                                    if id2["id"] == ident["id"]:
+                                        device, ident = dev2, id2
+                                        result["address"] = id2["address"]
+                                        break
+                            except Exception:
+                                pass
+                        continue
+                    if serial:
+                        seen.add(serial)
                     for frame in frames:
                         await _protocol.request(client, frame)
                         await asyncio.sleep(0.15)

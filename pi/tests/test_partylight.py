@@ -232,6 +232,10 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
             async def request(self, client, frame, reply=0):
                 if frame[1] == 0x31:
                     return bytes.fromhex("003203000000490100")
+                if frame[1] == 0x11:
+                    # Serial fixo por barra: é por ele que a identidade é confirmada.
+                    sn = ("SN" + str(client)).encode()
+                    return bytes([0, 0x40, len(sn)]) + sn
                 frames.setdefault(client, []).append(frame.hex())
         async def connect(adapter, dev, ident, read_info=True):
             partylight._protocol = Proto()
