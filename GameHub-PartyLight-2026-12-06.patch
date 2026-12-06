@@ -1,0 +1,975 @@
+diff --git a/CONTINUIDADE.md b/CONTINUIDADE.md
+index 12f2ff9..db2e38a 100644
+--- a/CONTINUIDADE.md
++++ b/CONTINUIDADE.md
+@@ -332,3 +332,7 @@ Para as outras três fitas, basta preencher `ws_devices` com os MACs; nenhum có
+ 4. **Teto** segue `ok=false` ("LED do teto não respondeu na rede"), sem relação com o Bluetooth.
+ 5. **Widgets do Personalizado** e **brilho por cena** continuam pendentes (§10).
+ - Gatilhos de evento (jogar/filme) existem no Pi; o firmware ainda não envia o evento.
++
++## 12. PartyLight — protocolo 0.6.1 (06/12/2026)
++
++Ver [PARTYLIGHT-PROTOCOLO-2026-12-06.md](PARTYLIGHT-PROTOCOLO-2026-12-06.md): mapa de comandos, capturas, identificação, limitações e configuração. As duas barras testadas sincronizam inclusive o estado de RGB e brilho mesmo fora do PartyStage; o GameHub usa controle de grupo, não promete controle individual. Driver atualizado para brilho nativo, 20 efeitos anunciados, ACK proprietário, identificação/descoberta sem MAC fixo, consulta e fallback, mantendo cenas e API Guition. Opções adicionais no site. Testes físicos pausados pelo proprietário; não instalar no Pi ou regravar a Guition sem validação posterior. Tensão baixa do Pi segue pendente.
+diff --git a/PARTYLIGHT-PROTOCOLO-2026-12-06.md b/PARTYLIGHT-PROTOCOLO-2026-12-06.md
+new file mode 100644
+index 0000000..951d920
+--- /dev/null
++++ b/PARTYLIGHT-PROTOCOLO-2026-12-06.md
+@@ -0,0 +1,61 @@
++# JBL PartyLight Stick — integração BLE, 06/12/2026
++
++## Escopo e evidência
++
++Testes de bancada pelo proprietário em duas das quatro barras, firmware 0.6.1, com nRF Connect/Android e captura HCI do JBL ONE. A versão anterior já funcionava via GATT no Pi com CSR 4.0. A atualização abaixo precisa de validação física no Pi; os testes Python usam simuladores ou bytes capturados. Não há alteração de firmware, pareamento, reset ou comando OTA.
++
++As duas barras aceitaram conexões simultâneas e reproduziram cor, efeitos, brilho e botões físicos entre si. Na segunda barra, a leitura AA31 confirmou tanto a cor rosa #FF00C3 enviada à primeira quanto a transição de brilho 60% (3C) para 20% (14). A sincronização permanece com PartyStage fora do grupo (4A=0000), associação a PartyBox (47=0000) e Auracast desativado. Não anunciar controle individual como funcional. A investigação foi pausada por solicitação do proprietário.
++
++## Conexão e identificação
++
++- Serviço GATT: 65786365-6c70-6f69-6e74-2e636f6d0000.
++- Escrita: mesmo UUID com final 0002; READ/NOTIFY: final 0001. Ativar notificações (CCCD 2902), sem necessidade de bond nos testes.
++- Escrita sem resposta ATT (0x52), como capturado no JBL ONE. Esperar ACK proprietário correspondente; ACK não garante mudança visual.
++- Quadro: AA, opcode, comprimento de payload (1 byte), payload. SET contém byte inicial 00 seguido de TLVs (tag, tamanho, valor); resposta de consulta contém status 00 seguido de TLVs.
++- Anúncio observado: Legacy, nome JBL PartyLight Stick, fabricante 0x0ECB, primeiros bytes 09 21 (PID 2109), UUID anunciado FDDF. Os endereços BLE mudam quando reiniciados; nunca fixar MAC. Bytes 9–11 do manufacturer data são um candidato a identificação estável, não uma identidade garantida. A identidade de produto pode ser confirmada pelo serial em AA11/AA12.
++- Descobrir dispositivos quando precisar conectar ou ao solicitar busca. Uma conexão por vez para o grupo, priorizando ID opcional e sinal, com fallback para outra barra. Espera inicial 2,5 s, reutilização por 180 s, fila de comandos, releitura de estado e nova busca após falha. Não abre conexão a cada consulta HTTP.
++- Não é necessário Bluetooth Extended Advertising para o controle GATT já demonstrado. UGREEN CM748 (BARROT VID 33FA PID 0010) no Windows declarou BLE sim, Extended Advertising não; não selecionado automaticamente. Manter a exclusão automática do Realtek 0bda (conflito com fita/rede). O Pi 3B apresentou throttled=0x50005: tensão baixa e throttling atuais e históricos. Resolver alimentação em etapa separada; não adicionar dongle ou reiniciar como teste automático.
++
++## Mapa de comandos (hex)
++
++| Função | Quadro de exemplo | Situação |
++|---|---|---|
++| Consultar produto | AA 11 00 | resposta AA12 (serial 40, versão 41, grupo 4A) |
++| Consultar iluminação | AA 31 00 | resposta AA32 |
++| Congelar | AA 33 04 00 31 01 0D | observado fisicamente |
++| RGB turquesa | AA 33 09 00 32 03 00 FF D0 36 01 01 | RGB arbitrário; cor confirmada |
++| Brilho 20% | AA 33 04 00 45 01 14 | ambas as barras; estado lido |
++| Velocidade 51% | AA 33 04 00 46 01 33 | campo mapeado na captura e consulta |
++| Luz traseira | AA 33 04 00 49 01 01 | campo mapeado, 00/01 |
++| Detecção de som desligada | AA 13 04 00 45 01 00 | configuração do dispositivo; 00/01 |
++| Auracast desligado | AA 13 04 00 3C 01 00 | configuração do dispositivo; não desativa sincronização entre sticks |
++| ACK de SET | AA 00 02 33 00 | último byte 00 = aceite; validar opcode |
++| PartyStage sair | AA AB 03 01 01 04 | grupo 4A=0000; não resolve controle individual |
++| PartyStage start | AA AB 06 01 01 01 02 01 01 | ACK, sem alteração visível |
++| Dance mode | AA 13 04 00 46 01 00 | ACK, efeito não confirmado; NÃO exposto |
++| Liga/desliga 99 | | rejeitado anteriormente; apagar visualmente com freeze e preto, não desligamento elétrico |
++
++Tag 47 (dois bytes) é associação a caixa de som, não um seletor de barra; não escrever. O byte 00/01 inicial do payload SET não separa as barras (parser do firmware pula o byte). Tag 36 é usado no quadro de cor personalizada; não exposto isoladamente.
++
++### Efeitos anunciados (tag 4A de AA32)
++08 Aleatório; 18 Falha; 16 Gravidade; 17 Relâmpago; 02 Neon; 09 Repetição; 0A Salto; 0B Ajuste; 0C Mudança; 0D Congelar; 19 Fogueira; 1A Universo; 1B Vagalume; 10 Mar; 11 Aurora; 12 Florada; 1F Cerveja; 20 Tempestade; 21 Flutuar; 22 Céu. Lista anunciada pelo aparelho e nomes mapeados no app; nem todos foram individualmente acionados. Aliases antigos preservados (club → neon, custom → random); cenas continuam funcionando com IDs suportados.
++
++## Investigação de sincronização (não integrada)
++
++Firmware OTA oficial 0.6.1, PID 2109:
++https://appstorage.onecloud.harman.com/jbl_one/ota/2109/ota_config.json
++MD5 anunciado e conferido: 049451f6a77a5918476ff0b1d3e78503. Bin PartyLight_Stick_OTA_V0.6.1.bin, LZMA a partir de 0x1000, imagem decodificada de 2.375.680 bytes, Airoha AB1562E, SDK AB1562E_SDK_V3.3.1.partylight_1. Análise estática identificou APP_PaData_Fill_Light_Effect, app_state_pa_pattern_fire_handler, SYNC_DATA e PA_DEMO. Duas rotinas PA chamam um manipulador de iluminação comum. Trata-se de indício de sincronização interna, não confirmação de que o transporte seja PA padrão. O log HCI de varredura estendida (1M/Coded) registrou anúncios Legacy, sem anúncios periódicos/estendidos das barras; logs do host não são captura RF completa. Não há método confirmado para interromper a replicação nem motivo para usar firmware modificado. Não publicar binários, APK, logs HCI, serial ou endereços reais.
++
++## Uso no GameHub
++
++No site, aba Luzes: cartão JBL PartyLight · Grupo. Switch visual, cor personalizada/presets, brilho nativo, 20 efeitos, velocidade, luz traseira, detecção sonora e Auracast, botão de busca e consulta sem alteração de cor. O resultado da última consulta e identificação referem-se à barra consultada, não confirmam individualmente todas as quatro. Valores de configuração mapeados serão validados no Pi antes de assumir funcionamento físico; flags indicam último valor conhecido ou solicitado.
++
++API POST /api/lights:
++- {"dev":"partylight","on":true,"color":[0,255,208],"bri":20,"pattern":"freeze"}
++- {"dev":"partylight","speed":51}
++- {"dev":"partylight","rear":true,"sound":false,"auracast":false}
++- {"dev":"partylight","refresh":true}
++
++Configuração raiz opcional de /var/lib/gamehub/config.json: partylight (true/false), partylight_adapter (hciN ou vazio para automático), partylight_preferred_id (seis dígitos hex ou vazio). Não editar credenciais/instalação existente. Guition mantém campos anteriores de /api/panel, sem novo firmware; opções adicionais ficam no site/API. Cenas e apagar tudo integram o grupo.
++
++Validação: testes de quadros, parser, identificação, ACK/timeout, fila/conexão e API com simulação; sintaxe Python e JavaScript. Validar fisicamente em uma barra, depois duas e quatro, quando o proprietário voltar aos testes. Não fazer ajustes adicionais no hardware nesta rodada.
+diff --git a/pi/gamehub/app.py b/pi/gamehub/app.py
+index cebfaf3..83ca856 100644
+--- a/pi/gamehub/app.py
++++ b/pi/gamehub/app.py
+@@ -466,15 +466,11 @@ def api_lights_post():
+         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
+         dev = data.get("dev", "all")
+         if dev == "partylight":
+-            color = data.get("color")
+-            rgb = lights.COLORS.get(color) if isinstance(color, str) else None
+-            partylight.control_async(cfg, on=data.get("on"), rgb=rgb, bri=data.get("bri"), pattern=data.get("pattern"))
+-            return jsonify(lights_out())
+-        if dev == "all" and "on" in data:
+-            pc.queue(pc.rgb_cmd(on=data["on"]))
+-        if dev == "partylight":
+-            lights.party(**pick(("on", "bri", "color", "pattern")))
++            lights.party(cfg=cfg, **(pick(("on", "bri", "color", "pattern", "speed",
++                                          "rear", "sound", "auracast", "refresh")) or {}))
+         else:
++            if dev == "all" and "on" in data:
++                pc.queue(pc.rgb_cmd(on=data["on"]))
+             lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
+                          pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
+                          pick(("on", "bri")) if dev in ("all", "ceiling") else None,
+diff --git a/pi/gamehub/lights.py b/pi/gamehub/lights.py
+index cc865f4..6649fe9 100644
+--- a/pi/gamehub/lights.py
++++ b/pi/gamehub/lights.py
+@@ -36,6 +36,7 @@ state = {"ceiling": {"configured": False, "ok": False, "on": False, "bri": 0, "e
+          "partylight": {"configured": False, "ok": True, "on": False, "bri": 60, "rgb": [255, 140, 40],
+                         "pattern": "freeze", "scene": "", "busy": False, "err": ""}}
+ _cfg = {}
++_party_cfg = {}
+ 
+ 
+ def _pct(v):
+@@ -333,38 +334,35 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=No
+ on_scene = None      # o app.py liga aqui o que mais muda junto com a cena (LEDs do PC)
+ 
+ 
+-def party(on=None, bri=None, color=None, pattern=None):
+-    """Controla o JBL PartyLight Stick. Sem adaptador separado, devolve o motivo."""
++def party(on=None, bri=None, color=None, pattern=None, speed=None, rear=None,
++          sound=None, auracast=None, refresh=False, cfg=None):
++    """Controle do grupo de PartyLight; preserva o contrato da Guition."""
++    config = _party_cfg if cfg is None else cfg
+     st = state["partylight"]
+-    if not st.get("configured"):
+-        st.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
++    if not partylight.panel(config)["configured"]:
++        st.update(configured=False, ok=False, err="Sem adaptador Bluetooth compatível para o PartyLight")
+         return st
+     try:
+-        # control_async calcula o visual E envia pelo Bluetooth numa thread própria.
+-        look = partylight.control_async(_cfg, on=on, bri=bri,
+-                                        rgb=COLORS.get(color) if isinstance(color, str) else color,
+-                                        pattern=pattern)
+-        st.update(look, configured=True, ok=True, err="", busy=True)
+-        st["at"] = int(time.time())
+-    except Exception as e:
+-        st.update(ok=False, err="PartyLight não respondeu no Bluetooth")
+-        log.warning("PartyLight: %s", e or type(e).__name__)
++        if refresh:
++            partylight.refresh_async(config)
++        else:
++            partylight.control_async(config, on=on, bri=bri,
++                                     rgb=COLORS.get(color) if isinstance(color, str) else color,
++                                     pattern=pattern, speed=speed, rear=rear, sound=sound, auracast=auracast)
++        st.update(partylight.panel(config))
++    except (TypeError, ValueError) as e:
++        st.update(ok=False, err="Parâmetro PartyLight inválido")
++        log.warning("PartyLight: %s", e)
+     return st
+ 
+ 
+ def party_refresh(cfg=None):
+-    """Atualiza o resumo do Stick para o painel (não abre conexão)."""
++    """Atualiza o resumo sem abrir BLE; usa a configuração raiz nas cenas."""
++    global _party_cfg
++    if cfg is not None:
++        _party_cfg = cfg
+     try:
+-        st = state["partylight"]
+-        fresh = partylight.panel(cfg or _cfg)
+-        # busy vem sempre do módulo: é ele quem termina o envio. Sem isso o
+-        # estado otimista de party() nunca sairia de "Enviando...".
+-        st["busy"] = bool(fresh.get("busy"))
+-        if st["busy"]:
+-            st["configured"] = fresh.get("configured", st.get("configured"))
+-            return st
+-        st.update(fresh)
+-        st["at"] = int(time.time())
++        state["partylight"].update(partylight.panel(_party_cfg))
+     except Exception as e:
+         log.warning("PartyLight status: %s", e or type(e).__name__)
+     return state["partylight"]
+diff --git a/pi/gamehub/partylight.py b/pi/gamehub/partylight.py
+index 144b461..d68056e 100644
+--- a/pi/gamehub/partylight.py
++++ b/pi/gamehub/partylight.py
+@@ -1,16 +1,7 @@
+-# GameHub (Raspberry Pi) - JBL PartyLight Stick por Bluetooth LE
++# GameHub - JBL PartyLight Stick, protocolo BLE validado em firmware 0.6.1.
+ # SPDX-License-Identifier: GPL-3.0-or-later
+-#
+-# O Stick não tem rede nem API pública: fala BLE proprietário no serviço
+-# "excelpoint.com". Os quadros seguem o protocolo da família PartyBox
+-# (https://github.com/pauci/ha-jbl-partybox), conferido no aparelho real:
+-# leitura do aparelho e da cor, padrão "freeze" e troca de cor pelo Pi em 02/12.
+-#
+-# Usa um adaptador próprio (dongle CSR), separado do Realtek da fita WS2811:
+-# o Realtek é Wi-Fi + Bluetooth no mesmo chip e uma conexão extra nele derrubou
+-# a rede do Pi. Sem adaptador separado, o Stick simplesmente não é usado.
+-# O endereço BLE do Stick muda; a busca é sempre pelo nome. Ele atende um cliente
+-# por vez e ignora os primeiros ~2 s depois de conectar.
++# Uma conexão GATT por vez: as barras próximas sincronizam cor, efeito e brilho.
++# O endereço BLE é temporário; nunca gravá-lo como identidade permanente.
+ 
+ import asyncio
+ import glob
+@@ -18,25 +9,34 @@ import logging
+ import os
+ import threading
+ import time
++from concurrent.futures import ThreadPoolExecutor
+ 
+ log = logging.getLogger("gamehub")
+ 
+ WRITE_UUID = "65786365-6c70-6f69-6e74-2e636f6d0002"
++NOTIFY_UUID = "65786365-6c70-6f69-6e74-2e636f6d0001"
+ SYNC = 0xAA
+ CMD_SET_LIGHT = 0x33
+-TLV_LIGHT_MODE = 0x31
+-TLV_LIGHT_COLOR = 0x32
+-TLV_LIGHT_CUSTOM = 0x36
+-TLV_LIGHT_ON = 0x99
+-PATTERNS = {"rock": 0x01, "neon": 0x02, "club": 0x03, "flow": 0x04, "ripple": 0x05, "cross": 0x06,
+-            "flash": 0x07, "custom": 0x08, "loop": 0x09, "bounce": 0x0A, "trim": 0x0B, "switch": 0x0C,
+-            "freeze": 0x0D}
++PATTERNS = {
++    "random": 0x08, "glitch": 0x18, "gravity": 0x16, "lightning": 0x17,
++    "neon": 0x02, "loop": 0x09, "bounce": 0x0A, "trim": 0x0B,
++    "switch": 0x0C, "freeze": 0x0D, "campfire": 0x19, "universe": 0x1A,
++    "firefly": 0x1B, "sea": 0x10, "aurora": 0x11, "bloom": 0x12,
++    "beer": 0x1F, "storm": 0x20, "float": 0x21, "sky": 0x22,
++}
++PATTERN_NAMES = dict(zip(PATTERNS, (
++    "Aleatório", "Falha", "Gravidade", "Relâmpago", "Neon", "Repetição",
++    "Salto", "Ajuste", "Mudança", "Congelar", "Fogueira", "Universo",
++    "Vagalume", "Mar", "Aurora", "Florada", "Cerveja", "Tempestade", "Flutuar", "Céu")))
++# Clientes antigos (Guition/Windows) ainda enviam club/custom.
++ALIASES = {"club": "neon", "custom": "random", "rock": "neon", "flow": "sea",
++           "ripple": "loop", "cross": "switch", "flash": "lightning"}
+ SETTLE_SECONDS = 2.5
+ REALTEK_VENDOR = "0bda"   # dongle Wi-Fi + Bluetooth da fita WS2811: nunca usar aqui
+ 
+-# Cenas do GameHub no Stick. Ele não tem brilho próprio: o brilho escala a cor.
++# Cenas preservadas; brilho nativo, sem modificar os canais RGB.
+ SCENES = {
+-    "jogar":  {"on": True, "pattern": "club",   "rgb": (0, 180, 170),  "bri": 70},
++    "jogar":  {"on": True, "pattern": "neon",   "rgb": (0, 180, 170),  "bri": 70},
+     "filme":  {"on": True, "pattern": "freeze", "rgb": (30, 40, 255),  "bri": 12},
+     "noite":  {"on": True, "pattern": "freeze", "rgb": (255, 140, 40), "bri": 8},
+     "acesas": {"on": True, "pattern": "freeze", "rgb": (255, 140, 40), "bri": 100},
+@@ -44,7 +44,8 @@ SCENES = {
+ }
+ 
+ state = {"configured": False, "ok": None, "adapter": "", "scene": "", "err": "", "at": 0, "busy": False,
+-         "on": False, "rgb": [255, 140, 40], "bri": 60, "pattern": "freeze"}
++         "on": False, "rgb": [255, 140, 40], "bri": 60, "pattern": "freeze", "speed": None, "rear": None, "sound": None, "auracast": None,
++         "devices": [], "scan_at": 0, "active": None, "observed": {}, "verified": None, "connected": False, "sync": "group"}
+ _lock = threading.Lock()
+ 
+ 
+@@ -52,39 +53,143 @@ def encode(cmd, data=b""):
+     return bytes([SYNC, cmd, len(data)]) + data
+ 
+ 
+-def _tlv_set(tag, value):
+-    return encode(CMD_SET_LIGHT, bytes([0, tag, len(value)]) + value)
+-
+-
+-def set_light_on(on):
+-    return _tlv_set(TLV_LIGHT_ON, bytes([1 if on else 0]))
++def _tlv_set(tag, value, cmd=CMD_SET_LIGHT):
++    return encode(cmd, bytes([0, tag, len(value)]) + value)
+ 
+ 
+ def set_light_mode(mode):
+-    return _tlv_set(TLV_LIGHT_MODE, bytes([mode]))
++    return _tlv_set(0x31, bytes([mode]))
+ 
+ 
+ def set_light_color(rgb):
+-    return encode(CMD_SET_LIGHT, bytes([0, TLV_LIGHT_CUSTOM, 1, 1, TLV_LIGHT_COLOR, 3, *rgb]))
++    # Ordem capturada no JBL ONE.
++    return encode(CMD_SET_LIGHT, bytes([0, 0x32, 3, *rgb, 0x36, 1, 1]))
+ 
+ 
+-def scale(rgb, percent):
+-    p = max(0, min(100, int(percent)))
+-    return tuple(max(0, min(255, round(c * p / 100))) for c in rgb)
++def set_brightness(percent):
++    return _tlv_set(0x45, bytes([percent]))
+ 
+ 
+ def look_frames(look):
+-    """Quadros de um visual {on, pattern, rgb, bri}. Apagar = cor preta e acender = enviar a cor:
+-    o Stick recusa o comando 0x99 (ATT 0x0e) e isso abortava a cena inteira."""
++    changed = look.get("_changed")
++    result = []
+     if not look["on"]:
+-        return [set_light_color((0, 0, 0))]
+-    return [set_light_mode(PATTERNS[look["pattern"]]), set_light_color(scale(look["rgb"], look["bri"]))]
++        if changed is None or "on" in changed:
++            # 0x99 não funciona no Stick. Preto no modo fixo = apagamento visual.
++            result = [set_light_mode(PATTERNS["freeze"]), set_light_color((0, 0, 0))]
++    else:
++        pattern = ALIASES.get(look["pattern"], look["pattern"])
++        if changed is None or "pattern" in changed:
++            result.append(set_light_mode(PATTERNS[pattern]))
++        if changed is None or "rgb" in changed:
++            result.append(set_light_color(look["rgb"]))
++        if changed is None or "bri" in changed:
++            result.append(set_brightness(look["bri"]))
++    if look.get("speed") is not None:
++        result.append(_tlv_set(0x46, bytes([look["speed"]])))
++    if look.get("rear") is not None:
++        result.append(_tlv_set(0x49, bytes([int(look["rear"])])))
++    if look.get("sound") is not None:
++        result.append(_tlv_set(0x45, bytes([int(look["sound"])]), 0x13))
++    if look.get("auracast") is not None:
++        result.append(_tlv_set(0x3C, bytes([int(look["auracast"])]), 0x13))
++    return result
+ 
+ 
+ def frames(name):
+     return look_frames(SCENES[name])
+ 
+ 
++def parse_tlvs(payload):
++    if not payload or payload[0] != 0:
++        raise ValueError("Resposta JBL sem status de sucesso")
++    fields, i = {}, 1
++    while i < len(payload):
++        if i + 2 > len(payload):
++            raise ValueError("TLV incompleto")
++        tag, n = payload[i:i+2]
++        i += 2
++        if i + n > len(payload):
++            raise ValueError("TLV truncado")
++        fields[tag] = payload[i:i+n]
++        i += n
++    return fields
++
++
++def decode_light(payload):
++    fields = parse_tlvs(payload)
++    out = {}
++    for tag, name in ((0x45, "bri"), (0x46, "speed"), (0x49, "rear")):
++        if len(fields.get(tag, b"")) == 1:
++            out[name] = bool(fields[tag][0]) if name == "rear" else fields[tag][0]
++    if len(fields.get(0x32, b"")) == 3:
++        out["rgb"] = list(fields[0x32])
++    if len(fields.get(0x31, b"")) == 1:
++        out["pattern"] = next((k for k, v in PATTERNS.items() if v == fields[0x31][0]), None)
++    if 0x4A in fields:
++        out["supported_patterns"] = list(fields[0x4A])
++    return out
++
++
++def decode_device(payload):
++    fields = parse_tlvs(payload)
++    out = {}
++    if 0x40 in fields:
++        out["serial"] = fields[0x40].decode("ascii", errors="replace")
++    if len(fields.get(0x41, b"")) == 3:
++        out["firmware"] = ".".join(str(x) for x in fields[0x41])
++    if len(fields.get(0x4A, b"")) == 2:
++        out["stage_group"] = fields[0x4A].hex()
++    for t, name in ((0x45, "sound"), (0x3C, "auracast")):
++        if len(fields.get(t, b"")) == 1:
++            out[name] = bool(fields[t][0])
++    return out
++
++
++def advert_identity(device, adv):
++    m = adv.manufacturer_data.get(0x0ECB, b"")
++    name = adv.local_name or device.name or ""
++    if not (m.startswith(b"\x09\x21") or "partylight stick" in name.lower()):
++        return None
++    # Candidato a identificador persistente, não é o MAC BLE.
++    key = m[9:12].hex() if len(m) >= 12 and m.startswith(b"\x09\x21") else ""
++    return {"id": key, "address": device.address, "name": name, "rssi": adv.rssi}
++
++
++class Protocol:
++    def __init__(self):
++        self.buffer = bytearray()
++        self.queue = asyncio.Queue()
++
++    def notify(self, _sender, data):
++        self.buffer.extend(data)
++        while self.buffer:
++            if self.buffer[0] != SYNC:
++                del self.buffer[0]
++                continue
++            if len(self.buffer) < 3 or len(self.buffer) < 3 + self.buffer[2]:
++                break
++            size = 3 + self.buffer[2]
++            frame = bytes(self.buffer[:size])
++            del self.buffer[:size]
++            self.queue.put_nowait(frame)
++
++    async def request(self, client, frame, reply=0, timeout=4):
++        while not self.queue.empty():
++            self.queue.get_nowait()
++        await client.write_gatt_char(WRITE_UUID, frame, response=False)
++        end = asyncio.get_running_loop().time() + timeout
++        while True:
++            packet = await asyncio.wait_for(self.queue.get(), max(0, end - asyncio.get_running_loop().time()))
++            if packet[1] == 0 and len(packet) == 5 and packet[3] == frame[1]:
++                if packet[4] != 0:
++                    raise OSError("JBL recusou comando %02X: %02X" % (frame[1], packet[4]))
++                if reply == 0:
++                    return packet[3:]
++            elif reply and packet[1] == reply:
++                return packet[3:]
++
++
+ def adapters(root="/sys/class/bluetooth"):
+     """{hciN: fabricante USB} dos adaptadores presentes."""
+     out = {}
+@@ -107,9 +212,9 @@ def pick_adapter(cfg, found=None):
+     found = adapters() if found is None else found
+     wanted = str(cfg.get("partylight_adapter", "")).strip()
+     if wanted:
+-        return wanted if wanted in found else ""
++        return wanted if wanted in found and found[wanted] != REALTEK_VENDOR else ""
+     for name, vendor in found.items():
+-        if vendor and vendor != REALTEK_VENDOR:
++        if vendor and vendor not in (REALTEK_VENDOR, "33fa"):
+             return name
+     return ""
+ 
+@@ -121,6 +226,25 @@ KEEP_SECONDS = 180
+ _loop = None
+ _client = None
+ _idle = None
++_protocol = None
++_client_adapter = None
++_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="partylight-actions")
++_pending_lock = threading.Lock()
++_pending = 0
++
++
++def _submit(fn, *args):
++    global _pending
++    with _pending_lock:
++        _pending += 1
++    def run():
++        global _pending
++        try:
++            return fn(*args)
++        finally:
++            with _pending_lock:
++                _pending -= 1
++    return _executor.submit(run)
+ 
+ 
+ def _run(coro, timeout=90):
+@@ -129,12 +253,19 @@ def _run(coro, timeout=90):
+     if _loop is None:
+         _loop = asyncio.new_event_loop()
+         threading.Thread(target=_loop.run_forever, name="partylight", daemon=True).start()
+-    return asyncio.run_coroutine_threadsafe(coro, _loop).result(timeout)
++    future = asyncio.run_coroutine_threadsafe(coro, _loop)
++    try:
++        return future.result(timeout)
++    except TimeoutError:
++        future.cancel()
++        raise
+ 
+ 
+ async def _drop():
+-    global _client
++    global _client, _protocol, _client_adapter
+     client, _client = _client, None
++    _protocol, _client_adapter = None, None
++    state["connected"] = False
+     if client is not None:
+         try:
+             await client.disconnect()
+@@ -148,32 +279,83 @@ async def _idle_drop():
+     log.info("PartyLight: conexão liberada")
+ 
+ 
+-async def _connect(adapter):
+-    global _client
+-    if _client is not None and _client.is_connected:
++async def _connect(adapter, preferred=""):
++    global _client, _protocol, _client_adapter
++    if _client is not None and _client.is_connected and _client_adapter == adapter:
+         return _client
+     await _drop()
+     from bleak import BleakClient, BleakScanner
+-    device = await BleakScanner.find_device_by_filter(
+-        lambda d, adv: "partylight" in (d.name or adv.local_name or "").lower(), timeout=20, adapter=adapter)
+-    if device is None:
+-        raise OSError("PartyLight não anunciou")
+-    client = BleakClient(device, timeout=40, adapter=adapter)
+-    await client.connect()
+-    await asyncio.sleep(SETTLE_SECONDS)
+-    _client = client
+-    return client
+-
+-
+-async def _apply(look, adapter):
++    found = await BleakScanner.discover(timeout=5, return_adv=True, adapter=adapter)
++    candidates = [(device, ident) for device, adv in found.values()
++                  if (ident := advert_identity(device, adv)) is not None]
++    candidates.sort(key=lambda x: (x[1]["id"] == preferred if preferred else False,
++                                   (x[1]["rssi"] if x[1]["rssi"] is not None else -127)), reverse=True)
++    state["devices"] = [ident for _, ident in candidates]
++    state["scan_at"] = int(time.time())
++    state["active"] = None
++    if not candidates:
++        raise OSError("Nenhum PartyLight Stick anunciou")
++    last = None
++    for device, ident in candidates[:4]:
++        client = BleakClient(device, timeout=15, adapter=adapter)
++        try:
++            await client.connect()
++            proto = Protocol()
++            await client.start_notify(NOTIFY_UUID, proto.notify)
++            await asyncio.sleep(SETTLE_SECONDS)
++            _client, _protocol, _client_adapter = client, proto, adapter
++            state["active"] = ident.copy()
++            state["connected"] = True
++            state.update(sound=None, auracast=None)
++            try:
++                info = decode_device(await proto.request(client, encode(0x11), 0x12))
++                state["active"].update(info)
++                for k in ("sound", "auracast"):
++                    if k in info:
++                        state[k] = info[k]
++            except (OSError, ValueError, asyncio.TimeoutError):
++                log.warning("PartyLight: informações do produto indisponíveis")
++            return client
++        except Exception as e:
++            last = e
++            try:
++                await client.disconnect()
++            except Exception:
++                pass
++    raise OSError("Não foi possível conectar a nenhuma barra") from last
++
++
++async def _apply(look, adapter, preferred=""):
+     global _idle
+     if _idle is not None:
+         _idle.cancel()
+     try:
+-        client = await _connect(adapter)
++        client = await _connect(adapter, preferred)
+         for frame in look_frames(look):
+-            await client.write_gatt_char(WRITE_UUID, frame, response=True)
++            await _protocol.request(client, frame)
+             await asyncio.sleep(0.15)
++        # Não confundir ACK com alteração visual; leitura confirma estado reportado.
++        state["observed"] = {}
++        state["verified"] = None
++        try:
++            state["observed"] = decode_light(await _protocol.request(client, encode(0x31), 0x32))
++            expected = {k: list(look[k]) if k == "rgb" else look[k]
++                        for k in ("rgb", "bri", "pattern", "speed", "rear")
++                        if k in look and (look.get("_changed") is None or k in look["_changed"])}
++            if not look["on"]:
++                expected = {"rgb": [0, 0, 0]} if look.get("_changed") is None or "on" in look["_changed"] else {}
++            if any(k in look for k in ("sound", "auracast")):
++                info = decode_device(await _protocol.request(client, encode(0x11), 0x12))
++                state["active"].update(info)
++                for k in ("sound", "auracast"):
++                    if k in info:
++                        state["observed"][k] = info[k]
++                    if k in look:
++                        expected[k] = look[k]
++            if expected:
++                state["verified"] = all(state["observed"].get(k) == v for k, v in expected.items())
++        except (OSError, ValueError, asyncio.TimeoutError):
++            log.warning("PartyLight: comandos aceitos, leitura do estado indisponível")
+     except Exception:
+         await _drop()
+         raise
+@@ -188,7 +370,7 @@ def apply_look(cfg, look, label, tries=3):
+     adapter = pick_adapter(cfg)
+     state.update(configured=bool(adapter), adapter=adapter)
+     if not adapter:
+-        state.update(ok=False, err="Sem adaptador Bluetooth separado para o PartyLight")
++        state.update(ok=False, err="Sem adaptador Bluetooth compatível para o PartyLight", busy=False)
+         return state
+     with _lock:
+         state["busy"] = True
+@@ -196,17 +378,21 @@ def apply_look(cfg, look, label, tries=3):
+         try:
+             for attempt in range(tries):
+                 try:
+-                    _run(_apply(look, adapter))
++                    preferred = str(cfg.get("partylight_preferred_id", "")).lower()
++                    _run(_apply(look, adapter, preferred))
+                     state.update(ok=True, scene=label, err="", at=int(time.time()), on=look["on"])
+                     if look["on"]:
+                         state.update(rgb=list(look["rgb"]), bri=look["bri"], pattern=look["pattern"])
++                    for key in ("speed", "rear", "sound", "auracast"):
++                        if look.get(key) is not None:
++                            state[key] = look[key]
+                     log.info("PartyLight: %s (%s)", label, adapter)
+                     return state
+                 except Exception as e:
+                     last = e
+                     log.warning("PartyLight tentativa %d: %s", attempt + 1, e or type(e).__name__)
+                     time.sleep(1)
+-            state.update(ok=False, err="PartyLight não respondeu no Bluetooth")
++            state.update(ok=False, observed={}, verified=None, err="PartyLight não respondeu ou recusou o comando Bluetooth")
+             log.warning("PartyLight: %s", last)
+         finally:
+             state["busy"] = False
+@@ -220,31 +406,92 @@ def apply_scene(cfg, name, tries=3):
+ 
+ 
+ def scene_async(cfg, name):
+-    threading.Thread(target=apply_scene, args=(cfg, name), daemon=True).start()
++    _submit(apply_scene, cfg, name)
+ 
+ 
+-def control_look(on=None, rgb=None, bri=None, pattern=None):
+-    """Visual pedido pelo controle manual, partindo do último estado conhecido."""
++def control_look(on=None, rgb=None, bri=None, pattern=None, speed=None, rear=None,
++                 sound=None, auracast=None):
++    """Visual pedido; parâmetros opcionais só são escritos se solicitados."""
+     look = {"on": state["on"] if on is None else bool(on), "rgb": tuple(state["rgb"]),
+             "bri": state["bri"], "pattern": state["pattern"]}
+-    if rgb is not None:
+-        look["rgb"] = tuple(max(0, min(255, int(c))) for c in rgb)[:3]
++    if isinstance(rgb, (tuple, list)) and len(rgb) == 3:
++        look["rgb"] = tuple(max(0, min(255, int(c))) for c in rgb)
+     if bri is not None:
+         look["bri"] = max(3, min(100, int(bri)))
+-    if pattern in PATTERNS:
+-        look["pattern"] = pattern
++    if isinstance(pattern, str):
++        pattern = ALIASES.get(pattern, pattern)
++        if pattern in PATTERNS:
++            look["pattern"] = pattern
++    if speed is not None:
++        look["speed"] = max(0, min(100, int(speed)))
++    for k, value in (("rear", rear), ("sound", sound), ("auracast", auracast)):
++        if value is not None:
++            look[k] = bool(value)
+     return look
+ 
+ 
+ def control_async(cfg, **kw):
+-    look = control_look(**kw)
+-    state["busy"] = True   # a tela mostra "Enviando..." já na resposta
+-    threading.Thread(target=apply_look, args=(cfg, look, "controle"), daemon=True).start()
++    look = control_look(**kw)  # valida antes de enfileirar
++    if cfg.get("partylight") is False:
++        return look
++    state["busy"] = True
++    def work():
++        # Recalcula após as ações anteriores; ajustes rápidos não perdem parâmetros.
++        current = control_look(**kw)
++        if current["on"] == state["on"] and not (kw.get("on") is True and not any(v is not None for k, v in kw.items() if k != "on")):
++            current["_changed"] = {k for k, v in kw.items() if v is not None}
++            if current["on"]:
++                current["_changed"].discard("on")
++        apply_look(cfg, current, "controle")
++    _submit(work)
+     return look
+ 
+ 
++async def _inspect(adapter, preferred):
++    global _idle
++    if _idle is not None:
++        _idle.cancel()
++    try:
++        await _drop()
++        client = await _connect(adapter, preferred)
++        state["observed"] = decode_light(await _protocol.request(client, encode(0x31), 0x32))
++        obs = state["observed"]
++        state["verified"] = None
++        if "rgb" in obs:
++            state["on"] = any(obs["rgb"])
++            if state["on"]:
++                state["rgb"] = obs["rgb"]
++        for k in ("bri", "pattern", "speed", "rear"):
++            if obs.get(k) is not None and (k != "pattern" or state["on"]):
++                state[k] = obs[k]
++    finally:
++        _idle = asyncio.get_running_loop().create_task(_idle_drop())
++
++
++def refresh_async(cfg):
++    if cfg.get("partylight") is False:
++        return
++    state["busy"] = True
++    def work():
++        with _lock:
++            try:
++                adapter = pick_adapter(cfg)
++                if not adapter:
++                    raise OSError("Sem adaptador Bluetooth compatível")
++                _run(_inspect(adapter, str(cfg.get("partylight_preferred_id", "")).lower()))
++                state.update(ok=True, err="", at=int(time.time()), adapter=adapter)
++            except Exception as e:
++                state.update(ok=False, err="Não foi possível consultar as barras", observed={}, verified=None)
++                log.warning("PartyLight consulta: %s", e or type(e).__name__)
++            finally:
++                state["busy"] = False
++    _submit(work)
++
++
+ def status():
+-    return {k: state[k] for k in ("configured", "ok", "err", "busy", "on", "rgb", "bri", "pattern", "scene")}
++    with _pending_lock:
++        busy = bool(_pending or state["busy"])
++    return {**state, "busy": busy, "patterns": PATTERN_NAMES.copy()}
+ 
+ 
+ def panel(cfg):
+diff --git a/pi/gamehub/static/app.js b/pi/gamehub/static/app.js
+index 9ad850d..f9e035b 100644
+--- a/pi/gamehub/static/app.js
++++ b/pi/gamehub/static/app.js
+@@ -616,6 +616,16 @@ async function drawLights() {
+     const [k, v] = b.dataset.party.split(":");
+     setLights({ dev: "partylight", ...(k === "on" ? { on: v === "1" } : { [k]: v, on: true }) }, b);
+   });
++  root.querySelectorAll("[data-partyflag]").forEach(b => b.onclick = () =>
++    setLights({dev: "partylight", [b.dataset.partyflag]: b.dataset.value === "1"}, b));
++  const pr = $("[data-partyrefresh]", root);
++  if (pr) pr.onclick = () => setLights({dev: "partylight", refresh: true}, pr);
++  const pe = $("[data-partypattern]", root);
++  if (pe) pe.onchange = () => setLights({dev: "partylight", pattern: pe.value, on: true});
++  const pc = $("[data-partyrgb]", root);
++  if (pc) pc.onchange = () => setLights({dev: "partylight", color: [1, 3, 5].map(i => parseInt(pc.value.slice(i, i + 2), 16)), on: true});
++  const pv = $("[data-partyspeed]", root);
++  if (pv) pv.onchange = () => setLights({dev: "partylight", speed: +pv.value, on: true});
+   const pl = $("[data-partybri]", root);
+   if (pl) pl.onchange = () => setLights({ dev: "partylight", bri: +pl.value, on: true });
+   if (L.partylight?.busy) setTimeout(() => { if (!lightsBusy && $("#lights [data-partybri]")) { L = null; drawLights(); } }, 4000);
+@@ -625,18 +635,32 @@ async function drawLights() {
+ 
+ function partyHTML(P) {
+   if (!P || !P.configured) return "";
+-  const rgb = (P.rgb || [255, 140, 40]).join(",");
++  const channels = P.rgb || [255, 140, 40];
++  const rgb = channels.join(",");
++  const hex = "#" + channels.map(c => Number(c).toString(16).padStart(2, "0")).join("");
++  const effects = P.patterns || {freeze: "Congelar", neon: "Neon"};
++  const count = (P.devices || []).length;
++  const flag = (k, label) => `<button class="big${P[k] === true ? " on" : ""}" data-partyflag="${k}"
++    data-value="${P[k] === true ? 0 : 1}">${label}: ${P[k] == null ? "—" : P[k] ? "Sim" : "Não"}</button>`;
+   const st = P.busy ? "Enviando pelo Bluetooth..." : P.ok === false ? `<span style="color:var(--err)">${esc(P.err)}</span>`
+-    : P.on ? `Aceso · ${P.bri}% · ${P.pattern === "freeze" ? "fixo" : "animado"}` : "Apagado";
++    : P.on ? `Aceso · ${P.bri}% · ${esc(effects[P.pattern] || P.pattern || "—")}` : "Apagado";
++  const readback = P.verified === true ? "Estado da barra consultada confirmado"
++    : P.verified === false ? "Estado reportado diverge do comando" : "Sem confirmação de leitura do último comando";
+   return `<div class="lamp${P.on ? " lit" : ""}" style="--glow:${rgb}">
+-      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight</b><small>Bluetooth · ${st}</small></div>
++      <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight · Grupo</b><small>Bluetooth · ${st}</small></div>
+         <button class="sw${P.on ? " on" : ""}" data-party="on:${P.on ? 0 : 1}" aria-label="ligar PartyLight"></button></div>
+-      <input type="range" min="3" max="100" value="${P.bri || 60}" data-partybri>
++      <label>Brilho · ${P.bri ?? 60}% <input type="range" min="3" max="100" value="${P.bri ?? 60}" data-partybri></label>
+       <div class="swatches">${Object.entries(L.colors).map(([k, v]) =>
+-        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-party="color:${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"></button>`).join("")}</div>
+-      <div class="allbtns"><button class="big${P.pattern === "freeze" ? " on" : ""}" data-party="pattern:freeze">Fixo</button>
+-        <button class="big${P.pattern !== "freeze" ? " on" : ""}" data-party="pattern:club">Animado</button></div>
+-      <small class="dim">Cada comando leva de 5 a 10 s: o GameHub conecta, envia e solta o Stick para o app da JBL.</small>
++        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-party="color:${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"></button>`).join("")}
++        <input type="color" value="${hex}" data-partyrgb aria-label="Cor personalizada"></div>
++      <label>Efeito <select data-partypattern>${Object.entries(effects).map(([k, v]) =>
++        `<option value="${esc(k)}"${k === P.pattern ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
++      <label>Velocidade · ${P.speed ?? "—"} <input type="range" min="0" max="100" value="${P.speed ?? 50}" data-partyspeed></label>
++      <div class="allbtns">${flag("rear", "Luz traseira")}${flag("sound", "Reagir ao som")}${flag("auracast", "Auracast")}</div>
++      <div class="allbtns"><button class="big" data-partyrefresh>Buscar barras e consultar</button></div>
++      <small class="dim">${P.scan_at ? count + " barra(s) detectada(s) na última busca. " : "Nenhuma busca concluída. "}
++        ${P.active ? "Última barra: " + esc(P.active.serial || P.active.id || P.active.name) + (P.active.firmware ? " · FW " + esc(P.active.firmware) : "") + ". " : ""}
++        ${esc(readback)}. Controle sincronizado; conexão liberada após 3 min de inatividade.</small>
+     </div>`;
+ }
+ 
+diff --git a/pi/tests/test_partylight.py b/pi/tests/test_partylight.py
+index 35cce1e..dfd1262 100644
+--- a/pi/tests/test_partylight.py
++++ b/pi/tests/test_partylight.py
+@@ -1,3 +1,8 @@
++import ast
++import threading
++from unittest.mock import Mock
++import asyncio
++import types
+ import os
+ import sys
+ import tempfile
+@@ -24,17 +29,87 @@ def fake_sysfs(root, devices):
+ 
+ class FramesTests(unittest.TestCase):
+     def test_quadros_de_cor_e_padrao(self):
+-        self.assertEqual(partylight.set_light_color((1, 2, 3)).hex(), "aa3309003601013203010203")
++        self.assertEqual(partylight.set_light_color((1, 2, 3)).hex(), "aa3309003203010203360101")
+         self.assertEqual(partylight.set_light_mode(0x0D).hex(), "aa33040031010d")
+ 
+     def test_apagar_usa_preto(self):
+-        self.assertEqual(partylight.frames("apagar"), [partylight.set_light_color((0, 0, 0))])
++        self.assertEqual(partylight.frames("apagar"), [partylight.set_light_mode(0x0D), partylight.set_light_color((0, 0, 0))])
+ 
+-    def test_brilho_escala_a_cor(self):
++    def test_brilho_nativo_preserva_rgb(self):
+         f = partylight.frames("noite")
+-        self.assertEqual(f[-1], partylight.set_light_color(partylight.scale((255, 140, 40), 8)))
+-        self.assertEqual(len(f), 2)
+-        self.assertNotIn(partylight.set_light_on(True), f)
++        self.assertEqual(f[-2], partylight.set_light_color((255, 140, 40)))
++        self.assertEqual(f[-1].hex(), "aa330400450108")
++        self.assertEqual(len(f), 3)
++
++    def test_efeitos_e_opcoes(self):
++        self.assertEqual(len(partylight.PATTERNS), 20)
++        f = partylight.look_frames({"on": True, "pattern": "freeze", "rgb": (0, 255, 208),
++                                    "bri": 20, "speed": 51, "rear": True, "sound": False,
++                                    "auracast": False})
++        self.assertEqual([x.hex() for x in f], [
++            "aa33040031010d", "aa330900320300ffd0360101", "aa330400450114",
++            "aa330400460133", "aa330400490101", "aa130400450100", "aa1304003c0100"])
++
++    def test_alteracao_parcial_nao_reenvia_cor(self):
++        look = {"on": True, "pattern": "freeze", "rgb": (255, 0, 195), "bri": 20,
++                "_changed": {"bri"}}
++        self.assertEqual(partylight.look_frames(look), [bytes.fromhex("aa330400450114")])
++
++    def test_leitura_real_capturada(self):
++        p = bytes.fromhex("0031010d3203ff00c3450114460133470200003601014a140818161702090a0b0c0d191a1b1011121f202122480100490100")
++        d = partylight.decode_light(p)
++        self.assertEqual((d["pattern"], d["rgb"], d["bri"], d["speed"], d["rear"]),
++                         ("freeze", [255, 0, 195], 20, 51, False))
++        self.assertEqual(set(d["supported_patterns"]), set(partylight.PATTERNS.values()))
++        with self.assertRaises(ValueError):
++            partylight.decode_light(b"\x00\x32\x03\xff")
++
++    def test_identidade_sem_mac_fixo(self):
++        adv = types.SimpleNamespace(manufacturer_data={0x0ECB: bytes.fromhex("09210100000006014A01020300000000")},
++                                    local_name="JBL PartyLight Stick", rssi=-54)
++        a = partylight.advert_identity(types.SimpleNamespace(address="A", name=None), adv)
++        b = partylight.advert_identity(types.SimpleNamespace(address="B", name=None), adv)
++        self.assertEqual(a["id"], "010203")
++        self.assertEqual(a["id"], b["id"])
++        self.assertNotEqual(a["address"], b["address"])
++
++    def test_dispositivo_tlv(self):
++        p = bytes.fromhex("003102210932010137060102030405063c010040105254303030302d4b4f3030303030303041030006014501014a020000")
++        d = partylight.decode_device(p)
++        self.assertEqual(d["firmware"], "0.6.1")
++        self.assertEqual(d["stage_group"], "0000")
++        self.assertTrue(d["sound"])
++        self.assertFalse(d["auracast"])
++
++
++class ProtocolTests(unittest.IsolatedAsyncioTestCase):
++    async def test_ack_e_fragmentacao(self):
++        proto = partylight.Protocol()
++        class Fake:
++            async def write_gatt_char(self, uuid, data, response):
++                self.assert_write = (uuid, response)
++                proto.notify(None, bytes.fromhex("aa0002"))
++                proto.notify(None, bytes.fromhex("3300"))
++        f = Fake()
++        await proto.request(f, bytes.fromhex("aa330400450114"))
++        self.assertEqual(f.assert_write, (partylight.WRITE_UUID, False))
++
++    async def test_ack_errado_nao_confirma(self):
++        proto = partylight.Protocol()
++        class Fake:
++            async def write_gatt_char(self, *args, **kwargs):
++                proto.notify(None, bytes.fromhex("aa0002ab00"))
++                proto.notify(None, bytes.fromhex("aa00023301"))
++        with self.assertRaises(OSError):
++            await proto.request(Fake(), bytes.fromhex("aa330400450114"))
++
++    async def test_sem_ack_nao_confirma(self):
++        proto = partylight.Protocol()
++        class Fake:
++            async def write_gatt_char(self, *args, **kwargs):
++                pass
++        with self.assertRaises(asyncio.TimeoutError):
++            await proto.request(Fake(), bytes.fromhex("aa330400450114"), timeout=0.01)
+ 
+ 
+ class AdapterTests(unittest.TestCase):
+@@ -76,7 +151,7 @@ class ApplyTests(unittest.TestCase):
+     def test_repete_e_nunca_levanta_erro(self):
+         calls = []
+ 
+-        async def fail(look, adapter):
++        async def fail(look, adapter, preferred=""):
+             calls.append(adapter)
+             raise OSError("caiu")
+         with patch.object(partylight, "adapters", return_value={"hci1": "0a12"}), \
+@@ -86,7 +161,7 @@ class ApplyTests(unittest.TestCase):
+         self.assertFalse(st["ok"])
+ 
+     def test_sucesso_registra_cena(self):
+-        async def ok(look, adapter):
++        async def ok(look, adapter, preferred=""):
+             return None
+         with patch.object(partylight, "adapters", return_value={"hci1": "0a12"}), patch.object(partylight, "_apply", ok):
+             st = partylight.apply_scene({}, "acesas")
+@@ -99,7 +174,7 @@ class ApplyTests(unittest.TestCase):
+         look = partylight.control_look(on=True, bri=500, pattern="festa")
+         self.assertEqual(look, {"on": True, "rgb": (1, 2, 3), "bri": 100, "pattern": "freeze"})
+         look = partylight.control_look(rgb=[300, -5, 9], pattern="club")
+-        self.assertEqual((look["rgb"], look["pattern"], look["on"]), ((255, 0, 9), "club", False))
++        self.assertEqual((look["rgb"], look["pattern"], look["on"]), ((255, 0, 9), "neon", False))
+ 
+     def test_resumo_do_painel(self):
+         with patch.object(partylight, "adapters", return_value={"hci0": "0bda", "hci1": "0a12"}):
+@@ -111,21 +186,65 @@ class ApplyTests(unittest.TestCase):
+             self.assertFalse(partylight.panel({})["configured"])
+ 
+ 
++class ApiTests(unittest.TestCase):
++    def test_rota_unica_repassa_opcoes_e_rgb(self):
++        source = Path(__file__).resolve().parents[1] / "gamehub" / "app.py"
++        tree = ast.parse(source.read_text())
++        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "api_lights_post")
++        fn.decorator_list = []
++        data = {"dev": "partylight", "color": [0, 255, 208], "speed": 32,
++                "rear": True, "sound": False, "auracast": False}
++        config = {"lights": {}, "partylight": True}
++        party, apply = Mock(), Mock()
++        namespace = {
++            "request": types.SimpleNamespace(get_json=lambda **kw: data),
++            "cfg": config, "lights": types.SimpleNamespace(SCENES={}, party=party, apply=apply),
++            "store": types.SimpleNamespace(lock=threading.Lock()), "lights_out": lambda: {},
++            "jsonify": lambda d: d,
++        }
++        exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), namespace)
++        namespace["api_lights_post"]()
++        party.assert_called_once_with(cfg=config, color=[0, 255, 208], speed=32,
++                                      rear=True, sound=False, auracast=False)
++        apply.assert_not_called()
++
++    def test_rota_refresh_sem_comando_de_cor(self):
++        source = Path(__file__).resolve().parents[1] / "gamehub" / "app.py"
++        tree = ast.parse(source.read_text())
++        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "api_lights_post")
++        fn.decorator_list = []
++        config, party = {"lights": {}}, Mock()
++        namespace = {"request": types.SimpleNamespace(get_json=lambda **kw: {"dev": "partylight", "refresh": True}),
++                     "cfg": config, "lights": types.SimpleNamespace(SCENES={}, party=party),
++                     "store": types.SimpleNamespace(lock=threading.Lock()), "lights_out": lambda: {},
++                     "jsonify": lambda d: d}
++        exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), namespace)
++        namespace["api_lights_post"]()
++        party.assert_called_once_with(cfg=config, refresh=True)
++
++
+ class KeepConnectionTests(unittest.TestCase):
+     def test_reaproveita_conexao_aberta_sem_nova_busca(self):
+         class Fake:
+             is_connected = True
+             def __init__(self): self.writes, self.closed = [], False
+-            async def write_gatt_char(self, uuid, data, response=True): self.writes.append(bytes(data))
++            async def write_gatt_char(self, uuid, data, response=False):
++                if data[1] == 0x31:
++                    proto.notify(None, bytes.fromhex("aa320400450114"))
++                else:
++                    self.writes.append(bytes(data))
++                    proto.notify(None, bytes([0xaa, 0, 2, data[1], 0]))
+             async def disconnect(self): self.closed = True
++        proto = partylight.Protocol()
+         fake = Fake()
+-        partylight._client = fake
++        partylight._client, partylight._protocol = fake, proto
++        partylight._client_adapter = "hci1"
+         try:
+             with patch.object(partylight, "KEEP_SECONDS", 0.05):
+                 partylight._run(partylight._apply(partylight.SCENES["noite"], "hci1"))
+                 partylight._run(partylight._apply(partylight.SCENES["apagar"], "hci1"))
+                 self.assertEqual(fake.writes, partylight.frames("noite") + partylight.frames("apagar"))
+-                partylight._run(__import__("asyncio").sleep(0.2))
++                partylight._run(asyncio.sleep(0.2))
+             self.assertTrue(fake.closed)
+             self.assertIsNone(partylight._client)
+         finally:
