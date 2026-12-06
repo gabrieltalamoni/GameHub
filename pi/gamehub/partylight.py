@@ -405,7 +405,9 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
                         serial = info.get("serial") or ""
                         result["serial"] = serial
                     except (OSError, ValueError, asyncio.TimeoutError):
-                        pass
+                        raise OSError("Serial não pôde ser lido; comando não enviado")
+                    if not serial:
+                        raise OSError("Serial ausente; comando não enviado")
                     if serial and serial in seen:
                         # Outro MAC da mesma barra; já recebeu o comando.
                         duplicate = True
@@ -422,12 +424,15 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
                         observed = decode_light(await _protocol.request(client, encode(0x31), 0x32))
                         result["observed"] = observed
                         desired = list(direct["rgb"]) if direct["on"] else [0, 0, 0]
-                        result["verified"] = observed.get("rgb") == desired
+                        reported = observed.get("rgb") == desired
                         if not direct["on"]:
-                            result["verified"] &= observed.get("rear") is False
+                            reported &= observed.get("rear") is False
                         elif direct.get("rear") is not None:
-                            result["verified"] &= observed.get("rear") == direct["rear"]
-                        if result["verified"] is False:
+                            reported &= observed.get("rear") == direct["rear"]
+                        # O grupo replica o estado GATT entre barras. A leitura
+                        # não prova que esta unidade apagou fisicamente.
+                        result["reported"] = reported
+                        if not reported:
                             result["ok"] = False
                             result["err"] = "Estado reportado diferente"
                     except (OSError, ValueError, asyncio.TimeoutError):
@@ -460,9 +465,7 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
                             "err": "Barras esperadas não encontradas"})
         state["power_results"] = list(results)
         # Só declarar sucesso do grupo se todas as barras detectadas responderam.
-        verifications = [r["verified"] for r in results]
-        state["verified"] = False if False in verifications else (
-            True if all(v is True for v in verifications) else None)
+        state["verified"] = None  # depende de confirmação visual do grupo
         return all(r["ok"] for r in results)
     finally:
         await _drop()

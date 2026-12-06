@@ -306,7 +306,9 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(frames), 4)
         for writes in frames.values():
             self.assertEqual(writes, ["aa33040031010d", "aa3309003203000000360101", "aa330400490100"])
-        self.assertTrue(all(r["verified"] for r in partylight.state["power_results"]))
+        self.assertTrue(all(r["reported"] for r in partylight.state["power_results"]))
+        self.assertTrue(all(r["verified"] is None for r in partylight.state["power_results"]))
+        self.assertIsNone(partylight.state["verified"])
 
     async def test_falha_nao_interrompe_outras_barras(self):
         from unittest.mock import AsyncMock
@@ -314,6 +316,9 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         touched = []
         class Proto:
             async def request(self, client, frame, reply=0):
+                if frame[1] == 0x11:
+                    serial = ("SN" + str(client)).encode()
+                    return bytes([0, 0x40, len(serial)]) + serial
                 return bytes.fromhex("003203000000490100")
         async def connect(adapter, dev, ident, read_info=True):
             touched.append(dev)
