@@ -110,6 +110,7 @@ class DisplayTests(unittest.TestCase):
             client.set_time=AsyncMock()
             client.set_clock_mode=AsyncMock()
             asyncio.run(px.deliver("addr","hci0",{**px.BASE,"visual":"clock"},False,lambda:True))
+            client.set_time.assert_not_awaited()
             client.set_clock_mode.assert_awaited_once_with(style=1,show_date=False,format_24=True)
             for name in pixel_art.PANORAMAS:
                 asyncio.run(px.deliver("addr","hci0",{**px.BASE,"visual":name},False,lambda:True))

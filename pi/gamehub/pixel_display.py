@@ -194,9 +194,8 @@ async def deliver(address, adapter, item, wake, current):
             if not current():return
             mode = item.get("visual")
             if mode == "clock":
-                await client.set_time()
-                if current():
-                    await client.set_clock_mode(style=1, show_date=False, format_24=True)
+                # The device-info handshake already sets local time.
+                await client.set_clock_mode(style=1, show_date=False, format_24=True)
             else:
                 if mode in pixel_art.PANORAMAS:
                     image = (pixel_art.ASSETS/(mode+".gif")).read_bytes()
