@@ -1,0 +1,93 @@
+import asyncio
+import copy
+import io
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from PIL import Image
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"gamehub"))
+import pixel_art
+import pixel_display as px
+import pixel_events
+
+
+class DisplayTests(unittest.TestCase):
+    def setUp(self):
+        self.now=0
+        self.cfg=px.defaults()
+        self.cfg.update(address="AA:BB:CC:DD:EE:FF",power=True)
+        self.p=px.Display(self.cfg,Mock(),lambda:self.now)
+        self.send=Mock()
+
+    def test_restore_after_preemption_and_dedup(self):
+        self.p.change({"manual":{**px.BASE,"message":"Minha sala"}})
+        self.p.event("home","Porta","door1")
+        self.p.event("home","Porta","door1")
+        self.p.tick(self.send)
+        self.assertEqual(len(self.p.queue),1)
+        self.now=3
+        self.p.event("temperature","36 C","sensor")
+        self.p.tick(self.send)
+        self.assertEqual(self.p.showing["priority"],95)
+        self.now=14
+        self.p.tick(self.send)
+        self.assertEqual(self.p.showing["priority"],40)
+        self.now=22
+        self.p.tick(self.send)
+        self.assertEqual(self.p.last_sent,"Minha sala")
+        self.p.tick(self.send)
+        self.assertEqual(self.send.call_count,4)
+
+    def test_off_supersedes_inflight_then_survives_restart(self):
+        def switch_off(addr,adapter,item,wake,current):
+            self.p.change({"power":False,"power_requested":True})
+            self.assertFalse(current())
+        self.p.tick(switch_off)
+        self.p.event("achievement","A","1")
+        self.p.context_event("mode","Jogo",{})
+        self.p.tick(self.send)
+        self.assertIsNone(self.send.call_args.args[2])
+        self.assertFalse(self.send.call_args.args[3])
+        p=px.Display(self.p.cfg,Mock())
+        p.event("home","Porta","evt")
+        self.assertIsNone(p.select())
+        self.assertFalse(p.queue)
+
+    def test_hours_rules_and_retry(self):
+        for at,yes in [("23:01",True),("07:59",True),("08:00",False)]:
+            self.assertEqual(px.in_window("22:00","08:00",at),yes)
+        self.assertTrue(px.in_window("00:00","00:00","15:00"))
+        self.cfg["rules"]["home"]["enabled"]=False
+        self.p.event("home","Porta","x")
+        self.assertFalse(self.p.queue)
+        self.p.tick(Mock(side_effect=OSError()))
+        self.p.tick(self.send)
+        self.send.assert_not_called()
+        self.now=11
+        self.p.tick(self.send)
+        self.assertEqual(self.p.report,"Enviado ao letreiro")
+
+    def test_originals_and_text(self):
+        for gif in pixel_art.ICONS:
+            with Image.open(pixel_art.ASSETS/(gif+".gif")) as image:
+                self.assertEqual(image.size,(64,16))
+                self.assertGreater(image.n_frames,1)
+        with Image.open(io.BytesIO(pixel_art.compose("Iluminação", "casa","#99ee22"))) as image:
+            self.assertEqual(image.size,(64,16))
+            self.assertGreater(image.n_frames,1)
+
+    def test_no_initial_replay_then_game_change(self):
+        observer=pixel_events.Observer(self.p)
+        state={"profiles":{"psn":{"configured":True,"ok":True,"now_playing":"A"}},"achs":[]}
+        doc={"targets":{}}
+        observer.sample(state,{},doc)
+        self.assertFalse(self.p.queue)
+        state["profiles"]["psn"]["now_playing"]="B"
+        observer.sample(state,{},doc)
+        self.assertEqual({x["message"] for x in self.p.queue},{"Jogo encerrado: A","Jogo iniciado: B"})
+
+    def test_input_validation(self):
+        for key,value in [("brightness",False),("gif","../x"),("color","bad"),("message","")]:
+            with self.assertRaises(ValueError):px.checked({**px.BASE,key:value})
+        with self.assertRaises(ValueError):px.checked({**self.cfg["rules"]["home"],"end":"26:00"},True)

@@ -276,6 +276,14 @@ def status(cfg):
             'groups': groups, 'plan': plan, 'excluded': list(EXCLUDED), 'job': current}
 
 
+def pixel_scene():
+    """Resumo em memória, sem reconstruir o plano nem consultar dispositivos."""
+    with _lock:
+        if not _job:
+            return None
+        return (_job["job_id"], _job["name"], _job["intent"], _job["done"], _job["ok"])
+
+
 def job_status(job_id, cfg):
     current = status(cfg)['job']
     if not current or current['job_id'] != job_id:

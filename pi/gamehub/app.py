@@ -31,12 +31,16 @@ import temperature_history
 import system_control
 import network_monitor
 import camera
+import pixel_display
+import pixel_events
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="/static")
+
+app.register_blueprint(pixel_display.bp)
 
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
@@ -321,6 +325,10 @@ def api_display_select():
             d.update(fixed=scene["layout"], preset="", rest_snooze_until=int(time.time()) + 30 * 60)
             cfg["display"] = d
             store.save_config(cfg)
+    try:
+        pixel_events.display_mode(scene)
+    except Exception:
+        log.exception("Pixel Display: modo de exibição")
     return jsonify(ok=True, scene=scene, revision=scenes_doc["revision"],
                    display=display_scenes.panel_block(scenes_doc, target))
 
@@ -971,12 +979,17 @@ def _scene_extras(name):
     """O que muda junto com a cena: LEDs do PC e o JBL PartyLight (em segundo plano)."""
     partylight.scene_async(cfg, name)
     pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
+    try:
+        pixel_events.scene(name)
+    except Exception:
+        log.exception("Pixel Display: cena de iluminação")
 
 
 lights.on_scene = _scene_extras
 
 
 def main():
+    pixel_events.start(lambda: (state, cfg, scenes_doc))
     consoles.start(cfg)
     threading.Thread(target=network_monitor.loop, args=(lambda: cfg,), daemon=True).start()
     threading.Thread(target=fetch_loop, daemon=True).start()
