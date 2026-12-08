@@ -19,3 +19,5 @@ Instale pi/requirements-pixel.txt no ambiente do serviço com pip install --no-d
 Para reverter no Pi, restaure app.py, shutdown_all.py e static/index.html do backup anterior à publicação e reinicie o serviço gamehub. Os módulos adicionais ficam inativos. No Windows, feche o GameHub e restaure a cópia do executável anterior. No repositório, use git revert no commit da integração para preservar o histórico.
 
 Protocolo e referências: [pypixelcolor](https://github.com/lucagoc/pypixelcolor), [ha-ipixel-color](https://github.com/cagcoach/ha-ipixel-color) e [ha-ble-led-pixel-display](https://github.com/sphings79/ha-ble-led-pixel-display).
+
+Em **Modos de tela cheia**, escolha Relógio 24 h, Aurora boreal, Órbita ou Pista neon. O relógio usa a hora local do Pi e avança no controlador. Desligar escurece os 1.024 pixels com um quadro preto e mantém o rádio disponível para Ligar. Mensagens longas são paginadas para reduzir o volume transmitido. O símbolo de conexão pode aparecer durante os envios.

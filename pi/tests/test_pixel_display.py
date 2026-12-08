@@ -105,4 +105,14 @@ class DisplayTests(unittest.TestCase):
             client.set_power.assert_awaited_once_with(True)
             client.send_image_hex.assert_awaited_once()
             asyncio.run(px.deliver("addr","hci0",None,False,lambda:True))
-            client.set_power.assert_awaited_with(False)
+            self.assertEqual(client.send_image_hex.await_args.args[1], "png")
+            client.set_power.assert_awaited_once_with(True)
+            client.set_time=AsyncMock()
+            client.set_clock_mode=AsyncMock()
+            asyncio.run(px.deliver("addr","hci0",{**px.BASE,"visual":"clock"},False,lambda:True))
+            client.set_clock_mode.assert_awaited_once_with(style=1,show_date=False,format_24=True)
+            for name in pixel_art.PANORAMAS:
+                asyncio.run(px.deliver("addr","hci0",{**px.BASE,"visual":name},False,lambda:True))
+                with Image.open(io.BytesIO(bytes.fromhex(client.send_image_hex.await_args.args[0]))) as gif:
+                    self.assertEqual(gif.size,(64,16))
+                    self.assertGreater(gif.n_frames,1)

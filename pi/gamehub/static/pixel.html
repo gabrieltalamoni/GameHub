@@ -1,6 +1,7 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GameHub Pixel Display</title><link rel="stylesheet" href="/static/pixel.css"></head>
 <body><main><a href="/#servidor">‹ GameHub</a><h1>GameHub Pixel Display</h1>
 <p id="status" role="status"></p><div class="actions"><button id="on">Ligar</button><button id="off">Desligar</button><button id="auto">Retomar automático</button></div>
+<section><h2>Modos de tela cheia</h2><div class="actions"><button data-mode="clock">Relógio 24 h</button><button data-mode="aurora"><img alt="" src="/static/pixel/aurora.gif"><br>Aurora boreal</button><button data-mode="orbita"><img alt="" src="/static/pixel/orbita.gif"><br>Órbita</button><button data-mode="arcade"><img alt="" src="/static/pixel/arcade.gif"><br>Pista neon</button></div></section>
 <section><h2>Controle manual</h2><form id="manual"></form></section>
 <section><h2>Automações</h2><label>Evento<select id="event"></select></label><form id="rule"></form></section>
 <details><summary>Bluetooth e temperatura</summary><form id="device"><label>Endereço BLE<input name="address" required></label><label>Adaptador do Pi<input name="adapter" required></label><button>Salvar dispositivo</button></form><form id="threshold"><label>Alerta a partir de °C<input type="number" min="1" max="99" name="value" required></label><button>Salvar limite</button></form></details>

@@ -139,7 +139,7 @@ class Display:
             if not addr or (not self.cfg["power"] and not self.cfg.get("power_requested")) or self.clock()<self.next_try:return
             item=self.select()
             epoch=self.power_epoch
-            key=(epoch,tuple(item[k] for k in BASE),item.get("serial")) if item else (epoch,None)
+            key=(epoch,tuple(item[k] for k in BASE),item.get("serial"),item.get("visual")) if item else (epoch,None)
             if self.last==key:return
             previous=self.showing
             if previous in self.queue and previous is not item and previous.get("until") is not None:
@@ -185,15 +185,25 @@ async def deliver(address, adapter, item, wake, current):
         if (info.width,info.height)!=(64,16):raise ValueError("Dimensões divergentes")
         if not current():return
         if item is None:
-            await client.set_power(False)
+            await client.send_image_hex(pixel_art.black_screen().hex(), "png", save_slot=0)
         else:
-            image=pixel_art.compose(*(item[k] for k in ("message","gif","color")))
             if not current():return
             if wake:await client.set_power(True)
             if not current():return
             await client.set_brightness(item["brightness"])
             if not current():return
-            await client.send_image_hex(image.hex(),"gif",save_slot=0)
+            mode = item.get("visual")
+            if mode == "clock":
+                await client.set_time()
+                if current():
+                    await client.set_clock_mode(style=1, show_date=False, format_24=True)
+            else:
+                if mode in pixel_art.PANORAMAS:
+                    image = (pixel_art.ASSETS/(mode+".gif")).read_bytes()
+                else:
+                    image = pixel_art.compose(*(item[k] for k in ("message","gif","color")))
+                if current():
+                    await client.send_image_hex(image.hex(),"gif",save_slot=0)
         delivered=True
     finally:
         try:await client.disconnect()
@@ -239,6 +249,14 @@ def command():
             elif action=="power" and type(data.get("on")) is bool:
                 if not display.cfg["address"]:raise ValueError("Configure o endereço primeiro.")
                 display.change({"power":data["on"],"power_requested":True})
+            elif action=="visual":
+                modes = {"clock":"Relógio", **pixel_art.PANORAMAS}
+                mode = data.get("mode")
+                if mode not in modes:
+                    raise ValueError("Modo desconhecido.")
+                level = data.get("brightness",32)
+                content = checked({**BASE,"message":modes[mode],"brightness":level})
+                display.change({"manual":{**content,"visual":mode}})
             elif action=="manual":
                 display.change({"manual":checked(data.get("content"))})
             elif action=="auto":display.change({"manual":None})

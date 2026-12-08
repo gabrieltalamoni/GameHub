@@ -372,3 +372,5 @@ Prévia web para a TCL disponível em /tv-preview. Contém destaque de jogo, hor
 Central em /pixel-display, cartão no Windows e disparo pelos eventos existentes. A saída inicia desativada. Procedimentos de configuração, operação BLE e retorno em [PIXEL-DISPLAY.md](PIXEL-DISPLAY.md).
 
 A biblioteca iPixel 0.5.0 fornece as dimensões por get_device_info() após connect(). O adaptador pode sinalizar EOF ao encerrar uma sessão; preservar o resultado do envio.
+
+Pixel Display passou a usar apagamento por quadro preto, mensagens paginadas, três panoramas animados e relógio nativo.
