@@ -97,10 +97,15 @@ def _pc_off(cfg, job_id):
     raise StepError('Não foi possível confirmar a entrega ao PC.')
 
 
-def _light_on(name):
-    result = getattr(lights, name)(on=True)
+def _light_on(name, brightness=None):
+    settings = {} if brightness is None else {'bri': brightness}
+    result = getattr(lights, name)(on=True, **settings)
     if not result.get('ok') or result.get('on') is not True:
         raise StepError('A fita não confirmou que acendeu.')
+    if brightness is not None:
+        if result.get('bri') != brightness:
+            raise StepError('A mesa acendeu, mas o brilho solicitado não foi confirmado.')
+        return 'done', f'Mesa acesa a {brightness}%, confirmado pelo controlador.'
     return 'done', 'Acesa, com estado confirmado.'
 
 
@@ -130,7 +135,7 @@ def _remote_on(cfg, selection):
     return 'sent', 'Ligar enviado; o LED não informa o estado de volta.'
 
 
-def _build_on(cfg, job_id, base):
+def _build_on(cfg, job_id, base, scene=None):
     remotes = tuya.remotes_status(cfg)
     remote = next((r for r in remotes.get('devices', []) if tuya._remote_name(r['name']) == 'led hexagonal'), None)
     key = next((k for k in remote['keys'] if tuya._remote_name(k['name']) == 'ligar'), None) if remote else None
@@ -142,7 +147,8 @@ def _build_on(cfg, job_id, base):
         identity = item['id']
         action = None
         if identity in ('cob', 'ws', 'ceiling'):
-            action = lambda name=identity: _light_on(name)
+            brightness = 40 if identity == 'cob' and scene in ('jogar-ps5', 'jogar-xbox') else None
+            action = lambda name=identity, bri=brightness: _light_on(name, bri)
         elif identity.startswith('tuya:'):
             action = lambda name=identity[5:]: _tuya_off(cfg, name, on=True)
         elif identity == 'hexagonal':
@@ -222,6 +228,8 @@ def _groups(plan):
         ('xbox', 'Xbox', ['xbox']),
         ('pc', 'PC', ['pc']),
         ('lights', 'Luzes', [item['id'] for item in plan if item['id'] not in {'tv', 'ps5', 'xbox', 'pc'}]),
+        ('jogar-ps5', 'Jogar PS5', ['tv', 'ps5', 'cob']),
+        ('jogar-xbox', 'Jogar Xbox', ['tv', 'xbox', 'cob']),
     ]
     return [{'id': identity, 'name': name, 'targets': [key for key in targets if key in identities],
              'devices': [item['name'] for item in plan if item['id'] in targets]}
@@ -343,7 +351,7 @@ def start(cfg, targets=None, scene=None, intent='off'):
             return {'ok': False, 'message': 'Um aparelho selecionado recebeu um pedido recente. Aguarde antes de repetir; outros grupos continuam disponíveis.'}
         identity = secrets.token_urlsafe(24)
         base = _build(cfg, identity)
-        steps = [(item, action) for item, action in (_build_on(cfg, identity, base) if intent == 'on' else base) if item['id'] in selected]
+        steps = [(item, action) for item, action in (_build_on(cfg, identity, base, scene) if intent == 'on' else base) if item['id'] in selected]
         if not steps:
             return {'ok': False, 'message': 'Nenhum aparelho disponível neste grupo.'}
         for item, _ in steps:

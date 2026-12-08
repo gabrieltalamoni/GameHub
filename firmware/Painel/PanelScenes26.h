@@ -230,8 +230,11 @@ static void drawCinema() {
   g26Text(s26TvState(), 176, 158, F26_B28, on ? G6_LIME : G6_DIM, 400);
   g26Text(D.tvApp.length() ? D.tvApp : g2TvSource(), 176, 196, F26_R18, G6_DIM, 500);
   g26Text(D.tvModel.length() ? D.tvModel : String("Modelo não informado"), 120, 236, F26_R18, G6_GRAY, 600);
-  s26Button(120, 288, 692, 74, "Assistir agora", G6_CYAN, G6_BG, g2Ready() && known, []() {
+  s26Button(120, 288, 276, 74, "Assistir agora", G6_CYAN, G6_BG, g2Ready() && known, []() {
     if (sendCommand("/api/tv", "{\"action\":\"casa\"}")) toast("Abrindo a casa na TV...");
+  });
+  s26Button(408, 288, 404, 74, "Abrir GameHub na TCL", G6_SURF, G6_TEXT, g2Ready() && on, []() {
+    if (sendCommand("/api/tv", "{\"action\":\"gamehub\"}")) toast("Abrindo GameHub na TCL...");
   });
   g26Text("Volume", 120, 388, F26_M18, G6_DIM, 120);
   g26Text(known && D.tvVolMax > 0 ? String(D.tvVol) + " / " + String(D.tvVolMax) : String("--"),

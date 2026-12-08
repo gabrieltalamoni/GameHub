@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GameHub · TV</title><link rel="stylesheet" href="/static/tv-preview.css?v=3"></head>
+<body><header><strong><i aria-hidden="true">G</i> GameHub</strong><time id="clock"></time></header>
+<main id="home">
+<section class="feature"><div class="hero"><img id="cover" alt="" hidden><div class="heroText"><small id="game-label">Jogos</small><h1 id="title">Sua sala de jogos</h1><span id="platform"></span></div></div>
+<aside><small id="city">Clima</small><b id="outside">—</b><span id="weather"></span><hr><small>Sala de jogos</small><b id="room">—</b></aside></section>
+<nav aria-label="Atalhos"><button data-page="ps5"><em>PS5</em>Jogar PS5</button><button data-page="xbox"><em>XBOX</em>Jogar Xbox</button><button data-page="lights"><em aria-hidden="true">☀</em>Iluminação</button><button data-page="cameras"><em aria-hidden="true">▦</em>Câmeras</button></nav>
+</main>
+<main id="detail" hidden><button id="back">‹ Voltar</button><h1 id="page-title"></h1>
+<section id="scene" hidden><p>TV do quarto, console e mesa dos consoles a 40%.</p><div class="actions"><button data-intent="on">Ligar cena</button><button data-intent="off">Encerrar cena</button></div></section>
+<section id="lights" hidden><div class="light-layout"><div id="light-list" aria-label="Luzes"></div><div class="light-detail"><h2 id="light-name">Carregando luzes…</h2><p id="light-status"></p><div id="light-buttons"></div></div></div><p id="remote-status"></p></section>
+<section id="cameras" hidden><img id="mosaic" alt="Quadro das quatro câmeras do DVR" hidden><div id="live-channels" aria-label="Canais ao vivo"></div><p id="capture"></p></section>
+<section id="live-screen" hidden><video id="live-video" autoplay muted playsinline></video><p id="live-note" role="status"></p></section>
+<p id="message" role="status"></p></main><footer id="connection" role="status"></footer>
+<script src="/static/tv-preview.js?v=3"></script></body></html>

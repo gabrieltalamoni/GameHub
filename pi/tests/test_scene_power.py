@@ -14,6 +14,20 @@ class ScenePowerTests(unittest.TestCase):
     @staticmethod
     def item(identity): return fixtures.ShutdownTests.item(identity)
 
+    def test_jogar_usa_so_a_mesa_e_o_console_escolhido(self):
+        base = [(self.item(key), Mock()) for key in ('tv', 'ps5', 'xbox', 'cob', 'pc')]
+        groups = {g['id']: g for g in shutdown._groups([item for item, _ in base])}
+        for console in ('ps5', 'xbox'):
+            scene = 'jogar-' + console
+            self.assertEqual(set(groups[scene]['targets']), {'tv', console, 'cob'})
+            with patch.object(shutdown.lights, 'cob', return_value={'ok': True, 'on': True, 'bri': 40}) as cob:
+                actions = {item['id']: action for item, action in shutdown._build_on(self.cfg, '', base, scene)}
+                self.assertEqual(actions['cob']()[0], 'done')
+                cob.assert_called_once_with(on=True, bri=40)
+                cob.return_value['bri'] = 10
+                with self.assertRaises(shutdown.StepError):
+                    actions['cob']()
+
     def test_ligar_selecao_nunca_desliga_nem_expande_o_grupo(self):
         off={key:Mock() for key in ['tv','ps5','xbox','pc']}
         on={key:Mock(return_value=('sent','ligar')) for key in off}

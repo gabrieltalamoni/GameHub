@@ -442,7 +442,12 @@ static bool sendCommand(const String& path, const String& body) {
   return true;
 }
 
-static String piBase() { return "http://" + cfgS.piIp + ":8080"; }
+static String piBase() {
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  String ip = cfgS.piIp;
+  xSemaphoreGive(dataMutex);
+  return "http://" + ip + ":8080";
+}
 
 static String resolveHost(const String& host) {
   if (!host.length()) return "";
@@ -479,8 +484,10 @@ static void resolvePi() {
     String ip = resolveHost(*hosts[i]);
     if (!ip.length()) ip = *last[i];   // nome não resolveu: tenta o último IP conhecido
     if (!ip.length() || !probeServer(ip, 1500)) continue;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
     *last[i] = ip;
     cfgS.piIp = ip;
+    xSemaphoreGive(dataMutex);
     Serial.printf("[REDE] servidor %d ativo: %s\n", i + 1, ip.c_str());
     return;
   }
@@ -601,24 +608,18 @@ static bool httpBytes(const String& path, uint8_t*& buf, size_t& len) {
   return ok;
 }
 
-static void netTask(void*) {
-  uint32_t lastFetch = 0, lastResolve = 0;
-  int fails = 0;
+// Comandos lentos e suas confirmações têm um único consumidor.
+static void commandTask(void*) {
   for (;;) {
-    if(panelOta.uploading) { delay(100); continue; }
+    if (panelOta.uploading) { delay(100); continue; }
     if (WiFi.status() != WL_CONNECTED) {
-      netOk = false; netErr = "Sem Wi-Fi";
       xSemaphoreTake(dataMutex, portMAX_DELAY);
       if (!cmdQueue.empty()) {
-        cmdQueue.clear(); commandBusy = false;
+        cmdQueue.clear(); commandBusy = activeConsoleJob.length() > 0;
         commandFeedback = "Conexão perdida: comando pendente descartado.";
       }
       xSemaphoreGive(dataMutex);
       delay(500); continue;
-    }
-    if (millis() - lastResolve > 300000 || (fails >= 3 && millis() - lastResolve > 20000)) {
-      lastResolve = millis();
-      resolvePi();
     }
     // 1) comandos pendentes
     Cmd c;
@@ -650,6 +651,23 @@ static void netTask(void*) {
       feedback("Resultado não confirmado. Confira os aparelhos antes de repetir.");
       activeConsoleJob = ""; commandBusy = false; fetchNow = true;
     }
+    delay(50);
+  }
+}
+
+static void netTask(void*) {
+  uint32_t lastFetch = 0, lastResolve = 0;
+  int fails = 0;
+  for (;;) {
+    if(panelOta.uploading) { delay(100); continue; }
+    if (WiFi.status() != WL_CONNECTED) {
+      netOk = false; netErr = "Sem Wi-Fi";
+      delay(500); continue;
+    }
+    if (millis() - lastResolve > 300000 || (fails >= 3 && millis() - lastResolve > 20000)) {
+      lastResolve = millis();
+      resolvePi();
+    }
     // 2) resumo do Pi a cada 5 s (ou logo depois de um comando)
     xSemaphoreTake(dataMutex, portMAX_DELAY);
     bool monitorFast = D.monitorState=="preview" || D.monitorState=="applying" || D.monitorState=="starting" || D.monitorState=="confirm";
@@ -671,7 +689,7 @@ static void netTask(void*) {
         netOk = true;
       } else {
         fails++;
-        netOk = false;
+        if (fails >= 2) netOk = false;
         netErr = "Servidor não respondeu (" + cfgS.piIp + ")";
       }
     }
@@ -1166,27 +1184,12 @@ static void drawCasa() {
 static String jsonStr(const String& s) { String o = s; o.replace("\"", "\\\""); return "\"" + o + "\""; }
 
 static bool partyDetails = false;
-static int partyDraft[3] = {255, 140, 40};
 
 static void partyPost(const String& fields) {
   if (D.partyControlsVersion < 2) { toast("Atualize o GameHub do Pi."); return; }
   if (D.partyBusy) { toast("Aguarde o PartyLight."); return; }
   if (sendCommand("/api/lights", String("{\"dev\":\"partylight\",") + fields + "}"))
     toast("PartyLight: comando enviado...");
-}
-
-static void partyRgbSlider(int x, int y, int w, int channel, uint32_t col) {
-  const char* names[] = {"R", "G", "B"};
-  text(String(names[channel]) + "  " + String(partyDraft[channel]), x, y + 9, F_S, C_TEXT, 90);
-  int sx = x + 92, sw = w - 106;
-  cv->fillRoundRect(sx, y + 12, sw, 12, 6, C_PANEL2);
-  int fill = sw * partyDraft[channel] / 255;
-  if (fill) cv->fillRoundRect(sx, y + 12, max(6, fill), 12, 6, col);
-  cv->fillCircle(sx + fill, y + 18, 12, col);
-  addButton(sx - 8, y, sw + 16, 36, [channel, sx, sw]() {
-    partyDraft[channel] = constrain((tapX - sx) * 255 / max(1, sw), 0, 255);
-    dirty = true;
-  });
 }
 
 // Página de detalhes do PartyLight, dentro da aba Iluminação (sem mudar abas ou Home).
@@ -1225,14 +1228,19 @@ static void drawPartyDetails() {
     partyPost(String("\"speed\":") + String(v) + ",\"on\":true");
   });
 
-  text("Cor RGB personalizada", x, cy + 300, F_M, C_TEXT, left);
-  partyRgbSlider(x, cy + 340, left, 0, 0xFF5555u);
-  partyRgbSlider(x, cy + 380, left, 1, 0x5DDA80u);
-  partyRgbSlider(x, cy + 420, left, 2, 0x659DFFu);
-  cv->fillRoundRect(x, cy + 466, 44, 44, 8, rgb(partyDraft[0], partyDraft[1], partyDraft[2]));
-  drawButton(x + 56, cy + 466, left - 56, 44, "Aplicar cor", C_PANEL2, C_TEXT, []() {
-    partyPost(String("\"color\":[") + String(partyDraft[0]) + "," + String(partyDraft[1]) + "," + String(partyDraft[2]) + "],\"on\":true");
-  }, F_S);
+  text("Cores", x, cy + 300, F_M, C_TEXT, left);
+  const uint32_t palette[] = {0xFF0000,0xFF5A00,0xFF8C28,0xFFFF00,0x00FF00,0x00B4AA,
+                              0x00FFFF,0x0080FF,0x1E28FF,0x8C00FF,0xFF00FF,0xFFFFFF};
+  const int side = (left - 50) / 6;
+  for (int i = 0; i < 12; ++i) {
+    uint32_t color = palette[i];
+    int px = x + (i % 6) * (side + 10), py = cy + 340 + (i / 6) * (side + 10);
+    cv->fillRoundRect(px, py, side, side, 8, color);
+    addButton(px, py, side, side, [color]() {
+      partyPost(String("\"color\":[") + String(int(color >> 16)) + "," +
+                String(int((color >> 8) & 255)) + "," + String(int(color & 255)) + "],\"on\":true");
+    });
+  }
 
   const char* keys[] = {"random","glitch","gravity","lightning","neon","loop","bounce","trim",
     "switch","freeze","campfire","universe","firefly","sea","aurora","bloom","beer","storm","float","sky"};
@@ -1320,9 +1328,6 @@ static void drawLuzes() {
       }
       if (party) {
         drawButton(x + 30, y + 196, stripWidth - 60, 32, "Mais controles", C_PANEL2, C_TEXT, []() {
-          partyDraft[0] = constrain(D.partyR, 0, 255);
-          partyDraft[1] = constrain(D.partyG, 0, 255);
-          partyDraft[2] = constrain(D.partyB, 0, 255);
           partyDetails = true; dirty = true;
         }, F_S);
       }
@@ -1680,12 +1685,14 @@ static void drawTV() {
   }
   int iy2 = by + 124;
   label("Entrada", PAD + 24, iy2, 0xFF5A78u);
-  int n = min(5, (int)D.tvInputs.size()), iw = n ? (lw - 48 - (n - 1) * 10) / n : 0;
-  for (int i = 0; i < n; i++) {
-    String name = D.tvInputs[i];
-    drawButton(PAD + 24 + i * (iw + 10), iy2 + 36, iw, 84, name, C_PANEL2, C_TEXT, [name]() {
-      sendCommand("/api/tv", "{\"action\":\"input\",\"name\":\"" + name + "\"}"); toast("Mudando para " + name); }, n > 4 ? F_S : F_M);
-  }
+  drawButton(PAD + 24, iy2 + 36, lw - 48, 78, "Escolher entrada na TCL", C_ACCENT, C_TEXT, []() {
+    tvKey("inputs");
+  }, F_M);
+  text("Use as setas ao lado e confirme com OK.", PAD + 24, iy2 + 126, F_S, C_DIM, lw - 48);
+
+  drawButton(PAD + 24, iy2 + 178, lw - 48, 64, "Abrir GameHub na TCL", C_PANEL2, C_TEXT, []() {
+    if (sendCommand("/api/tv", "{\"action\":\"gamehub\"}")) toast("Abrindo GameHub na TCL...");
+  }, F_M);
 
   // Direita: apps e setas
   card(rx, y, rw, h);
@@ -2268,7 +2275,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-06-guition-v2.6.17-partylight\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-07-guition-v2.6.21-tv\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
@@ -2306,6 +2313,7 @@ void setup() {
   if (!apMode) resolvePi();
   // Prioridade 0: com sinal fraco a rede espera em laço sem travar o resto.
   // Roda também no modo configuração: ela só espera até o Wi-Fi de casa conectar.
+  xTaskCreatePinnedToCore(commandTask, "commands", 12288, nullptr, 0, nullptr, 0);
   xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 0, nullptr, 0);
   render();
 }

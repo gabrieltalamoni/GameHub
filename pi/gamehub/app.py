@@ -229,6 +229,11 @@ def api_state():
         return jsonify(data)
 
 
+@app.get("/tv-preview")
+def tv_preview():
+    return send_from_directory(app.static_folder, "tv-preview.html")
+
+
 @app.route("/tv")
 def tv_page():
     return send_from_directory(app.static_folder, "tv.html")
@@ -453,6 +458,7 @@ def api_lights_post():
             return jsonify({**lights_out(), "message": msg, "ok": True})
         except Exception as e:
             return jsonify({**lights_out(), "message": str(e), "ok": False})
+    message = "Pedido recebido pelo GameHub."
     if data.get("tv_home_toggle"):
         tuya.home(cfg, cfg["tv_home"])
     elif data.get("tuya"):
@@ -465,7 +471,13 @@ def api_lights_post():
     else:
         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
         dev = data.get("dev", "all")
+        if dev in ("cob", "ceiling") and ("on" in data or "bri" in data):
+            status = getattr(lights, dev)(**pick(("on", "bri")))
+            confirmed = status.get("ok") and all(status.get(key) == data[key] for key in ("on", "bri") if key in data)
+            return jsonify({**lights_out(), "ok": bool(confirmed),
+                            "message": "Confirmado pelo controlador." if confirmed else "Sem confirmação do controlador."})
         if dev == "partylight":
+            message = "Pedido recebido. Veja o retorno das barras no grupo."
             lights.party(cfg=cfg, **(pick(("on", "bri", "color", "pattern", "speed",
                                           "rear", "sound", "auracast", "refresh")) or {}))
         else:
@@ -476,7 +488,7 @@ def api_lights_post():
                          pick(("on", "bri")) if dev in ("all", "ceiling") else None,
                          ws_dev=data.get("ws_id"),
                          party_set=pick(("on", "bri", "color", "pattern")) if dev == "all" else None)
-    return jsonify(lights_out())
+    return jsonify({**lights_out(), "message": message})
 
 
 # ---------------------------------------------------------------------------
@@ -590,6 +602,8 @@ def api_tv_get():
 @app.route("/api/tv", methods=["POST"])
 def api_tv_post():
     data = request.get_json(force=True) or {}
+    if data.get("action") == "gamehub":
+        data = {"action":"gamehub", "url":f"http://{_local_ip(cfg.get('tv_host'))}:8080/tv-preview"}
     if data.get("action") == "casa" and not data.get("url"):
         data["url"] = f"http://{request.host}/casa"
     try:
@@ -631,6 +645,13 @@ def api_console_job_start():
 @app.route("/api/consoles/jobs/<job_id>", methods=["GET"])
 def api_console_job_status(job_id):
     return jsonify(consoles.job_status(job_id))
+
+
+@app.get("/api/system/health")
+def api_system_health():
+    response = jsonify(system_control.health())
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.route("/api/system/reboot", methods=["POST"])
@@ -709,6 +730,21 @@ def api_camera_config():
         return jsonify(ok=True, settings=camera.configure(cfg, request.get_json(silent=True)))
     except ValueError as error:
         return jsonify(ok=False, message=str(error)), 400
+
+
+@app.get("/api/camera/<int:channel>/live.mp4")
+def api_camera_live(channel):
+    from itertools import chain
+    from flask import Response
+    try:
+        stream = camera.live_video(cfg, channel)
+        first = next(stream)
+    except (camera.CameraError, StopIteration) as exc:
+        return jsonify(ok=False, message=str(exc) or "Vídeo indisponível."), 503
+    response = Response(chain((first,), stream), mimetype="video/mp4",
+                        headers={"Cache-Control":"no-store", "X-Accel-Buffering":"no"})
+    response.call_on_close(stream.close)
+    return response
 
 
 @app.route("/api/camera/mosaic.jpg", methods=["GET"])

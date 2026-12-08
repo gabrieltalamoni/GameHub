@@ -67,7 +67,7 @@ function show(t) {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { idle(); show(b.dataset.tab); $("#" + b.dataset.tab).scrollTop = 0; });
 
 function render() {
-  ({ cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
+  ({ servidor: drawServer, cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
      config: drawConfig, detail: () => {}, board: drawBoard, summary: drawSummary })[tab]();
 }
 
@@ -350,6 +350,8 @@ async function drawTV() {
   const hoursOpt = sel => Array.from({ length: 24 }, (_, h) => `<option value="${h}"${h === sel ? " selected" : ""}>${h}h</option>`).join("");
   $("#tv").innerHTML = `<div class="ctl">
     <h2>O que a TV mostra</h2>
+    <button class="btn" id="open-tv-preview">Abrir GameHub na TCL</button>
+    <p role="status" id="tv-preview-result"></p>
     <div class="presets">${PRESET_INFO.map(([k, ico, n, d]) => `<button class="preset${D.preset === k ? " on" : ""}" data-preset="${k}">
       <span class="ico">${ico}</span><b>${n}</b><span>${d}</span></button>`).join("")}</div>
 
@@ -380,6 +382,17 @@ async function drawTV() {
     <div class="saved">✓ Enviado para a TV</div></div>`;
 
   const root = $("#tv");
+  root.querySelector("#open-tv-preview").onclick = async function() {
+    this.disabled = true;
+    const output = root.querySelector("#tv-preview-result");
+    try {
+      const response = await fetch("/api/tv", {method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:"gamehub"})});
+      const result = await response.json();
+      output.textContent = result.message || "Sem confirmação da TCL.";
+    } catch { output.textContent = "Sem resposta do GameHub."; }
+    finally { this.disabled = false; }
+  };
   root.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => setDisplay({ preset: b.dataset.preset }));
   root.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => setDisplay({ mode: b.dataset.mode }));
   root.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => setDisplay({ [b.dataset.sw]: !D[b.dataset.sw] }));
@@ -868,9 +881,16 @@ function tickRest() {
 //  Atualização
 // ---------------------------------------------------------------------------
 
+let pollPending = false;
 async function poll() {
+  if (pollPending) return;
+  pollPending = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const r = await (await fetch("/api/state")).json();
+    const response = await fetch("/api/state", {signal: controller.signal});
+    if (!response.ok) throw new Error("Estado indisponível");
+    const r = await response.json();
     if (r.names) NAMES = r.names;
     S.shutdown = r.shutdown;
     S.temperature_history = r.temperature_history;
@@ -881,17 +901,20 @@ async function poll() {
     if (tab === "pcmonitors" && r.version === lastVersion) drawPCMonitors();
     if (tab === "temperatures" && r.version === lastVersion) drawHistory();
     if (tab === "shutdown" && r.version === lastVersion) drawShutdown();
-    $("#status").textContent = r.fetching ? "Atualizando..." : r.updated ? "Atualizado " + ago(r.updated) : "Aguardando dados...";
+    $("#status").textContent = r.fetching ? "Sincronizando perfis em segundo plano" : r.updated ? "Atualizado " + ago(r.updated) : "Aguardando dados...";
     if (r.version !== lastVersion) {
       lastVersion = r.version;
       S = r;
       statsCache = null;
-      if (tab !== "config" && tab !== "detail" && tab !== "lights") render();
+      if (!["config", "detail", "lights", "tv", "consoles", "servidor"].includes(tab)) render();
       else if (TV) drawBoard();
       if (TV) checkNewAchs();
     }
   } catch (e) {
     $("#status").textContent = "Sem conexão com o servidor";
+  } finally {
+    clearTimeout(timeout);
+    pollPending = false;
   }
 }
 setInterval(() => {
@@ -902,4 +925,4 @@ setInterval(() => {
 }, 1000);
 setInterval(poll, 5000);
 poll();
-show(TV ? "board" : "tv");
+show(TV ? "board" : location.hash === "#servidor" ? "servidor" : "tv");

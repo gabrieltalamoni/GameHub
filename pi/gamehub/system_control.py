@@ -1,5 +1,7 @@
 """Reinício manual do Pi: confirmação de uso único e comando fixo."""
 import os
+import shutil
+from pathlib import Path
 import secrets
 import subprocess
 import sys
@@ -41,3 +43,30 @@ def request_reboot(data, busy=False):
         _pending=True;_token=secrets.token_urlsafe(24);_error=""
         timer=threading.Timer(2,_execute);timer.daemon=True;timer.start()
     return "Reinício solicitado. Aguarde o painel reconectar ao Pi."
+
+def health():
+    def read_number(path):
+        try:
+            return float(Path(path).read_text().split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    try:
+        memory = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, value = line.split(":", 1)
+            if key in ("MemTotal", "MemAvailable"):
+                memory[key] = int(value.split()[0]) * 1024
+    except (OSError, ValueError, IndexError):
+        memory = {}
+    disk = shutil.disk_usage("/")
+    temp = read_number("/sys/class/thermal/thermal_zone0/temp")
+    try:
+        output = subprocess.check_output(["/usr/bin/vcgencmd", "get_throttled"], text=True, timeout=2)
+        flags = int(output.strip().split("=")[1], 16)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        flags = None
+    return {**status(), "uptime": read_number("/proc/uptime"),
+            "temperature": None if temp is None else round(temp / 1000, 1),
+            "ram_total": memory.get("MemTotal"), "ram_available": memory.get("MemAvailable"),
+            "disk_total": disk.total, "disk_free": disk.free, "power_flags": flags}
