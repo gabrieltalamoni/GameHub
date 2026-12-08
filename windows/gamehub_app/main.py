@@ -1180,6 +1180,14 @@ class Main(QMainWindow):
 
     # ---- Ajustes ----------------------------------------------------------------
 
+    def open_server_panel(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if self.api.host:
+            QDesktopServices.openUrl(QUrl(self.api.base + "/#servidor"))
+        else:
+            QMessageBox.information(self, "Servidor", "Aguarde a conexão com o Pi ou confira o endereço em Ajustes.")
+
     def build_settings(self):
         body = self.pages["ajustes"]
         s = QSettings(APP, APP)
@@ -1193,6 +1201,9 @@ class Main(QMainWindow):
         b.clicked.connect(self.save_host)
         r.addWidget(b)
         lay.addLayout(r)
+        server_button = QPushButton("Abrir painel do servidor")
+        server_button.clicked.connect(self.open_server_panel)
+        lay.addWidget(server_button)
         body.addWidget(f)
 
         f, lay = card("Windows")
