@@ -9,6 +9,7 @@ from collections import OrderedDict
 from flask import Blueprint, jsonify, request, send_from_directory
 import store
 import pixel_art
+import ble_radio
 
 log = logging.getLogger("gamehub")
 EVENTS = {
@@ -232,7 +233,11 @@ async def deliver(address, adapter, item, wake, current):
 
 
 def transport(*args):
-    asyncio.run(asyncio.wait_for(deliver(*args),40))
+    async def send():
+        async with ble_radio.turn(args[1]):
+            if args[-1]():
+                await asyncio.wait_for(deliver(*args),40)
+    asyncio.run(send())
 
 
 bp=Blueprint("pixel_display",__name__)

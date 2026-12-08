@@ -23,15 +23,19 @@ async function consoleAction(console, action, extra = {}) {
   }
 }
 
+let consoleMarkup = "";
+let consoleRead = 0;
 async function drawConsoles() {
+  const read = ++consoleRead;
   const root = document.getElementById("consoles");
   if (consoleBusy || root.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
   let data;
   try { data = await (await fetch("/api/consoles")).json(); }
-  catch (_) { root.innerHTML = '<div class="ctl"><p>Sem conexão com o Pi.</p></div>'; return; }
+  catch (_) { if (!root.firstElementChild) root.textContent="Sem conexão com o Pi."; return; }
+  if (consoleBusy || read !== consoleRead || root.querySelector("input:focus,select:focus,details[open]")) return;
   const ps = data.ps5, xb = data.xbox;
   const power = item => ({on:"Ligado",standby:"Em repouso",off:"Desligado",unknown:"Estado desconhecido"}[item.power]);
-  root.innerHTML = `<div class="ctl"><h2>Seus consoles</h2>
+  const markup = `<div class="ctl"><h2>Seus consoles</h2>
     <p id="console-message" role="status" style="color:var(${consoleError ? '--err' : '--ok'})">${consoleEscape(consoleMessage)}</p>
     <div class="lamp"><h3>${consoleEscape(ps.name)}</h3><p>${power(ps)}${ps.host ? ' · '+consoleEscape(ps.host) : ''}</p>
       ${ps.err ? `<p class="console-error">${consoleEscape(ps.err)}</p>` : ''}
@@ -49,6 +53,23 @@ async function drawConsoles() {
       <div class="pcbtns"><button data-c="xbox" data-a="refresh">Atualizar estado</button><button data-c="xbox" data-a="wake" ${xb.can_wake ? '' : 'disabled'}>Ligar</button><button data-c="xbox" data-a="sleep" ${xb.can_sleep ? '' : 'disabled'}>Desligar</button></div>
       <small class="dim">Ative Recursos remotos e use Suspensão. O estado informado pela Microsoft pode demorar a refletir os comandos.</small>
     </div></div>`;
+  if (markup === consoleMarkup && !root.querySelector("button:disabled[data-a='refresh']")) return;
+  const next = document.createElement("template");
+  next.innerHTML = markup;
+  const buttons = Array.from(root.querySelectorAll("[data-c]"));
+  const nextButtons = Array.from(next.content.querySelectorAll("[data-c]"));
+  // Preserve os alvos de clique mesmo quando um console muda de estado.
+  for (const replacement of nextButtons) {
+    const existing = buttons.find(b => b.dataset.c === replacement.dataset.c && b.dataset.a === replacement.dataset.a);
+    if (existing) {
+      existing.disabled = replacement.disabled;
+      replacement.replaceWith(existing);
+    }
+  }
+  const focused = document.activeElement;
+  root.replaceChildren(next.content);
+  if (focused && root.contains(focused)) focused.focus({preventScroll:true});
+  consoleMarkup = markup;
   root.querySelectorAll('[data-c]').forEach(button => button.onclick = () => {
     const passcode = document.getElementById('ps5-passcode')?.value || '';
     consoleAction(button.dataset.c, button.dataset.a, {passcode});

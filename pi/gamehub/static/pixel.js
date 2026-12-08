@@ -2,7 +2,7 @@
 const el=id=>document.getElementById(id);
 let data;
 async function read(){
- const r=await fetch("/api/pixel-display",{cache:"no-store"});if(!r.ok)throw Error("Servidor indisponível.");return r.json();
+ const r=await fetch("/api/pixel-display",{cache:"no-store",signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error("Servidor indisponível.");return r.json();
 }
 async function send(payload){
  try{
@@ -52,6 +52,15 @@ async function init(){
  device.onsubmit=e=>{e.preventDefault();send({action:"device",...Object.fromEntries(new FormData(device))});};
  const threshold=el("threshold");threshold.elements.value.value=data.config.threshold;
  threshold.onsubmit=e=>{e.preventDefault();send({action:"threshold",value:Number(threshold.elements.value.value)});};
- setInterval(async()=>{if(!document.hidden)try{data=await read();paint();}catch{el("status").textContent="Servidor indisponível."; }},5000);
+ async function pollStatus(){
+  try{if(!document.hidden){data=await read();paint();}}
+  catch{el("status").textContent="Sem resposta do Pi. Tentando novamente…";}
+  finally{setTimeout(pollStatus,5000);}
+ }
+ setTimeout(pollStatus,5000);
 }
-init().catch(e=>el("feedback").textContent=e.message);
+async function connect(){
+ try {await init();el("feedback").textContent="";}
+ catch {el("feedback").textContent="Aguardando conexão com o Pi…";setTimeout(connect,5000);}
+}
+connect();

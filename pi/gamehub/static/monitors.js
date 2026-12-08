@@ -10,17 +10,19 @@ function drawPCMonitors(force=false) {
     monitorDeadline=performance.now()+remaining*1000;
   }
   const seconds=Math.max(0,Math.ceil((monitorDeadline-performance.now())/1000));
-  const key=JSON.stringify(data)+seconds;
+  const preview=data.ready&&change.state==="preview"&&seconds>0;
+  const key=JSON.stringify([data.presets,data.message,change.id,change.message,preview]);
+  const timer=root.querySelector("[data-monitor-seconds]");
+  if (timer) timer.textContent=seconds;
   if (!force&&key===monitorViewKey)return;
   monitorViewKey=key;
   const scroll=root.scrollTop;
   const presets=data.presets||[];
-  const preview=data.ready&&change.state==="preview"&&seconds>0;
   root.innerHTML='<h2>Telas do PC</h2><div class="card"><p>Escolha uma combinação. Confirme em até 30 segundos para manter.</p>'+
     '<div class="monitor-presets">'+presets.map(p=>'<button data-monitor-preset="'+esc(p.id)+'" class="'+(p.active?'active':'')+'" '+(!p.can_apply?'disabled':'')+'>'+esc(p.name)+(p.active?' · atual':'')+'</button>').join("")+'</div>'+
     (!presets.length?'<p class="dim">'+esc(data.message||"Aguardando o aplicativo Windows atualizado.")+'</p>':'')+
     '<p aria-live="polite">'+esc(data.message||change.message||"As telas podem piscar durante a troca.")+'</p>'+
-    (preview?'<p>Manter esta combinação? '+seconds+' s</p><div class="monitor-presets"><button data-monitor-action="confirm">Manter</button><button data-monitor-action="revert">Voltar à anterior</button></div>':'')+
+    (preview?'<p>Manter esta combinação? <span data-monitor-seconds>'+seconds+'</span> s</p><div class="monitor-presets"><button data-monitor-action="confirm">Manter</button><button data-monitor-action="revert">Voltar à anterior</button></div>':'')+
     '<p class="dim">Sem confirmação, o Windows restaura a configuração anterior automaticamente.</p></div>';
   root.scrollTop=scroll;
   root.querySelectorAll('[data-monitor-preset]').forEach(b=>b.onclick=()=>monitorAction({action:"apply",preset_id:b.dataset.monitorPreset}));

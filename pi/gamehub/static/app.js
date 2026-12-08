@@ -58,11 +58,10 @@ function findGame(pf, name) {
 
 function show(t) {
   if (t !== "detail") lastTab = t;
-  if (t === "lights") L = null;      // relê as fitas sempre que a aba abre
   tab = t;
   document.querySelectorAll(".tab").forEach(s => s.classList.toggle("on", s.id === t));
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === (t === "detail" ? lastTab : t)));
-  render();
+  if (t === "lights") drawLights(true); else render();
 }
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { idle(); show(b.dataset.tab); $("#" + b.dataset.tab).scrollTop = 0; });
 
@@ -410,12 +409,14 @@ async function drawTV() {
 const SCENE_INFO = { jogar: ["🎮", "Jogar"], filme: ["🎬", "Filme"], noite: ["🌙", "Noite"],
                      acesas: ["☀️", "Tudo aceso"], apagar: ["⏻", "Apagar tudo"] };
 const COLOR_NAMES = { teal: "Teal", indigo: "Índigo", quente: "Branco quente", magenta: "Magenta", ambar: "Âmbar", roxo: "Roxo" };
-let L = null, lightsBusy = false, remoteFeedback = null, tvEditInputs = false, gangEdit = "";
+const pendingLights = new Set();
+let partyTimer, lightsRead = 0;
+let L = null, remoteFeedback = null, tvEditInputs = false, gangEdit = "";
 
 async function setLights(patch, btn) {
-  if (lightsBusy) return;
-  lightsBusy = true;
-  $("#lights").classList.add("busy");
+  const key = patch.scene || patch.dev === "all" ? "all" : patch.dev || patch.tuya || patch.remote || Object.keys(patch)[0];
+  if (pendingLights.has(key) || pendingLights.has("all") || (key === "all" && pendingLights.size)) return;
+  pendingLights.add(key);
   if (btn) btn.classList.add("wait");
   try {
     const response = await fetch("/api/lights", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -428,9 +429,9 @@ async function setLights(patch, btn) {
   } catch (e) {
     remoteFeedback = { ok: false, message: "Sem conexão com o GameHub. Tente novamente." };
   }
-  lightsBusy = false;
-  $("#lights").classList.remove("busy");
-  drawLights();
+  pendingLights.delete(key);
+  if (btn) btn.classList.remove("wait");
+  if (!pendingLights.size && tab === "lights") drawLights(true);
 }
 
 // ---- Aparelhos: PC (ligar pela rede; desligar pelo app GameHub do Windows) ----
@@ -526,11 +527,16 @@ function tvHTML(T) {
       ${body}<small id="tvmsg" class="dim"></small></div>`;
 }
 
-async function drawLights() {
-  if (lightsBusy) return;
-  if (!L) {
-    $("#lights").innerHTML = `<div class="ctl"><p class="dim">Lendo as fitas...</p></div>`;
-    try { L = await (await fetch("/api/lights")).json(); } catch (e) { return; }
+async function drawLights(refresh=false) {
+  const read = ++lightsRead;
+  clearTimeout(partyTimer);
+  if (!L || refresh) {
+    if (!$("#lights").firstElementChild) $("#lights").textContent = "Lendo as fitas...";
+    try {
+      const snapshot = await (await fetch("/api/lights",{signal:AbortSignal.timeout(8000)})).json();
+      if (read !== lightsRead || tab !== "lights") return;
+      L = snapshot;
+    } catch (e) { return; }
   }
   const c = L.state.cob, w = L.state.ws, ceiling = L.state.ceiling;
   const rgb = w.rgb.join(",");
@@ -574,7 +580,7 @@ async function drawLights() {
       <div class="opt"><div>Apagar no descanso<small>Apaga tudo às ${L.rest_from}h, quando a TV entra em descanso (horário na aba 📺 TV)</small></div>${autoSw("auto_off", L.auto.auto_off)}</div>
     </div>
     ${tuyaHTML(L.tuya)}
-    <p class="dim lnote">A fita do PC fica conectada ao GameHub. Para usar o app BanlanX no celular, desligue o GameHub ou use esta aba.</p></div>`;
+    <p class="dim lnote">As fitas Bluetooth compartilham o adaptador do GameHub.</p></div>`;
 
   const root = $("#lights");
   root.querySelectorAll("[data-all]").forEach(b => b.onclick = () => setLights({ dev: "all", on: b.dataset.all === "1" }, b));
@@ -641,9 +647,30 @@ async function drawLights() {
   if (pv) pv.onchange = () => setLights({dev: "partylight", speed: +pv.value, on: true});
   const pl = $("[data-partybri]", root);
   if (pl) pl.onchange = () => setLights({ dev: "partylight", bri: +pl.value, on: true });
-  if (L.partylight?.busy) setTimeout(() => { if (!lightsBusy && $("#lights [data-partybri]")) { L = null; drawLights(); } }, 4000);
+  if (L.partylight?.busy) partyTimer = setTimeout(refreshPartyStatus, 4000);
   const ps = $("[data-playscene]", root);
   if (ps) ps.onchange = () => setLights({ play_scene: ps.value });
+}
+
+async function refreshPartyStatus() {
+  if (tab !== "lights") return;
+  try {
+    const snapshot = await (await fetch("/api/lights", {signal:AbortSignal.timeout(8000)})).json();
+    if (tab !== "lights" || !L || !snapshot.partylight) return;
+    if (!pendingLights.size) {
+      L.partylight = snapshot.partylight;
+      const template = document.createElement("template");
+      template.innerHTML = partyHTML(snapshot.partylight);
+      for (const selector of [".lhead small", ".pnote"]) {
+        const text = template.content.querySelector(selector);
+        const status = document.querySelector("#lights .party-status " + selector);
+        if (text && status) status.textContent = text.textContent;
+      }
+    }
+    if (!snapshot.partylight.busy) return;
+  } catch (_) { /* mantém os controles durante uma queda */ }
+  clearTimeout(partyTimer);
+  partyTimer = setTimeout(refreshPartyStatus, 5000);
 }
 
 function partyHTML(P) {
@@ -668,7 +695,7 @@ function partyHTML(P) {
   const note = [P.scan_at ? count + " barra(s) na última busca" : "Nenhuma busca concluída",
     P.active ? "última " + esc(P.active.serial || P.active.id || P.active.name) : "", powerStatus, readback]
     .filter(Boolean).join(" · ");
-  return `<div class="lamp${P.on ? " lit" : ""}" style="--glow:${rgb}">
+  return `<div class="lamp party-status${P.on ? " lit" : ""}" style="--glow:${rgb}">
       <div class="lhead"><i class="bulb"></i><div><b>JBL PartyLight</b><small>Bluetooth · ${st}</small></div>
         <button class="sw${P.on ? " on" : ""}" data-party="on:${P.on ? 0 : 1}" aria-label="ligar PartyLight"></button></div>
       <div class="plabel"><span>Brilho</span><b>${bri}%</b></div>
@@ -686,7 +713,7 @@ function partyHTML(P) {
         <div class="opt"><div>Auracast</div>${sw("auracast", "Auracast")}</div>
       </div>
       <button class="pbtn" data-partyrefresh>Buscar barras e consultar</button>
-      <small class="dim pnote">${note}. Controle sincronizado; conexão liberada após 3 min de inatividade.</small>
+      <small class="dim pnote">${note}. Controle sincronizado.</small>
     </div>`;
 }
 
@@ -883,7 +910,7 @@ function tickRest() {
 
 let pollPending = false;
 async function poll() {
-  if (pollPending) return;
+  if (pollPending || document.hidden) return;
   pollPending = true;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
