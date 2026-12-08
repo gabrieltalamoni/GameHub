@@ -23,3 +23,5 @@ Protocolo e referências: [pypixelcolor](https://github.com/lucagoc/pypixelcolor
 Em **Modos de tela cheia**, escolha Relógio 24 h, Aurora boreal, Órbita ou Pista neon. O relógio usa a hora local do Pi e avança no controlador. Desligar escurece os 1.024 pixels com um quadro preto e mantém o rádio disponível para Ligar. Mensagens longas são paginadas para reduzir o volume transmitido. O símbolo de conexão pode aparecer durante os envios.
 
 Para alternar os sete panoramas, escolha o intervalo e o brilho em **Modo Ambiente → Ativar rotação**. Cada GIF anima localmente entre as trocas. A tela pode mostrar um aviso temporário e retomar a rotação conforme a regra. Para sair, escolha um panorama fixo ou Retomar automático. Um comando Desligar continua valendo até Ligar.
+
+Em **Meus GIFs**, envie um GIF de até 4 MB. O Pi preserva a proporção, centraliza a animação em 64 × 16 e reduz cores e quadros quando necessário para o Bluetooth. Marque **Incluir no modo Ambiente** para adicioná-la à sequência. Toque na prévia para selecionar a exibição fixa. Os GIFs ficam no diretório privado de dados, em pixel-gifs/. Reenviar o mesmo conteúdo atualiza sua inclusão na rotação.

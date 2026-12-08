@@ -380,3 +380,5 @@ GIFs nativos seguem sem recodificação, com escritas BLE de 20 bytes. Ao seleci
 Bluetooth e site: Pixel, SP110E e JBL usam fila FIFO por adaptador. Com um rádio, os clientes liberam a conexão após o comando. A aba Luzes atualiza o status JBL sem recriar os controles; Consoles e Telas preservam botões durante consultas. A central Pixel recupera a conexão automaticamente. Testes: 250 no Pi e verificação no navegador. O kernel registrou desconexões USB e o Pi indicou subtensão 0x50005. Backup do serviço em /opt/gamehub-backup-pixel-w9tlga5f/before-shared-radio.tgz.
 
 Modo Ambiente do Pixel Display: sete panoramas de 64 × 16. Intervalo de 1 a 60 minutos contado após o envio; padrão de 5 minutos e brilho de 20%. Desligar suspende a rotação. A fila BLE e as notificações existentes também atendem esse modo.
+
+Pixel Display aceita GIFs do usuário em Meus GIFs, com prévia, ajuste proporcional para 64 × 16, reprodução fixa e inclusão opcional no Ambiente. Upload e seleção preservam o estado desligado.

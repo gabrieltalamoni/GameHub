@@ -42,10 +42,37 @@ function editor(id,v){
   send(id==="rule"?{action:"rule",event:el("event").value,rule:content}:{action:"manual",content});
  };
 }
+function listUploads(){
+ const list=el("uploaded-list");
+ list.replaceChildren();
+ for(const [id,gif] of Object.entries(data.config.uploads||{})){
+  const button=document.createElement("button"),img=document.createElement("img");
+  img.src="/api/pixel-display/uploads/"+id;img.alt="";
+  button.append(img,document.createElement("br"),document.createTextNode(gif.name));
+  button.onclick=()=>send({action:"visual",mode:id,brightness:Number(el("manual").elements.brightness.value)});
+  list.append(button);
+ }
+}
+async function uploadGif(e){
+ e.preventDefault();
+ const form=e.currentTarget,file=form.elements.file.files[0],button=form.querySelector("button");
+ if(!file)return;
+ if(file.size>4*1024*1024){el("feedback").textContent="O limite é 4 MB por GIF.";return;}
+ button.disabled=true;
+ try{
+  const params=new URLSearchParams({name:file.name.replace(/\.gif$/i,""),ambient:form.elements.ambient.checked?"1":"0"});
+  const r=await fetch("/api/pixel-display/uploads?"+params,{method:"POST",body:file});
+  const result=await r.json();if(!r.ok)throw Error(result.message);
+  data=await read();listUploads();form.elements.file.value="";
+  el("feedback").textContent="GIF salvo. Toque na prévia para exibir.";
+ }catch(err){el("feedback").textContent=err.message;}
+ finally{button.disabled=false;}
+}
 async function init(){
  data=await read();paint();for(const [key,name] of Object.entries(data.events))el("event").add(new Option(name,key));
  el("event").onchange=()=>editor("rule",data.config.rules[el("event").value]);el("event").onchange();
  editor("manual",data.config.manual||data.context);
+ listUploads();el("gif-upload").onsubmit=uploadGif;
  for(const id of ["on","off","auto"])el(id).onclick=()=>send(id==="auto"?{action:"auto"}:{action:"power",on:id==="on"});
  for(const button of document.querySelectorAll("[data-mode]"))button.onclick=()=>send({action:"visual",mode:button.dataset.mode,brightness:Number(el("manual").elements.brightness.value)});
  const ambient=el("ambient"), selected=data.config.manual;

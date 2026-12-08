@@ -8,6 +8,9 @@ import time
 from collections import OrderedDict
 from flask import Blueprint, jsonify, request, send_from_directory
 import store
+import pixel_upload
+from pathlib import Path
+from PIL import Image
 import pixel_art
 import ble_radio
 
@@ -153,11 +156,13 @@ class Display:
             item=source
             ambient=bool(source and source.get("visual")=="ambient")
             if ambient:
+                uploads=self.cfg.get("uploads",{})
+                rotation=ROTATION+tuple(k for k,v in uploads.items() if v["ambient"])
                 if self.ambient_due is not None and self.clock() >= self.ambient_due:
-                    self.ambient_index=(self.ambient_index+1)%len(ROTATION)
+                    self.ambient_index=(self.ambient_index+1)%len(rotation)
                     self.ambient_due=None
-                name=ROTATION[self.ambient_index]
-                item={**source,"visual":name,"message":pixel_art.PANORAMAS[name]}
+                name=rotation[self.ambient_index % len(rotation)]
+                item={**source,"visual":name,"message":pixel_art.PANORAMAS.get(name) or uploads[name]["name"]}
             epoch=self.power_epoch
             key=(epoch,tuple(item[k] for k in BASE),item.get("serial"),item.get("visual")) if item else (epoch,None)
             if self.last==key:
@@ -235,7 +240,9 @@ async def deliver(address, adapter, item, wake, current):
                 # The device-info handshake already sets local time.
                 await client.set_clock_mode(style=1, show_date=False, format_24=True)
             else:
-                if mode in pixel_art.PANORAMAS:
+                if mode and re.fullmatch(r"gif-[0-9a-f]{64}",mode):
+                    image=(Path(store.DATA_DIR)/"pixel-gifs"/(mode+".gif")).read_bytes()
+                elif mode in pixel_art.PANORAMAS:
                     image = (pixel_art.ASSETS/(mode+".gif")).read_bytes()
                 else:
                     image = pixel_art.compose(*(item[k] for k in ("message","gif","color")))
@@ -274,6 +281,35 @@ def status():
                        sent=display.last_sent,queued=len(display.queue),context=display.context)
 
 
+@bp.post("/api/pixel-display/uploads")
+def upload_gif():
+    limit=pixel_upload.MAX_INPUT
+    if request.content_length and request.content_length > limit:
+        return jsonify(ok=False,message="O limite é 4 MB por GIF."),413
+    raw=request.stream.read(limit+1)
+    if len(raw)>limit:
+        return jsonify(ok=False,message="O limite é 4 MB por GIF."),413
+    try:
+        with pixel_upload.conversion_lock:
+            content=pixel_upload.normalize(raw)
+    except (OSError,ValueError,EOFError,Image.DecompressionBombError):
+        return jsonify(ok=False,message="GIF inválido ou muito complexo. Reduza a resolução ou duração."),400
+    name=(request.args.get("name","").strip() or "Meu GIF")[:70]
+    with display.lock:
+        uploads=dict(display.cfg.get("uploads",{}))
+        key=pixel_upload.save(Path(store.DATA_DIR)/"pixel-gifs",content)
+        uploads[key]={"name":name,"ambient":request.args.get("ambient")=="1"}
+        display.change({"uploads":uploads})
+    return jsonify(ok=True,id=key)
+
+
+@bp.get("/api/pixel-display/uploads/<key>")
+def uploaded_preview(key):
+    if not re.fullmatch(r"gif-[0-9a-f]{64}",key) or key not in display.cfg.get("uploads",{}):
+        return jsonify(ok=False),404
+    return send_from_directory(Path(store.DATA_DIR)/"pixel-gifs",key+".gif",mimetype="image/gif")
+
+
 @bp.post("/api/pixel-display")
 def command():
     data=request.get_json(silent=True)
@@ -299,6 +335,7 @@ def command():
                 display.change({"manual":{**content,"visual":"ambient","minutes":minutes}})
             elif action=="visual":
                 modes = {"clock":"Relógio", **pixel_art.PANORAMAS}
+                modes.update({k:v["name"] for k,v in display.cfg.get("uploads",{}).items()})
                 mode = data.get("mode")
                 if mode not in modes:
                     raise ValueError("Modo desconhecido.")

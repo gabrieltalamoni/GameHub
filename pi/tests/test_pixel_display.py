@@ -148,3 +148,31 @@ class DisplayTests(unittest.TestCase):
         self.now=180
         self.p.tick(self.send)
         self.assertIsNone(self.send.call_args.args[2])
+
+    def test_uploaded_gif_api_preview_rotation_and_off(self):
+        from flask import Flask
+        from tempfile import TemporaryDirectory
+        app=Flask(__name__)
+        app.register_blueprint(px.bp)
+        client=app.test_client()
+        self.p.change({"power":False})
+        with TemporaryDirectory() as directory, patch.object(px,"display",self.p), patch.object(px.store,"DATA_DIR",directory):
+            url="/api/pixel-display/uploads"
+            original=(pixel_art.ASSETS/"recife.gif").read_bytes()
+            self.assertEqual(client.post(url,data=b"incorrect").status_code,400)
+            self.assertEqual(client.post(url,data=b"X"*(4*1024*1024+1)).status_code,413)
+            result=client.post(url+"?name=Teste&ambient=1",data=original)
+            self.assertEqual(result.status_code,200)
+            key=result.json["id"]
+            with client.get(url+"/"+key) as response:
+                with Image.open(io.BytesIO(response.data)) as gif:
+                    self.assertEqual(gif.size,(64,16))
+                    self.assertGreater(gif.n_frames,1)
+            endpoint="/api/pixel-display"
+            self.assertTrue(client.post(endpoint,json={"action":"visual","mode":key}).json["ok"])
+            self.assertFalse(self.p.cfg["power"])
+            client.post(endpoint,json={"action":"ambient","minutes":1,"brightness":20})
+            self.p.change({"power":True})
+            self.p.ambient_index=len(px.ROTATION)
+            self.p.tick(self.send)
+            self.assertEqual(self.p.last_sent,"Teste")
