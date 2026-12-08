@@ -100,10 +100,11 @@ class DisplayTests(unittest.TestCase):
         client.set_power=AsyncMock()
         client.set_brightness=AsyncMock()
         client.send_image_hex=AsyncMock()
+        client._session.execute_command=AsyncMock()
         with patch("bleak.BleakScanner.find_device_by_address",new=AsyncMock(return_value=object())), patch("pypixelcolor.AsyncClient",return_value=client):
             asyncio.run(px.deliver("addr","hci0",px.BASE,True,lambda:True))
             client.set_power.assert_awaited_once_with(True)
-            client.send_image_hex.assert_awaited_once()
+            client._session.execute_command.assert_awaited_once()
             asyncio.run(px.deliver("addr","hci0",None,False,lambda:True))
             self.assertEqual(client.send_image_hex.await_args.args[1], "png")
             client.set_power.assert_awaited_once_with(True)
@@ -114,6 +115,21 @@ class DisplayTests(unittest.TestCase):
             client.set_clock_mode.assert_awaited_once_with(style=1,show_date=False,format_24=True)
             for name in pixel_art.PANORAMAS:
                 asyncio.run(px.deliver("addr","hci0",{**px.BASE,"visual":name},False,lambda:True))
-                with Image.open(io.BytesIO(bytes.fromhex(client.send_image_hex.await_args.args[0]))) as gif:
+                builder, payload = client._session.execute_command.await_args.args
+                plan = builder(payload)
+                self.assertEqual(plan.chunk_size,20)
+                self.assertTrue(list(plan.windows)[0].data.endswith(payload))
+                with Image.open(io.BytesIO(payload)) as gif:
                     self.assertEqual(gif.size,(64,16))
                     self.assertGreater(gif.n_frames,1)
+
+    def test_visual_preview_starts_after_delivery(self):
+        self.p.event("home","Porta","door")
+        self.p.change({"manual":{**px.BASE,"visual":"orbita","message":"Órbita"}})
+        self.now=20
+        self.p.tick(self.send)
+        self.assertEqual(self.p.last_sent,"Órbita")
+        self.now=49
+        self.assertEqual(self.p.select()["visual"],"orbita")
+        self.now=51
+        self.assertIn("Porta",self.p.select()["message"])

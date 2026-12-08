@@ -374,3 +374,5 @@ Central em /pixel-display, cartão no Windows e disparo pelos eventos existentes
 A biblioteca iPixel 0.5.0 fornece as dimensões por get_device_info() após connect(). O adaptador pode sinalizar EOF ao encerrar uma sessão; preservar o resultado do envio.
 
 Pixel Display passou a usar apagamento por quadro preto, mensagens paginadas, três panoramas animados e relógio nativo.
+
+GIFs nativos seguem sem recodificação, com escritas BLE de 20 bytes. Ao selecionar um panorama ou relógio, avisos aguardam 30 segundos após o envio. O dongle registrou desconexões USB e o Pi mantém histórico de subtensão.

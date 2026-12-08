@@ -79,6 +79,7 @@ class Display:
         self.failures=0
         self.last_sent=""
         self.showing=None
+        self.preview_until=0
 
     def change(self, patch):
         with self.lock:
@@ -92,6 +93,9 @@ class Display:
                 self.last=None
                 self.next_try=0
                 self.failures=0
+            if "manual" in patch or "power" in patch:
+                manual = new.get("manual") or {}
+                self.preview_until = float("inf") if new["power"] and manual.get("visual") else 0
             if "rules" in patch:
                 self.queue.clear()
 
@@ -123,6 +127,8 @@ class Display:
                     self.change({"manual":None})
         if not self.cfg["power"]:
             return None
+        if self.preview_until > now and self.cfg["manual"]:
+            return self.cfg["manual"]
         return self.queue[0] if self.queue else self.cfg["manual"] or self.context
 
     def context_event(self,kind,name,style):
@@ -140,7 +146,10 @@ class Display:
             item=self.select()
             epoch=self.power_epoch
             key=(epoch,tuple(item[k] for k in BASE),item.get("serial"),item.get("visual")) if item else (epoch,None)
-            if self.last==key:return
+            if self.last==key:
+                if self.preview_until == float("inf") and item is self.cfg["manual"]:
+                    self.preview_until = self.clock()+30
+                return
             previous=self.showing
             if previous in self.queue and previous is not item and previous.get("until") is not None:
                 previous["duration"]=max(1,previous["until"]-self.clock())
@@ -157,12 +166,15 @@ class Display:
                 if epoch==self.power_epoch:
                     self.failures+=1
                     self.next_try=self.clock()+min(300,10*2**min(5,self.failures-1))
+                    log.warning("Pixel Display: falha BLE: %s: %s", type(exc).__name__, exc)
                     self.error=type(exc).__name__
                     self.report="Sem confirmação BLE"
             return
         with self.lock:
             if epoch!=self.power_epoch:return
             self.last=key
+            if item is self.cfg["manual"] and self.preview_until == float("inf"):
+                self.preview_until = self.clock()+30
             self.showing=item if item and item.get("serial") else None
             self.report="Enviado ao letreiro" if item else "Desligamento enviado"
             self.error=""
@@ -170,6 +182,14 @@ class Display:
             self.last_sent=item["message"] if item else ""
             if item and item.get("serial") and item["until"] is None:
                 item["until"]=self.clock()+item["duration"]
+
+
+def compact_gif_plan(image):
+    """O GIF já tem a resolução nativa. Use escritas que cabem no MTU BLE mínimo."""
+    from pypixelcolor.commands.send_image import send_image_hex
+    plan = send_image_hex(image.hex(), ".gif", save_slot=0)
+    plan.chunk_size = 20
+    return plan
 
 
 async def deliver(address, adapter, item, wake, current):
@@ -202,7 +222,8 @@ async def deliver(address, adapter, item, wake, current):
                 else:
                     image = pixel_art.compose(*(item[k] for k in ("message","gif","color")))
                 if current():
-                    await client.send_image_hex(image.hex(),"gif",save_slot=0)
+                    # Em pypixelcolor 0.5.0, a sessão permite personalizar o plano de escrita.
+                    await client._session.execute_command(compact_gif_plan, image)
         delivered=True
     finally:
         try:await client.disconnect()
