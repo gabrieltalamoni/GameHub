@@ -4,7 +4,7 @@ import io
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"gamehub"))
 import pixel_art
@@ -91,3 +91,18 @@ class DisplayTests(unittest.TestCase):
         for key,value in [("brightness",False),("gif","../x"),("color","bad"),("message","")]:
             with self.assertRaises(ValueError):px.checked({**px.BASE,key:value})
         with self.assertRaises(ValueError):px.checked({**self.cfg["rules"]["home"],"end":"26:00"},True)
+
+    def test_delivery_reads_cached_info_before_sending(self):
+        client=Mock()
+        client.connect=AsyncMock(return_value=None)
+        client.get_device_info.return_value=Mock(width=64,height=16)
+        client.disconnect=AsyncMock(side_effect=EOFError())
+        client.set_power=AsyncMock()
+        client.set_brightness=AsyncMock()
+        client.send_image_hex=AsyncMock()
+        with patch("bleak.BleakScanner.find_device_by_address",new=AsyncMock(return_value=object())), patch("pypixelcolor.AsyncClient",return_value=client):
+            asyncio.run(px.deliver("addr","hci0",px.BASE,True,lambda:True))
+            client.set_power.assert_awaited_once_with(True)
+            client.send_image_hex.assert_awaited_once()
+            asyncio.run(px.deliver("addr","hci0",None,False,lambda:True))
+            client.set_power.assert_awaited_with(False)

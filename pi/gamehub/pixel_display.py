@@ -180,7 +180,8 @@ async def deliver(address, adapter, item, wake, current):
     client=AsyncClient(device)
     delivered=False
     try:
-        info=await client.connect()
+        await client.connect()
+        info=client.get_device_info()
         if (info.width,info.height)!=(64,16):raise ValueError("Dimensões divergentes")
         if not current():return
         if item is None:
@@ -197,8 +198,7 @@ async def deliver(address, adapter, item, wake, current):
     finally:
         try:await client.disconnect()
         except Exception:
-            if not delivered:raise
-            log.warning("Pixel Display: envio concluído, desconexão sem confirmação")
+            log.warning("Pixel Display: desconexão sem confirmação (envio concluído=%s)", delivered)
 
 
 def transport(*args):
