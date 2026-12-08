@@ -133,3 +133,18 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(self.p.select()["visual"],"orbita")
         self.now=51
         self.assertIn("Porta",self.p.select()["message"])
+
+    def test_ambient_rotates_after_delivery_and_respects_off(self):
+        self.p.change({"manual":{**px.BASE,"visual":"ambient","minutes":1}})
+        self.p.tick(self.send)
+        self.assertEqual(self.p.last_sent,"Recife de coral")
+        self.now=59
+        self.p.tick(self.send)
+        self.send.assert_called_once()
+        self.now=60
+        self.p.tick(self.send)
+        self.assertEqual(self.p.last_sent,"Aurora boreal")
+        self.p.change({"power":False,"power_requested":True})
+        self.now=180
+        self.p.tick(self.send)
+        self.assertIsNone(self.send.call_args.args[2])

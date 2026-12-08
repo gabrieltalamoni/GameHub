@@ -21,3 +21,5 @@ Para reverter no Pi, restaure app.py, shutdown_all.py e static/index.html do bac
 Protocolo e referências: [pypixelcolor](https://github.com/lucagoc/pypixelcolor), [ha-ipixel-color](https://github.com/cagcoach/ha-ipixel-color) e [ha-ble-led-pixel-display](https://github.com/sphings79/ha-ble-led-pixel-display).
 
 Em **Modos de tela cheia**, escolha Relógio 24 h, Aurora boreal, Órbita ou Pista neon. O relógio usa a hora local do Pi e avança no controlador. Desligar escurece os 1.024 pixels com um quadro preto e mantém o rádio disponível para Ligar. Mensagens longas são paginadas para reduzir o volume transmitido. O símbolo de conexão pode aparecer durante os envios.
+
+Para alternar os sete panoramas, escolha o intervalo e o brilho em **Modo Ambiente → Ativar rotação**. Cada GIF anima localmente entre as trocas. A tela pode mostrar um aviso temporário e retomar a rotação conforme a regra. Para sair, escolha um panorama fixo ou Retomar automático. Um comando Desligar continua valendo até Ligar.

@@ -1,5 +1,6 @@
 """Arte original em pixels e composição da mensagem no quadro de 64 × 16."""
 import io
+import math
 from pathlib import Path
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageSequence
 
@@ -15,7 +16,9 @@ ICONS = {
 }
 
 
-PANORAMAS = {"aurora": "Aurora boreal", "orbita": "Órbita", "arcade": "Pista neon"}
+PANORAMAS = {"aurora": "Aurora boreal", "orbita": "Órbita", "arcade": "Pista neon",
+             "recife":"Recife de coral", "farol":"Farol da enseada",
+             "vagalumes":"Bosque de vagalumes", "baloes":"Balões ao amanhecer"}
 
 
 def panorama(name, phase):
@@ -24,7 +27,6 @@ def panorama(name, phase):
     for i in range(18):
         d.point(((i*19+7)%64, (i*7+1)%13), fill="#9098c7" if (i+phase)%4 else "#fff5c2")
     if name == "aurora":
-        import math
         for x in range(64):
             y = round(5+2*math.sin(x/9+phase*math.pi/4)+math.sin(x/4))
             d.line((x,y-2,x,y),fill="#174c63")
@@ -37,6 +39,53 @@ def panorama(name, phase):
         d.line([(13,13),(18,13),(40,7),(49,3),(46,3)],fill="#ffe1a1",width=2)
         d.point((5+phase*2,4),fill="#91e2ff")
         d.line((2+phase*2,3,4+phase*2,4),fill="#375c8e")
+    elif name == "recife":
+        d.rectangle((0,0,63,15),fill="#031323")
+        for x in range(64):
+            y = 2 + round(math.sin(x/6+phase*math.pi/4))
+            if x%12<6: d.point((x,y),fill="#175766")
+        for x,h in [(2,7),(8,5),(41,6),(57,9),(61,4)]:
+            d.line((x,15,x,16-h),fill="#a94d70")
+            d.line([(x-2,12),(x-2,10),(x,12),(x+2,10),(x+2,8)],fill="#ed847e")
+        for start,depth,color in [(13,5,"#ffd477"),(33,9,"#4dc9c0"),(52,4,"#fa965b")]:
+            for pos in [(start+phase*8)%64,(start+phase*8)%64-64]:
+                d.polygon([(pos,depth),(pos+3,depth-2),(pos+6,depth),(pos+3,depth+1)],fill=color)
+                d.line([(pos-2,depth-1),(pos,depth),(pos-2,depth+1)],fill=color)
+    elif name == "farol":
+        d.ellipse((48,1,53,6),fill="#f2deb2")
+        d.rectangle((0,11,63,15),fill="#0c304c")
+        for x in range(-7,64,9):
+            y=12+(x%3)
+            d.line((x+phase,y,x+phase+3,y),fill="#508098")
+        reach = round(5*math.cos(phase*math.pi/4))
+        d.polygon([(12,4),(39,3+reach),(39,5+reach)],fill="#625a59")
+        d.polygon([(1,15),(5,10),(15,10),(20,15)],fill="#303348")
+        d.rectangle((9,5,12,10),fill="#e6c8a3")
+        d.line((9,7,12,7),fill="#c65d56")
+        d.rectangle((9,3,12,4),fill="#ffdc7c")
+        d.line((8,2,13,2),fill="#ae555f")
+    elif name == "vagalumes":
+        d.rectangle((0,0,63,15),fill="#071824")
+        for x,h in [(2,10),(8,6),(15,12),(24,7),(31,10),(42,8),(52,12),(61,9)]:
+            d.polygon([(x-5,15),(x,15-h),(x+4,15)],fill="#15413d")
+            d.line((x,15-h+3,x,15),fill="#0d2a32")
+        for i in range(10):
+            a=(phase+i)*math.pi/4
+            x=(i*17+round(3*math.cos(a)))%64
+            y=6+i%6+round(2*math.sin(a))
+            d.point((x,y),fill="#ffe89b" if (phase+i)%4<2 else "#92b565")
+            d.point((x-1,y+1),fill="#47634a")
+    elif name == "baloes":
+        d.rectangle((0,0,63,15),fill="#442b53")
+        d.ellipse((44,5,53,14),fill="#ffb772")
+        d.polygon([(0,15),(0,11),(10,9),(23,13),(37,9),(50,13),(62,10),(64,15)],fill="#794658")
+        for start,y,color in [(6,4,"#ff9877"),(26,2,"#69d6cb"),(48,3,"#f2cb86")]:
+            x=start+round(2*math.sin(phase*math.pi/4))
+            y+=round(math.cos((phase+start)*math.pi/4))
+            d.ellipse((x,y,x+6,y+5),fill=color)
+            d.line((x+3,y+1,x+3,y+4),fill="#b46371")
+            d.line((x+2,y+6,x+4,y+6),fill="#e8c699")
+            d.point((x+3,y+7),fill="#dec0a3")
     else:
         d.ellipse((26,1,38,11),fill="#ff9770")
         d.line((25,6,39,6),fill="#8a427d")

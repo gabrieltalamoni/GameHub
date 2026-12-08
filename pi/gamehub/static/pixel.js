@@ -48,6 +48,15 @@ async function init(){
  editor("manual",data.config.manual||data.context);
  for(const id of ["on","off","auto"])el(id).onclick=()=>send(id==="auto"?{action:"auto"}:{action:"power",on:id==="on"});
  for(const button of document.querySelectorAll("[data-mode]"))button.onclick=()=>send({action:"visual",mode:button.dataset.mode,brightness:Number(el("manual").elements.brightness.value)});
+ const ambient=el("ambient"), selected=data.config.manual;
+ if(selected?.visual==="ambient"){
+  ambient.elements.minutes.value=selected.minutes;
+  ambient.elements.brightness.value=selected.brightness;
+ }
+ ambient.onsubmit=e=>{
+  e.preventDefault();
+  send({action:"ambient",minutes:Number(ambient.elements.minutes.value),brightness:Number(ambient.elements.brightness.value)});
+ };
  const device=el("device");for(const key of ["address","adapter"])device.elements[key].value=data.config[key];
  device.onsubmit=e=>{e.preventDefault();send({action:"device",...Object.fromEntries(new FormData(device))});};
  const threshold=el("threshold");threshold.elements.value.value=data.config.threshold;

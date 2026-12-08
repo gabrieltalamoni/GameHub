@@ -23,6 +23,8 @@ EVENTS = {
 }
 BASE = {"message":"GameHub","gif":"casa","color":"#80dfad","brightness":32}
 FILE = "pixel-display.json"
+ROTATION = ("recife","aurora","farol","orbita","vagalumes","arcade","baloes")
+
 
 
 def defaults():
@@ -80,6 +82,8 @@ class Display:
         self.failures=0
         self.last_sent=""
         self.showing=None
+        self.ambient_index=0
+        self.ambient_due=None
         self.preview_until=0
 
     def change(self, patch):
@@ -95,6 +99,7 @@ class Display:
                 self.next_try=0
                 self.failures=0
             if "manual" in patch or "power" in patch:
+                self.ambient_due=None
                 manual = new.get("manual") or {}
                 self.preview_until = float("inf") if new["power"] and manual.get("visual") else 0
             if "rules" in patch:
@@ -144,11 +149,21 @@ class Display:
         with self.lock:
             addr=self.cfg["address"]
             if not addr or (not self.cfg["power"] and not self.cfg.get("power_requested")) or self.clock()<self.next_try:return
-            item=self.select()
+            source=self.select()
+            item=source
+            ambient=bool(source and source.get("visual")=="ambient")
+            if ambient:
+                if self.ambient_due is not None and self.clock() >= self.ambient_due:
+                    self.ambient_index=(self.ambient_index+1)%len(ROTATION)
+                    self.ambient_due=None
+                name=ROTATION[self.ambient_index]
+                item={**source,"visual":name,"message":pixel_art.PANORAMAS[name]}
             epoch=self.power_epoch
             key=(epoch,tuple(item[k] for k in BASE),item.get("serial"),item.get("visual")) if item else (epoch,None)
             if self.last==key:
-                if self.preview_until == float("inf") and item is self.cfg["manual"]:
+                if ambient and self.ambient_due is None:
+                    self.ambient_due=self.clock()+60*source["minutes"]
+                if self.preview_until == float("inf") and source is self.cfg["manual"]:
                     self.preview_until = self.clock()+30
                 return
             previous=self.showing
@@ -174,7 +189,9 @@ class Display:
         with self.lock:
             if epoch!=self.power_epoch:return
             self.last=key
-            if item is self.cfg["manual"] and self.preview_until == float("inf"):
+            if ambient and source is self.cfg["manual"]:
+                self.ambient_due=self.clock()+60*source["minutes"]
+            if source is self.cfg["manual"] and self.preview_until == float("inf"):
                 self.preview_until = self.clock()+30
             self.showing=item if item and item.get("serial") else None
             self.report="Enviado ao letreiro" if item else "Desligamento enviado"
@@ -274,6 +291,12 @@ def command():
             elif action=="power" and type(data.get("on")) is bool:
                 if not display.cfg["address"]:raise ValueError("Configure o endereço primeiro.")
                 display.change({"power":data["on"],"power_requested":True})
+            elif action=="ambient":
+                minutes=data.get("minutes",5)
+                if type(minutes) is not int or not 1<=minutes<=60:
+                    raise ValueError("Escolha um intervalo de 1 a 60 minutos.")
+                content=checked({**BASE,"message":"Ambiente","brightness":data.get("brightness",20)})
+                display.change({"manual":{**content,"visual":"ambient","minutes":minutes}})
             elif action=="visual":
                 modes = {"clock":"Relógio", **pixel_art.PANORAMAS}
                 mode = data.get("mode")
