@@ -1206,6 +1206,9 @@ class Main(QMainWindow):
         lay.addWidget(server_button)
         body.addWidget(f)
 
+        from .pixel_controls import controls as pixel_controls
+        body.addWidget(pixel_controls(self))
+
         f, lay = card("Windows")
         self.auto = QCheckBox("Abrir o GameHub junto com o Windows (fica perto do relógio)")
         self.auto.setChecked(get_autostart())
