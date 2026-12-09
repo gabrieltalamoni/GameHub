@@ -22,6 +22,7 @@
     <button data-tab="achs">Conquistas</button>
     <button data-tab="profiles">Perfis</button>
     <button data-tab="stats">Estatísticas</button>
+    <button data-tab="servidor">Servidor</button>
     <button data-tab="config">Config</button>
   </nav>
 </header>
@@ -40,6 +41,17 @@
   <section id="achs" class="tab"><div class="chips" data-for="achs"></div><div class="list"></div></section>
   <section id="profiles" class="tab"><div class="grid"></div></section>
   <section id="stats" class="tab"></section>
+  <section id="servidor" class="tab">
+    <h2>Servidor GameHub</h2>
+    <p><a class="btn" href="/pixel-display">GameHub Pixel Display</a></p>
+    <div class="card"><h3>Raspberry Pi</h3><dl id="server-health"></dl>
+      <button class="btn" id="server-read">Atualizar diagnóstico</button></div>
+    <div class="card"><h3>Manutenção</h3>
+      <button class="btn" id="server-sync">Sincronizar perfis de jogos</button>
+      <button class="btn" id="server-reboot" disabled>Reiniciar Pi</button>
+      <p id="server-message" role="status"></p>
+    </div>
+  </section>
   <section id="config" class="tab"></section>
   <section id="detail" class="tab"></section>
   <section id="board" class="tab"></section>
@@ -58,6 +70,7 @@
 <script src="/static/monitors.js"></script>
 <script src="/static/network.js"></script>
 <script src="/static/cameras.js"></script>
+<script src="/static/server.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

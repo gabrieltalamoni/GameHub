@@ -3,6 +3,7 @@
 # Uma conexão GATT por vez: as barras próximas sincronizam cor, efeito e brilho.
 # O endereço BLE é temporário; nunca gravá-lo como identidade permanente.
 
+import ble_radio
 import asyncio
 import glob
 import logging
@@ -75,8 +76,10 @@ def look_frames(look):
     result = []
     if not look["on"]:
         if changed is None or "on" in changed:
-            # 0x99 não funciona no Stick. Preto no modo fixo = apagamento visual.
-            result = [set_light_mode(PATTERNS["freeze"]), set_light_color((0, 0, 0))]
+            # Algumas barras seguem acesas com preto e reportam RGB 0,0,0.
+            # Brilho nativo zero apagou fisicamente a unidade testada.
+            result = [set_light_mode(PATTERNS["freeze"]), set_light_color((0, 0, 0)),
+                      set_brightness(0)]
     else:
         pattern = ALIASES.get(look["pattern"], look["pattern"])
         if changed is None or "pattern" in changed:
@@ -350,6 +353,11 @@ async def _connect(adapter, preferred="", allowed=()):
 
 
 async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
+    async with ble_radio.turn(adapter):
+        return await _power_all_owned(look, adapter, preferred, allowed, expected)
+
+
+async def _power_all_owned(look, adapter, preferred="", allowed=(), expected=0):
     """Preto não se propaga de forma confiável: endereçar uma barra por vez.
     Não mantém múltiplas conexões nem retransmite a cena a cada consulta HTTP.
     """
@@ -472,6 +480,11 @@ async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
 
 
 async def _apply(look, adapter, preferred="", allowed=()):
+    async with ble_radio.turn(adapter):
+        return await _apply_owned(look, adapter, preferred, allowed)
+
+
+async def _apply_owned(look, adapter, preferred="", allowed=()):
     global _idle
     if _idle is not None:
         _idle.cancel()
@@ -506,7 +519,10 @@ async def _apply(look, adapter, preferred="", allowed=()):
         await _drop()
         raise
     finally:
-        _idle = asyncio.get_running_loop().create_task(_idle_drop())
+        if list(adapters()) == [adapter]:
+            await _drop()
+        else:
+            _idle = asyncio.get_running_loop().create_task(_idle_drop())
 
 
 def apply_look(cfg, look, label, tries=3):
@@ -608,6 +624,11 @@ def control_async(cfg, **kw):
 
 
 async def _inspect(adapter, preferred):
+    async with ble_radio.turn(adapter):
+        return await _inspect_owned(adapter, preferred)
+
+
+async def _inspect_owned(adapter, preferred):
     global _idle
     if _idle is not None:
         _idle.cancel()
@@ -629,7 +650,10 @@ async def _inspect(adapter, preferred):
             if obs.get(k) is not None and (k != "pattern" or state["on"]):
                 state[k] = obs[k]
     finally:
-        _idle = asyncio.get_running_loop().create_task(_idle_drop())
+        if list(adapters()) == [adapter]:
+            await _drop()
+        else:
+            _idle = asyncio.get_running_loop().create_task(_idle_drop())
 
 
 def refresh_async(cfg):

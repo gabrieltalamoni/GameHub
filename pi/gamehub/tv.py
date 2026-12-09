@@ -196,26 +196,26 @@ def command(action, data):
         return "Pedido de desligamento enviado à TV."
     if action == "key" and data.get("key") in KEYS:
         _run(_send(lambda r: r.send_key_command(KEYS[data["key"]])))
-        return ""
+        return "Tecla enviada à TCL."
     if action == "input":   # pelo nome mostrado ou pelo código da entrada
         codes = {c for _, c in INPUTS}
         code = dict(_inputs()).get(data.get("name", "")) or (data.get("code") if data.get("code") in codes else None)
         if not code:
             raise ValueError("Entrada desconhecida")
         _run(_send(lambda r: r.send_key_command(code)))
-        return f"Mudando para {data.get('name') or code}"
+        return f"Entrada solicitada: {data.get('name') or code}. Confira na TCL."
     if action == "app":
         link = dict(LAUNCH).get(data.get("name", ""), data.get("link", ""))
         if not link:
             raise ValueError("App desconhecido")
         _run(_send(lambda r: r.send_launch_app_command(link)))
         return f"Abrindo {data.get('name') or link}"
-    if action == "casa":   # abre a tela enxuta da casa no navegador da TV
+    if action in ("casa", "gamehub"):   # abre a tela enxuta da casa no navegador da TV
         url = str(data.get("url") or "").strip()
         if not url.startswith(("http://", "https://")):
             raise ValueError("Endereço da tela da casa inválido")
         _run(_send(lambda r: r.send_launch_app_command(url)))
-        return "Abrindo a tela da casa na TV"
+        return "Abertura do GameHub solicitada à TCL." if action == "gamehub" else "Abrindo a tela da casa na TV"
     raise ValueError("Comando desconhecido")
 
 

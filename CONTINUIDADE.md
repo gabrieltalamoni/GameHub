@@ -339,4 +339,46 @@ O dono relatou que desligar a principal deixava outras barras acesas. Um teste n
 
 A revisão passou em 28 testes simulados no Pi e foi instalada com backup em `/opt/gamehub-backup-partylight-group-20261206T152544Z`; serviço e API responderam. O dono confirmou que **TV direita e sofá esquerdo apagaram, enquanto TV esquerda e sofá direito continuaram acesas**, apesar de três respostas GATT `RGB 0,0,0`. Isso demonstrou que o estado GATT é compartilhado e não confirma iluminação física de cada barra.
 
-Uma segunda revisão, instalada com backup em `/opt/gamehub-backup-partylight-group-20261206T181052Z`, exige a leitura do serial antes de enviar comandos e publica `reported` para a leitura GATT, mantendo `verified=null` até confirmação visual. Os 28 testes passaram novamente. Após religar as duas barras acesas, outra operação recebeu ACK de três seriais e não encontrou o quarto; a validação visual dessa tentativa ainda está pendente. **Não declarar desligamento completo até confirmar visualmente as quatro e localizar a que falta.**
+Uma segunda revisão, instalada com backup em `/opt/gamehub-backup-partylight-group-20261206T181052Z`, exige a leitura do serial antes de enviar comandos e publica `reported` para a leitura GATT, mantendo `verified=null` até confirmação visual. Os 28 testes passaram novamente. Após religar as duas barras acesas, a tentativa intermediária ainda recebeu ACK de só três seriais e não encontrou o quarto.
+
+**Correção final do apagamento:** com a TV esquerda isolada, o comando preto apagou seu serial `RT0065-KO0073960`. A barra do sofá direito, serial `RT0065-KO0064242`, continuou acesa mesmo reportando `RGB 0,0,0` e traseira desligada; o comando de brilho nativo `0` a apagou fisicamente. `look_frames()` passou a enviar modo fixo + preto + brilho zero + traseira desligada para cada barra. Após religar as quatro, um único comando pelo GameHub recebeu ACK dos **quatro seriais distintos**, sem faltantes; o dono confirmou visualmente que **as quatro apagaram**. A leitura GATT continua em `reported`; `verified` permanece nulo até a confirmação física. Os 28 testes passaram no Pi. Versão instalada com backup em `/opt/gamehub-backup-partylight-group-20261206T182223Z`.
+
+## Estabilidade e próximos passos — 06/12/2026
+
+O site publicado no Pi preserva os controles da TV durante a sincronização dos perfis e limita a uma consulta de estado por vez. No Edge, o mesmo botão permaneceu no DOM após uma atualização e as abas TV, Luzes, Consoles e Cenas aceitaram navegação. Backup do JavaScript no Pi em /opt/gamehub-app-pre-stability-20261206.js.
+
+A Guition 2.6.18 tem a paleta de cores das PartyLight. O firmware 2.6.19 compilado separa a fila de comandos das consultas de estado e tolera uma consulta perdida. Falta instalar via OTA e verificar durante um comando lento. O Pi registrou 0x50005, com subtensão e limitação de desempenho ativas no momento da leitura.
+
+Ordem sugerida: validar a alimentação do Pi e a Guition sob carga; verificar retenção e restauração dos backups; registrar falhas e alertar sobre indisponibilidade; cadastrar as luzes restantes e personalizar cenas e widgets; depois avaliar Plex, Alexa e perfis por ambiente.
+Guition 2.6.20 instalada via OTA em app1, com a 2.6.18 em app0. Toque, recursos gráficos e dados do Pi responderam após o boot. Na TCL, HDMI 2 direto foi aceito pelo serviço e ignorado pela TV. O usuário confirmou que a tecla Fonte abriu o seletor nativo. Equipamentos > TV do quarto agora oferece Escolher entrada na TCL, setas e OK. Seleção física final pela Guition e estabilidade sob comando lento aguardam confirmação.
+
+## 07/12/2026 — cenas por console e retorno dos comandos
+
+O dono confirmou a troca de entrada da TCL usando setas e OK e que a Guition 2.6.20 continuou online durante um comando demorado. O Pi publica Jogar PS5 e Jogar Xbox para o site e a Guition. Ligar solicita TV, console escolhido e mesa dos consoles a 40%. Desligar atua nos mesmos três aparelhos. Os grupos anteriores continuam disponíveis. O controlador da mesa informa o brilho lido; uma divergência gera uma pendência.
+
+Teclas da TCL informam envio. Comandos diretos da mesa e do teto comparam o pedido ao estado lido. As PartyLight encaminham ao resultado do grupo. Os 241 testes do servidor passaram. A API do painel publicou as duas cenas e a Guition voltou a informar suporte às cenas. Teste físico das novas cenas pendente. Backup dos módulos anteriores no Pi em /opt/gamehub-backup-cenas-t1vJcdju.
+
+## 07/12/2026 — administração do Pi e aplicativo Windows
+
+Site em /#servidor com diagnóstico local, sincronização de perfis de jogos e reinício do Pi mediante confirmação. Diagnóstico usa recursos locais e atualiza a cada 30 segundos enquanto a aba está visível. No Edge, foram verificados a navegação, a leitura dos dados e o cancelamento da confirmação sem enviar reinício. O Pi registrou subtensão atual. Backup anterior em /opt/gamehub-backup-servidor-gP9LglZC.
+
+Cliente Windows compilado a partir de Desktop/novo gamehub/windows, com a integração Bluetooth existente e o atalho Ajustes > Raspberry Pi > Abrir painel do servidor. Os 28 testes do Windows passaram. Executável instalado no destino de inicialização Desktop/Gamehub/windows/dist/GameHub.exe. O cliente foi reaberto na bandeja e o Pi informou o PC online.
+Prévia web para a TCL disponível em /tv-preview. Contém destaque de jogo, hora, clima, sala, cenas PS5/Xbox com confirmação, luzes da mesa dos consoles e teto e mosaico do DVR. Validada no Edge a 1280×720 com navegação por teclado, retorno ao atalho e foco mantido após atualização. Cena testada com resposta simulada e quadro real do DVR. Pendente verificação do controle físico da TCL. Backup do app.py anterior em /opt/gamehub-backup-tv-fGSPVA.
+07/12/2026: /tv-preview permite escolher um canal e assistir ao vivo. RTSP H.264 para MP4 fragmentado sem recodificação, prioriza fluxo secundário e tenta principal quando necessário. Edge reproduziu canais 1, 5, 7 e 8 com avanço real; Voltar liberou o player. Botão Abrir GameHub na TCL na aba TV do site, em Cinema e em Equipamentos > TV do quarto da Guition. Build 2.6.21 instalado via OTA e confirmado em app0 com toque e recursos gráficos prontos. Abertura física na TCL pendente: a TV informava desligada no teste. Backup do Pi em /opt/gamehub-backup-live-lSEfyj.
+08/12/2026: TCL ligada pelo GameHub; o Pi registrou a abertura de /tv-preview pelo navegador da própria TV e a requisição do canal 1 com HTTP 200. O dono confirmou imagem em movimento na tela física. Canais 5, 7 e 8 já validados no Edge. Durante a partida da TV também houve uma consulta a /casa logo após /tv-preview. O teste físico usou o comando do servidor; o toque no botão da Guition não foi observado.
+
+## GameHub Pixel Display — 08/12/2026
+
+Central em /pixel-display, cartão no Windows e disparo pelos eventos existentes. A saída inicia desativada. Procedimentos de configuração, operação BLE e retorno em [PIXEL-DISPLAY.md](PIXEL-DISPLAY.md).
+
+A biblioteca iPixel 0.5.0 fornece as dimensões por get_device_info() após connect(). O adaptador pode sinalizar EOF ao encerrar uma sessão; preservar o resultado do envio.
+
+Pixel Display passou a usar apagamento por quadro preto, mensagens paginadas, três panoramas animados e relógio nativo.
+
+GIFs nativos seguem sem recodificação, com escritas BLE de 20 bytes. Ao selecionar um panorama ou relógio, avisos aguardam 30 segundos após o envio. O dongle registrou desconexões USB e o Pi mantém histórico de subtensão.
+
+Bluetooth e site: Pixel, SP110E e JBL usam fila FIFO por adaptador. Com um rádio, os clientes liberam a conexão após o comando. A aba Luzes atualiza o status JBL sem recriar os controles; Consoles e Telas preservam botões durante consultas. A central Pixel recupera a conexão automaticamente. Testes: 250 no Pi e verificação no navegador. O kernel registrou desconexões USB e o Pi indicou subtensão 0x50005. Backup do serviço em /opt/gamehub-backup-pixel-w9tlga5f/before-shared-radio.tgz.
+
+Modo Ambiente do Pixel Display: sete panoramas de 64 × 16. Intervalo de 1 a 60 minutos contado após o envio; padrão de 5 minutos e brilho de 20%. Desligar suspende a rotação. A fila BLE e as notificações existentes também atendem esse modo.
+
+Pixel Display aceita GIFs do usuário em Meus GIFs, com prévia, ajuste proporcional para 64 × 16, reprodução fixa e inclusão opcional no Ambiente. Upload e seleção preservam o estado desligado.

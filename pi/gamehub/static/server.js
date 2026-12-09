@@ -1,0 +1,57 @@
+"use strict";
+let serverReading = false, serverToken = "", serverSending = false;
+const serverNode = id => document.getElementById("server-" + id);
+async function drawServer() {
+  if (serverReading || tab !== "servidor") return;
+  serverReading = true;
+  try {
+    const response = await fetch("/api/system/health", {cache:"no-store", signal:AbortSignal.timeout(8000)});
+    if (!response.ok) throw Error();
+    const h = await response.json();
+    const gib = bytes => (bytes / 1073741824).toLocaleString("pt-BR", {maximumFractionDigits:1}) + " GiB";
+    const flags = h.power_flags;
+    const energy = flags == null ? "Sem leitura" : flags & 1 ? "Tensão baixa agora" :
+      flags & 65536 ? "Normal agora · houve tensão baixa desde o boot" : "Normal";
+    const fields = [
+      ["Tempo ligado", h.uptime == null ? "Sem leitura" : Math.floor(h.uptime / 3600) + " h " + Math.floor(h.uptime / 60) % 60 + " min"],
+      ["Temperatura", h.temperature == null ? "Sem leitura" : h.temperature.toLocaleString("pt-BR") + " °C"],
+      ["Memória disponível", h.ram_available == null || !h.ram_total ? "Sem leitura" : gib(h.ram_available) + " de " + gib(h.ram_total)],
+      ["Disco livre", gib(h.disk_free) + " de " + gib(h.disk_total)],
+      ["Alimentação", energy]
+    ];
+    serverNode("health").replaceChildren(...fields.flatMap(([key,value]) => {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = key; dd.textContent = value; return [dt,dd];
+    }));
+    serverToken = h.can_reboot ? h.token : "";
+  } catch {
+    serverToken = "";
+    serverNode("health").textContent = "Diagnóstico indisponível. Aguardando conexão com o Pi.";
+  } finally {
+    serverReading = false;
+    serverNode("reboot").disabled = !serverToken || serverSending;
+  }
+}
+async function serverAction(reboot) {
+  if (serverSending || (reboot && (!serverToken || !confirm("Reiniciar o Raspberry Pi agora? O GameHub ficará indisponível durante a inicialização.")))) return;
+  serverSending = true;
+  serverNode("sync").disabled = serverNode("reboot").disabled = true;
+  try {
+    const response = await fetch(reboot ? "/api/system/reboot" : "/api/refresh", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(reboot ? {confirmed:true, token:serverToken} : {}), signal:AbortSignal.timeout(10000)
+    });
+    const result = await response.json();
+    serverNode("message").textContent = result.message || (response.ok && result.ok ? "Sincronização solicitada." : "Pedido recusado.");
+  } catch { serverNode("message").textContent = "Sem confirmação do servidor. Atualize o diagnóstico antes de repetir."; }
+  finally {
+    serverSending = false;
+    if (reboot) serverToken = "";
+    serverNode("sync").disabled = false;
+    serverNode("reboot").disabled = !serverToken;
+  }
+}
+serverNode("read").onclick = drawServer;
+serverNode("sync").onclick = () => serverAction(false);
+serverNode("reboot").onclick = () => serverAction(true);
+setInterval(() => { if (!document.hidden && tab === "servidor") drawServer(); }, 30000);

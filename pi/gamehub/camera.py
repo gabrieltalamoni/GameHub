@@ -295,3 +295,97 @@ def mosaic_snapshot(cfg,launch=None):
         return (_mosaic['at'],_mosaic['body'],_mosaic['busy'],
                 max(2,TTL-(time.monotonic()-_mosaic['started'])),
                 sum(not frame['ok'] for frame in _mosaic['frames']))
+
+# O navegador consome MP4 fragmentado. O Pi troca o contêiner do H.264 sem decodificar o vídeo.
+_live_slots = threading.BoundedSemaphore(2)
+
+
+class _LiveBuffer:
+    def __init__(self):
+        self.data = bytearray()
+
+    def write(self, block):
+        self.data.extend(block)
+        return len(block)
+
+    def take(self):
+        data = bytes(self.data)
+        self.data.clear()
+        return data
+
+
+def _live_packets(config, password, channel, subtype, generation):
+    import av
+    user = quote(config["username"], safe="")
+    secret = quote(password, safe="")
+    url = f"rtsp://{user}:{secret}@{config['host']}:554/cam/realmonitor?channel={channel}&subtype={subtype}"
+    with av.open(url, options={"rtsp_transport":"tcp"}, timeout=(4, 6)) as source:
+        video = source.streams.video[0]
+        if video.codec_context.name != "h264" or not video.width:
+            raise CameraError("Fluxo H.264 indisponível.")
+        buf = _LiveBuffer()
+        with av.open(buf, mode="w", format="mp4", options={
+                "movflags":"empty_moov+default_base_moof+frag_keyframe",
+                "frag_duration":"500000"}) as target:
+            track = target.add_stream_from_template(video)
+            started = False
+            previous_dts = None
+            step = max(1, round(1 / ((video.average_rate or 20) * video.time_base)))
+            init_segment = b""
+            deadline = time.monotonic() + 10
+            for packet in source.demux(video):
+                if generation != _generation:
+                    return
+                if not started:
+                    if time.monotonic() > deadline:
+                        raise CameraError("O DVR demorou para iniciar o vídeo.")
+                    if not packet.is_keyframe:
+                        continue
+                if not packet.size:
+                    continue
+                raw = packet.dts if packet.dts is not None else packet.pts
+                offset = max(0, packet.pts - raw) if raw is not None and packet.pts is not None else 0
+                if raw is None or (previous_dts is not None and raw <= previous_dts):
+                    raw = 0 if previous_dts is None else previous_dts + step
+                packet.dts = raw
+                packet.pts = raw + offset
+                previous_dts = raw
+                packet.stream = track
+                target.mux(packet)
+                started = True
+                if buf.data:
+                    chunk = buf.take()
+                    if not init_segment and chunk[4:8] == b"ftyp" and b"moof" not in chunk:
+                        init_segment = chunk
+                    else:
+                        yield init_segment + chunk
+                        init_segment = b""
+
+
+def live_video(cfg, channel):
+    config = settings(cfg)
+    if not config["configured"] or config["paused"] or channel not in config["channels"]:
+        raise CameraError("Este canal está indisponível.")
+    password = cfg["camera_password"]
+    generation = _generation
+
+    def stream():
+        if not _live_slots.acquire(blocking=False):
+            raise CameraError("As transmissões estão ocupadas. Tente novamente.")
+        try:
+            for subtype in (1, 0):
+                sent = False
+                try:
+                    for chunk in _live_packets(config, password, channel, subtype, generation):
+                        sent = True
+                        yield chunk
+                    if sent or generation != _generation:
+                        return
+                except Exception:
+                    if sent:
+                        return
+            raise CameraError("O DVR não forneceu vídeo H.264 neste canal.")
+        finally:
+            _live_slots.release()
+
+    return stream()

@@ -36,27 +36,13 @@ uint32_t rgb(int r,int g,int b){return (r<<16)|(g<<8)|b;}
 uint32_t mix(uint32_t a,uint32_t b,float f){return a;}
 String jsonStr(const String& s){return String("\"")+s+"\"";}
 static bool partyDetails = false;
-static int partyDraft[3] = {255, 140, 40};
+
 
 static void partyPost(const String& fields) {
   if (D.partyControlsVersion < 2) { toast("Atualize o GameHub do Pi."); return; }
   if (D.partyBusy) { toast("Aguarde o PartyLight."); return; }
   if (sendCommand("/api/lights", String("{\"dev\":\"partylight\",") + fields + "}"))
     toast("PartyLight: comando enviado...");
-}
-
-static void partyRgbSlider(int x, int y, int w, int channel, uint32_t col) {
-  const char* names[] = {"R", "G", "B"};
-  text(String(names[channel]) + "  " + String(partyDraft[channel]), x, y + 9, F_S, C_TEXT, 90);
-  int sx = x + 92, sw = w - 106;
-  cv->fillRoundRect(sx, y + 12, sw, 12, 6, C_PANEL2);
-  int fill = sw * partyDraft[channel] / 255;
-  if (fill) cv->fillRoundRect(sx, y + 12, max(6, fill), 12, 6, col);
-  cv->fillCircle(sx + fill, y + 18, 12, col);
-  addButton(sx - 8, y, sw + 16, 36, [channel, sx, sw]() {
-    partyDraft[channel] = constrain((tapX - sx) * 255 / max(1, sw), 0, 255);
-    dirty = true;
-  });
 }
 
 // Página de detalhes do PartyLight, dentro da aba Iluminação (sem mudar abas ou Home).
@@ -95,14 +81,19 @@ static void drawPartyDetails() {
     partyPost(String("\"speed\":") + String(v) + ",\"on\":true");
   });
 
-  text("Cor RGB personalizada", x, cy + 300, F_M, C_TEXT, left);
-  partyRgbSlider(x, cy + 340, left, 0, 0xFF5555u);
-  partyRgbSlider(x, cy + 380, left, 1, 0x5DDA80u);
-  partyRgbSlider(x, cy + 420, left, 2, 0x659DFFu);
-  cv->fillRoundRect(x, cy + 466, 44, 44, 8, rgb(partyDraft[0], partyDraft[1], partyDraft[2]));
-  drawButton(x + 56, cy + 466, left - 56, 44, "Aplicar cor", C_PANEL2, C_TEXT, []() {
-    partyPost(String("\"color\":[") + String(partyDraft[0]) + "," + String(partyDraft[1]) + "," + String(partyDraft[2]) + "],\"on\":true");
-  }, F_S);
+  text("Cores", x, cy + 300, F_M, C_TEXT, left);
+  const uint32_t palette[] = {0xFF0000,0xFF5A00,0xFF8C28,0xFFFF00,0x00FF00,0x00B4AA,
+                              0x00FFFF,0x0080FF,0x1E28FF,0x8C00FF,0xFF00FF,0xFFFFFF};
+  const int side = (left - 50) / 6;
+  for (int i = 0; i < 12; ++i) {
+    uint32_t color = palette[i];
+    int px = x + (i % 6) * (side + 10), py = cy + 340 + (i / 6) * (side + 10);
+    cv->fillRoundRect(px, py, side, side, 8, color);
+    addButton(px, py, side, side, [color]() {
+      partyPost(String("\"color\":[") + String(int(color >> 16)) + "," +
+                String(int((color >> 8) & 255)) + "," + String(int(color & 255)) + "],\"on\":true");
+    });
+  }
 
   const char* keys[] = {"random","glitch","gravity","lightning","neon","loop","bounce","trim",
     "switch","freeze","campfire","universe","firefly","sea","aurora","bloom","beer","storm","float","sky"};
@@ -139,12 +130,14 @@ int main(){
   for(size_t i=0;i<hits.size();i++)for(size_t j=i+1;j<hits.size();j++){
    auto&a=hits[i];auto&b=hits[j];assert(!(a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h));
   }
+  int colors=0;
   for(auto& h:hits){
    if(h.label=="Apagar grupo"){h.fn();assert(lastBody=="{\"dev\":\"partylight\",\"on\":false}");}
    if(h.label=="Congelar"){h.fn();assert(lastBody=="{\"dev\":\"partylight\",\"pattern\":\"freeze\",\"on\":true}");}
-   if(h.label=="Aplicar cor"){h.fn();assert(lastBody.find("\"color\":[255,140,40]")!=std::string::npos);}
+   if(h.label.empty() && h.w==h.h){h.fn();assert(lastBody.find("\"color\":[")!=std::string::npos);colors++;}
    if(h.label=="Buscar barras"){h.fn();assert(lastBody=="{\"dev\":\"partylight\",\"refresh\":true}");}
   }
+  assert(colors==12);
  }
  D.partyControlsVersion=0;lastBody="";partyPost("\"on\":false");assert(lastBody.empty());
  std::cout<<"Controles, hitboxes e JSON simulados: OK\n";

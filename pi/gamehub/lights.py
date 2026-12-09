@@ -13,6 +13,7 @@ import threading
 import time
 
 import partylight
+import ble_radio
 
 log = logging.getLogger("gamehub")
 
@@ -177,7 +178,7 @@ def ws_list():
             for d in _ws_devices()]
 
 
-async def _bluez_prepare(mac):
+async def _bluez_prepare(mac, adapter):
     """Antes de conectar: liga o adaptador (alguns dongles reiniciam e voltam
     desligados) e derruba uma conexão que tenha sobrado de outro processo, porque
     a fita conectada não aparece na busca."""
@@ -187,6 +188,8 @@ async def _bluez_prepare(mac):
     try:
         intro = await bus.introspect("org.bluez", "/org/bluez")
         for node in intro.nodes:
+            if node.name != adapter:
+                continue
             path = f"/org/bluez/{node.name}"
             node_intro = await bus.introspect("org.bluez", path)
             if not any(i.name == "org.bluez.Adapter1" for i in node_intro.interfaces):
@@ -208,7 +211,7 @@ async def _bluez_prepare(mac):
         bus.disconnect()
 
 
-async def _ws_connect(dev):
+async def _ws_connect(dev, adapter):
     from bleak import BleakClient
     slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
     c = slot["client"]
@@ -220,14 +223,12 @@ async def _ws_connect(dev):
         except Exception:
             pass
     try:
-        await _bluez_prepare(dev["mac"])
+        await _bluez_prepare(dev["mac"], adapter)
     except Exception as e:
         log.warning("Bluetooth: %s", e)
     # Fica no dongle Realtek: o adaptador extra (PartyLight) pode virar hci0 após reiniciar.
     # O MAC vem do dispositivo (várias fitas), não mais do ws_mac global.
-    import partylight
-    realtek = [n for n, v in partylight.adapters().items() if v == partylight.REALTEK_VENDOR]
-    c = BleakClient(dev["mac"], timeout=20, **({"adapter": realtek[0]} if realtek else {}))
+    c = BleakClient(dev["mac"], timeout=20, adapter=adapter)
     await c.connect()
 
     def on_reply(_, data):
@@ -240,11 +241,11 @@ async def _ws_connect(dev):
     return c
 
 
-async def _ws_do(dev, cmds):
+async def _ws_do(dev, cmds, adapter):
     slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
     for attempt in range(3):
         try:
-            c = await _ws_connect(dev)
+            c = await _ws_connect(dev, adapter)
             while cmds:
                 await c.write_gatt_char(WS_CH, bytes(cmds[0]), response=True)
                 cmds = cmds[1:]                # só sai da fila o que a fita confirmou
@@ -270,7 +271,15 @@ async def _ws_locked(dev, cmds):
     if slot["lock"] is None:
         slot["lock"] = asyncio.Lock()
     async with slot["lock"]:
-        return await _ws_do(dev, cmds)
+        radios = partylight.adapters()
+        adapter = next((n for n,v in radios.items() if v == partylight.REALTEK_VENDOR), next(iter(radios),"hci0"))
+        async with ble_radio.turn(adapter):
+            try:
+                return await _ws_do(dev, cmds, adapter)
+            finally:
+                if len(radios) == 1 and slot["client"] is not None:
+                    client, slot["client"] = slot["client"], None
+                    await client.disconnect()
 
 
 def ws(on=None, bri=None, color=None, dev=None):
@@ -295,7 +304,12 @@ def ws(on=None, bri=None, color=None, dev=None):
     elif on is not None:
         cmds.append([0, 0, 0, 0xAB])
     try:
-        r = asyncio.run_coroutine_threadsafe(_ws_locked(target, cmds), _loop).result(40)
+        future = asyncio.run_coroutine_threadsafe(_ws_locked(target, cmds), _loop)
+        try:
+            r = future.result(40)
+        except TimeoutError:
+            future.cancel()
+            raise
         st.update(r, ok=True, err="", at=int(time.time()))
     except Exception as e:
         st.update(ok=False, err="%s não respondeu no Bluetooth" % target["name"])
