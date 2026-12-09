@@ -27,6 +27,11 @@ try:
 except ImportError:                      # rodando como script solto
     from api import Api
 
+try:
+    from . import partylight
+except ImportError:                      # rodando como script solto
+    import partylight
+
 APP = "GameHub"
 LOG_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), APP)
 os.makedirs(LOG_DIR, exist_ok=True)
@@ -470,6 +475,19 @@ class Main(QMainWindow):
 
     # ---- comandos -----------------------------------------------------------
 
+    def scene_with_stick(self, key):
+        """Aplica a cena no Pi e, se ligado nas opções, no PartyLight Stick."""
+        result = self.api.scene(key)
+        if not QSettings(APP, APP).value("partylight", True, type=bool):
+            return result
+        try:
+            import asyncio
+            enviado = asyncio.run(partylight.apply_scene(key))
+            log.info("PartyLight: %s", enviado)
+        except Exception as e:
+            log.warning("PartyLight: %s", e)
+        return result
+
     def run(self, fn, refresh=True):
         self.status.setText("Enviando...")
         QThreadPool.globalInstance().start(Job(fn, self.kick if refresh else None))
@@ -882,7 +900,7 @@ class Main(QMainWindow):
         for key, ico, name in SCENES:
             b = QPushButton(f"{ico}\n{name}")
             b.setMinimumHeight(64)
-            b.clicked.connect(lambda _=False, k=key: self.run(lambda: self.api.scene(k)))
+            b.clicked.connect(lambda _=False, k=key: self.run(lambda: self.scene_with_stick(k)))
             row.addWidget(b)
         body.addLayout(row)
 
@@ -1162,6 +1180,14 @@ class Main(QMainWindow):
 
     # ---- Ajustes ----------------------------------------------------------------
 
+    def open_server_panel(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if self.api.host:
+            QDesktopServices.openUrl(QUrl(self.api.base + "/#servidor"))
+        else:
+            QMessageBox.information(self, "Servidor", "Aguarde a conexão com o Pi ou confira o endereço em Ajustes.")
+
     def build_settings(self):
         body = self.pages["ajustes"]
         s = QSettings(APP, APP)
@@ -1175,6 +1201,9 @@ class Main(QMainWindow):
         b.clicked.connect(self.save_host)
         r.addWidget(b)
         lay.addLayout(r)
+        server_button = QPushButton("Abrir painel do servidor")
+        server_button.clicked.connect(self.open_server_panel)
+        lay.addWidget(server_button)
         body.addWidget(f)
 
         from .pixel_controls import controls as pixel_controls
@@ -1185,6 +1214,13 @@ class Main(QMainWindow):
         self.auto.setChecked(get_autostart())
         self.auto.toggled.connect(set_autostart)
         lay.addWidget(self.auto)
+        body.addWidget(f)
+
+        f, lay = card("JBL PartyLight Stick")
+        self.stick = QCheckBox("Aplicar as cenas também no PartyLight Stick (Bluetooth deste PC)")
+        self.stick.setChecked(s.value("partylight", True, type=bool))
+        self.stick.toggled.connect(lambda v: QSettings(APP, APP).setValue("partylight", v))
+        lay.addWidget(self.stick)
         body.addWidget(f)
 
         f, lay = card("Avisos do Windows")
@@ -1283,7 +1319,7 @@ class App(QObject):
         m.addAction("⏻ Apagar tudo", lambda: self.win.run(lambda: self.api.lights(dev="all", on=False)))
         sc = m.addMenu("Cenas")
         for key, ico, name in SCENES:
-            sc.addAction(f"{ico}  {name}", lambda k=key: self.win.run(lambda: self.api.scene(k)))
+            sc.addAction(f"{ico}  {name}", lambda k=key: self.win.run(lambda: self.win.scene_with_stick(k)))
         tv = m.addMenu("TV")
         for key, ico, name in PRESETS:
             tv.addAction(f"{ico}  {name}", lambda k=key: self.win.run(lambda: self.api.preset(k)))
@@ -1304,7 +1340,7 @@ class App(QObject):
             any_on = any(st.get(d, {}).get("on") for d in ("cob", "ws"))
             self.win.run(lambda: self.api.lights(dev="all", on=not any_on))
         elif hid in (2, 3, 4):
-            self.win.run(lambda: self.api.scene({2: "jogar", 3: "filme", 4: "noite"}[hid]))
+            self.win.run(lambda: self.win.scene_with_stick({2: "jogar", 3: "filme", 4: "noite"}[hid]))
         elif hid == 5:
             self.show()
 

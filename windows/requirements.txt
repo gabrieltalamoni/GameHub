@@ -2,5 +2,6 @@
 PySide6-Essentials==6.8.1
 requests==2.34.2
 openrgb-python==0.3.3
+bleak==0.22.3
 # só para gerar o .exe
 pyinstaller==6.11.1
