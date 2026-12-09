@@ -382,3 +382,7 @@ Bluetooth e site: Pixel, SP110E e JBL usam fila FIFO por adaptador. Com um rádi
 Modo Ambiente do Pixel Display: sete panoramas de 64 × 16. Intervalo de 1 a 60 minutos contado após o envio; padrão de 5 minutos e brilho de 20%. Desligar suspende a rotação. A fila BLE e as notificações existentes também atendem esse modo.
 
 Pixel Display aceita GIFs do usuário em Meus GIFs, com prévia, ajuste proporcional para 64 × 16, reprodução fixa e inclusão opcional no Ambiente. Upload e seleção preservam o estado desligado.
+
+## Bluetooth Manager 2.0 — branch de desenvolvimento em 09/12/2026
+
+Base f1b03aa. Coordenação por identidade física, fila com notificação entre loops, três modos, métricas e diagnóstico em Servidor. Configuração, comparativo simulado, limitações elétricas, procedimento de instalação e retorno em [BLUETOOTH-MANAGER.md](BLUETOOTH-MANAGER.md). Publicação na branch feature/bluetooth-manager-v2. A instalação e os testes com equipamentos aguardam autorização e verificação da alimentação.

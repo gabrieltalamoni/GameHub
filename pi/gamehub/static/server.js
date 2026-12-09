@@ -23,6 +23,7 @@ async function drawServer() {
       const dt = document.createElement("dt"), dd = document.createElement("dd");
       dt.textContent = key; dd.textContent = value; return [dt,dd];
     }));
+    await drawBluetooth();
     serverToken = h.can_reboot ? h.token : "";
   } catch {
     serverToken = "";
@@ -55,3 +56,39 @@ serverNode("read").onclick = drawServer;
 serverNode("sync").onclick = () => serverAction(false);
 serverNode("reboot").onclick = () => serverAction(true);
 setInterval(() => { if (!document.hidden && tab === "servidor") drawServer(); }, 30000);
+
+async function drawBluetooth() {
+  const view=serverNode("bluetooth");
+  try {
+    const r=await fetch("/api/system/bluetooth",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+    if(!r.ok)throw Error();
+    const d=await r.json();
+    const modes={compatibility:"Compatibilidade",performance:"Desempenho",multiple:"Múltiplos adaptadores"};
+    const lines=[modes[d.mode]+(d.fallback?" · retorno de segurança":""), "iPixel · "+d.pixel.status];
+    lines.push("Conexões BlueZ · "+(d.connected_addresses?.join(", ") || (d.connected_addresses?"nenhuma":"sem leitura")));
+    for(const e of d.kernel_events.slice(-3))lines.push(new Date(e.at*1000).toLocaleTimeString()+" · "+e.event);
+    for(const strip of d.strips)lines.push("SP110E · "+strip.name);
+    for(const a of Object.values(d.adapters)){
+      lines.push(a.hci+" · "+(a.manufacturer||a.vendor)+" "+a.product+" · "+a.address,a.port);
+      const l=d.lanes[a.identity];
+      if(l){
+        lines.push(l.active?"Executando "+l.active.device+" · "+l.active.operation:"Rádio livre");
+        for(const t of l.waiting)lines.push("Aguardando "+t.device+" · "+t.seconds+" s");
+        lines.push("Sucesso "+(l.success??"—")+"% · ocupação "+l.occupancy+"% · espera média "+(l.mean_wait??"—")+" s");
+        if(l.last_error)lines.push("Último erro · "+l.last_error);
+      }
+    }
+    const present=new Set(Object.values(d.adapters).map(a=>a.identity));
+    for(const key of Object.keys(d.lanes))if(!present.has(key))lines.push("Adaptador indisponível · "+key);
+    if(!present.size)lines.push("Nenhum adaptador disponível");
+    for(const [name,m] of Object.entries(d.metrics)){
+      let line=name+" · retentativas "+m.retries+" · quedas observadas "+m.disconnects;
+      if(m.avg_connect!=null)line+=" · conexão média "+m.avg_connect+" s";
+      if(m.transfers)line+=" · GIFs "+m.transfers+" / "+m.bytes+" bytes em "+m.transfer_seconds.toFixed(1)+" s";
+      lines.push(line);
+    }
+    for(const bar of d.jbl.power_results||[])lines.push("JBL "+(bar.serial||bar.id||"ausente")+" · "+(bar.ok?"comando aceito":"resultado não confirmado"));
+    for(const e of d.events.slice(-6))lines.push(new Date(e.at*1000).toLocaleTimeString()+" · "+e.device+" · "+e.event+" · "+(e.result||"")+(e.bytes?" "+e.bytes+" bytes":"")+(e.seconds!=null?" "+e.seconds.toFixed(2)+" s":""));
+    view.textContent=lines.join("\n");
+  } catch {view.textContent="Diagnóstico Bluetooth indisponível.";}
+}
