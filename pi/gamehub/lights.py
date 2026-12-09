@@ -228,8 +228,14 @@ async def _ws_connect(dev, adapter):
         log.warning("Bluetooth: %s", e)
     # Fica no dongle Realtek: o adaptador extra (PartyLight) pode virar hci0 após reiniciar.
     # O MAC vem do dispositivo (várias fitas), não mais do ws_mac global.
-    c = BleakClient(dev["mac"], timeout=20, adapter=adapter)
+    def disconnected(client):
+        if slot["client"] is client:
+            ble_radio.record("sp110e:"+dev["id"],"queda")
+    c = BleakClient(dev["mac"], timeout=20, adapter=adapter, disconnected_callback=disconnected)
+    started = time.monotonic()
+    slot["client"] = c
     await c.connect()
+    ble_radio.record("sp110e:"+dev["id"],"conexão",seconds=time.monotonic()-started)
 
     def on_reply(_, data):
         f = slot["reply"]
@@ -245,6 +251,7 @@ async def _ws_do(dev, cmds, adapter):
     slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
     for attempt in range(3):
         try:
+            if attempt: ble_radio.record("sp110e:"+dev["id"],"retentativa")
             c = await _ws_connect(dev, adapter)
             while cmds:
                 await c.write_gatt_char(WS_CH, bytes(cmds[0]), response=True)
@@ -262,27 +269,39 @@ async def _ws_do(dev, cmds, adapter):
                     await old.disconnect()
                 except Exception:
                     pass
-            await asyncio.sleep(2)
+            if attempt < 2:
+                await asyncio.sleep(2**attempt)
     raise OSError("sem resposta")
 
 
-async def _ws_locked(dev, cmds):
-    slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
-    if slot["lock"] is None:
-        slot["lock"] = asyncio.Lock()
-    async with slot["lock"]:
-        radios = partylight.adapters()
-        adapter = next((n for n,v in radios.items() if v == partylight.REALTEK_VENDOR), next(iter(radios),"hci0"))
-        async with ble_radio.turn(adapter):
-            try:
-                return await _ws_do(dev, cmds, adapter)
-            finally:
-                if len(radios) == 1 and slot["client"] is not None:
-                    client, slot["client"] = slot["client"], None
+async def _ws_locked(dev, cmds, scene_priority=None):
+    radios = partylight.adapters()
+    hint = next((n for n,v in radios.items() if v == partylight.REALTEK_VENDOR), next(iter(radios),"hci0"))
+    device = "sp110e:"+dev["id"]
+    power = any(frame[-1] in (0xAA,0xAB) for frame in cmds)
+    replace = str(cmds[0][-1]) if len(cmds)==1 and not power else ""
+    priority = ble_radio.POWER if power else ble_radio.MANUAL if cmds else ble_radio.BACKGROUND
+    if scene_priority is not None and not any(frame[-1]==0xAB for frame in cmds):
+        priority=scene_priority
+    async with ble_radio.turn(hint,device=device,operation="energia" if power else "ajuste" if cmds else "consulta",
+                              priority=priority,replace=replace,barrier=power,timeout=32) as adapter:
+        try:
+            return await _ws_do(dev, cmds, adapter)
+        finally:
+            # Limita as sessões persistentes à primeira fita e ao JBL homologados.
+            first = (_ws_devices() or [dev])[0]["id"]
+            slot = _ws.get(dev["id"],{})
+            async def close():
+                ble_radio.forget_session(device)
+                client, slot["client"] = slot.get("client"), None
+                if client is not None:
                     await client.disconnect()
+            if slot.get("client") and (not ble_radio.persistent() or dev["id"]!=first or not ble_radio.hold_session(close)):
+                await close()
 
 
-def ws(on=None, bri=None, color=None, dev=None):
+
+def ws(on=None, bri=None, color=None, dev=None, scene_priority=None):
     """Controla uma fita. Sem dev, usa a primeira configurada."""
     devs = _ws_devices()
     if not devs:
@@ -304,13 +323,15 @@ def ws(on=None, bri=None, color=None, dev=None):
     elif on is not None:
         cmds.append([0, 0, 0, 0xAB])
     try:
-        future = asyncio.run_coroutine_threadsafe(_ws_locked(target, cmds), _loop)
+        future = asyncio.run_coroutine_threadsafe(_ws_locked(target, cmds, scene_priority), _loop)
         try:
             r = future.result(40)
         except TimeoutError:
             future.cancel()
             raise
         st.update(r, ok=True, err="", at=int(time.time()))
+    except ble_radio.Superseded:
+        return st
     except Exception as e:
         st.update(ok=False, err="%s não respondeu no Bluetooth" % target["name"])
         log.warning("WS2811 %s: %s", target["name"], e or type(e).__name__)
@@ -382,7 +403,7 @@ def party_refresh(cfg=None):
     return state["partylight"]
 
 
-def scene(name):
+def scene(name, automatic=False):
     s = SCENES.get(name)
     if s and on_scene:
         try:
@@ -391,6 +412,8 @@ def scene(name):
             log.warning("cena %s: %s", name, e)
     if not s:
         return state
+    if automatic and s.get("ws"):
+        s={**s,"ws":{**s["ws"],"scene_priority":ble_radio.NORMAL}}
     # A cena vale para todas as fitas WS2811 configuradas.
     devs = _ws_devices()
     if s.get("ws") and len(devs) > 1:
@@ -417,14 +440,14 @@ def loop(get_cfg, get_playing, get_rest_hour):
             playing = get_playing()
             if _cfg.get("auto_play") and playing and not was_playing:
                 log.info("luzes: começou a jogar → cena %s", _cfg.get("play_scene"))
-                scene(_cfg.get("play_scene", "jogar"))
+                scene(_cfg.get("play_scene", "jogar"), automatic=True)
             was_playing = playing
             hour = get_rest_hour()
             today = time.strftime("%Y-%m-%d")
             if _cfg.get("auto_off") and hour is not None and time.localtime().tm_hour == hour and off_day != today:
                 off_day = today
                 log.info("luzes: horário de descanso → apagar")
-                scene("apagar")
+                scene("apagar", automatic=True)
             if time.time() - last_poll > 60:
                 last_poll = time.time()
                 cob()
