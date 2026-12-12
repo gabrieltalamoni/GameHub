@@ -23,6 +23,12 @@ inline constexpr int NAV_TABS[NAV_COUNT] = {11, 0, 1, 2, 3, 4, 5, 6, 10, 8, 7, 9
 inline constexpr const char* NAV_LABELS[NAV_COUNT] = {
     "Início", "Casa", "Luzes", "LEDs", "PC", "TV",
     "Jogos", "Consoles", "Câmeras", "Histórico", "Desligar", "Configurações"};
+// Rótulos como aparecem na lateral Persona (condensada itálica, caixa alta
+// com tracking; "LEDs" mantém a grafia). Literais porque o toUpperCase do
+// Arduino só cobre ASCII e quebraria os acentos (CONFIGURAÇõES).
+inline constexpr const char* NAV_LABELS_DISPLAY[NAV_COUNT] = {
+    "INÍCIO", "CASA", "LUZES", "LEDs", "PC", "TV",
+    "JOGOS", "CONSOLES", "CÂMERAS", "HISTÓRICO", "DESLIGAR", "CONFIGURAÇÕES"};
 inline int navIndexForTab(int tab) {
   for (int i = 0; i < NAV_COUNT; i++) if (NAV_TABS[i] == tab) return i;
   if (tab == 12) return 1;   // menu Casa acende Casa

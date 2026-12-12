@@ -21,6 +21,11 @@ int main() {
   for (int i = 0; i < NAV_COUNT; i++)
     for (int j = i + 1; j < NAV_COUNT; j++) if (NAV_TABS[i] == NAV_TABS[j]) unique = false;
   check("destinos sem duplicata", unique);
+  check("rotulos da lateral em caixa alta com acentos (LEDs preservado)",
+        std::strcmp(NAV_LABELS_DISPLAY[0], "INÍCIO") == 0 &&
+        std::strcmp(NAV_LABELS_DISPLAY[3], "LEDs") == 0 &&
+        std::strcmp(NAV_LABELS_DISPLAY[9], "HISTÓRICO") == 0 &&
+        std::strcmp(NAV_LABELS_DISPLAY[11], "CONFIGURAÇÕES") == 0);
   check("menus acendem destino pai", navIndexForTab(12) == 1 && navIndexForTab(13) == 4);
   check("cameras e historico na lateral", navIndexForTab(10) == 8 && navIndexForTab(8) == 9);
 

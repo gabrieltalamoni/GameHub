@@ -2,6 +2,10 @@
 // GameHub Guition — estilo Persona selecionável (aprovado pelo dono).
 // Coluna diagonal de navegação completa com nomes enxuta, blocos em
 // paralelogramo, preto dominante, branco para ativo e vermelho profundo.
+// Tipografia (tratamento 3 aprovado): Noto Sans Display Condensed
+// ExtraBold Italic onde é identidade — lateral, cenas, títulos, relógio/
+// números protagonistas e porcentagem de intensidade (F26_P25/P34/P52);
+// corpo e status continuam na Roboto. Rótulos em caixa alta com tracking.
 // Fundo liso sem nada atrás; cores pelo mesmo caminho g26 dos módulos.
 // Sem arte/logotipo/personagem protegido: só linguagem gráfica.
 #include "PanelPersonaStyle.h"
@@ -50,9 +54,10 @@ inline void block(int x, int y, int w, int h, uint32_t fill, uint32_t border) {
   para(x, y, w, h, 14, fill);
   paraStroke(x, y, w, h, 14, border, 2);
 }
+// Título de tela: condensada itálica em caixa alta com tracking.
+// Quem chama passa o literal já em caixa alta (acentos corretos).
 inline void label(const String& s, int x, int y, uint32_t color = DIM) {
-  String up = s; up.toUpperCase();
-  g26Text(up, x, y, F26_M18, color, 420, middle_left, 2);
+  g26Text(s, x, y, F26_P34, color, 460, middle_left, 2);
 }
 
 inline void sidebar() {
@@ -61,7 +66,7 @@ inline void sidebar() {
     int w = 260 - 46 * y / H;
     g26Fill(0, y, w, 1, red());
   }
-  g26Text("GAMEHUB", 22, 26, F26_B22, TEXT, 200, middle_left, 2);
+  g26Text("GAMEHUB", 22, 26, F26_P25, TEXT, 200, middle_left, 2);
   bool alive = serverAliveNow();
   g26Circle(214, 26, 6, alive ? CYAN : AMBER);
   int activeIdx = panelpersona::navIndexForTab((int)tab);
@@ -70,8 +75,8 @@ inline void sidebar() {
     int x = 14 - i;  // acompanha a diagonal sem apertar
     bool on = i == activeIdx;
     if (on) para(x, y, 206, 54, 10, TEXT);
-    g26Text(panelpersona::NAV_LABELS[i], x + 18, y + 27, F26_B22,
-            on ? RED : TEXT, 184, middle_left);
+    g26Text(panelpersona::NAV_LABELS_DISPLAY[i], x + 18, y + 27, F26_P25,
+            on ? RED : TEXT, 184, middle_left, 1);
     Tab dest = (Tab)panelpersona::NAV_TABS[i];
     addButton(x, y, 216, 54, [dest]() {
       if (dest == T_HOME) scenePicker = false;
@@ -100,15 +105,15 @@ inline void reading() {
   const Temp *outside, *room;
   g2Sensors(outside, room);
   bool fresh = g2Fresh();
-  g26Text(clockText(), 300, 42, F26_B46, TEXT, 180, middle_left);
+  g26Text(clockText(), 300, 42, F26_P52, TEXT, 180, middle_left);
   String roomText = fresh && D.homeFresh && room && room->online && isfinite(room->temp)
       ? num(room->temp) + "° · " + String(room->hum) + "%" : String("Sala sem leitura");
-  g26Text(roomText, 486, 34, F26_B28, TEXT, 300, middle_left);
+  g26Text(roomText, 486, 34, F26_P34, TEXT, 300, middle_left);
   String weather = g2WeatherFresh() ? D.city + " " + num(D.wTemp, 0) + "° " + D.wText
                                      : String("Clima indisponível");
   g26Text(weather, 486, 68, F26_R18, DIM, 430, middle_left);
   int valid = 0; float watts = wattsNow(valid);
-  g26Text(valid ? num(watts, 0) + " W" : String("-- W"), 1236, 34, F26_B28, TEXT, 220, middle_right);
+  g26Text(valid ? num(watts, 0) + " W" : String("-- W"), 1236, 34, F26_P34, TEXT, 220, middle_right);
   String day = fresh && D.energyTodayHasData ? num(D.energyToday, 2) + " kWh hoje" : String("energia sem leitura");
   g26Text(day, 1236, 68, F26_R18, DIM, 260, middle_right);
   bool alive = serverAliveNow();
@@ -119,12 +124,12 @@ inline void reading() {
 
 inline void scenes() {
   const char* ids[4] = {"jogar", "filme", "noite", "apagar"};
-  const char* names[5] = {"Setup", "Filme", "Noite", "Apagar", "Telas do PC"};
+  const char* names[5] = {"SETUP", "FILME", "NOITE", "APAGAR", "TELAS DO PC"};
   for (int i = 0; i < 5; i++) {
     int x = 300 + i * 189, y = 104, w = 175, h = 62;
     bool flash = sceneFlash == i && millis() - sceneFlashAt < 1500;
     block(x, y, w, h, flash ? TEXT : SURF, flash ? TEXT : BORDER);
-    g26Text(names[i], x + w / 2 + 7, y + h / 2, F26_B22, flash ? RED : TEXT, w - 24, middle_center);
+    g26Text(names[i], x + w / 2 + 7, y + h / 2, F26_P25, flash ? RED : TEXT, w - 24, middle_center, 1);
     String id = i < 4 ? ids[i] : "";
     addButton(x, y, w, h, [i, id]() {
       sceneFlash = i; sceneFlashAt = millis();
@@ -186,12 +191,14 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
       int off = 14 * row / max(1, h - 1);
       g26Fill(x + off, y + row, fw, 1, col, (uint8_t)alpha);
     }
-    g26Text(String(intensity.percent) + "%", x + g.bodyW / 2, y + h / 2 - 4,
-            F26_B46, TEXT, 220, middle_center);
+    // -10: a caixa do p52 é mais alta que a do B46; sem subir, a base dos
+    // dígitos encostaria nos botões −/+ da grade estreita.
+    g26Text(String(intensity.percent) + "%", x + g.bodyW / 2, y + h / 2 - 10,
+            F26_P52, TEXT, 220, middle_center);
   }
   paraStroke(x, y, w, h, 14, known && it.on ? col : BORDER, known && it.on ? 3 : 2);
   // Nome menor na grade estreita para não truncar atrás do power.
-  g26Text(it.name, x + 24, y + 26, w < 400 ? F26_B22 : F26_B28, TEXT,
+  g26Text(it.name, x + 24, y + 26, w < 400 ? F26_P25 : F26_P34, TEXT,
           g.powerX - 32, middle_left);
   // Durante o preenchimento a porcentagem grande substitui o status
   // (sem sobreposição); o selo volta após o sumiço se ainda pendente.
@@ -209,9 +216,9 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
   int minusX = x + g.minusX, plusX = x + g.plusX;
   bool canAdjust = canCmd && it.canBri;
   block(minusX, by, bw, bh, canAdjust ? BG : SURF, canAdjust ? col : BORDER);
-  g26Text("-", minusX + bw / 2 + 7, by + bh / 2, F26_B30, canAdjust ? TEXT : FAINT, 60, middle_center);
+  g26Text("−", minusX + bw / 2 + 7, by + bh / 2, F26_P34, canAdjust ? TEXT : FAINT, 60, middle_center);
   block(plusX, by, bw, bh, canAdjust ? BG : SURF, canAdjust ? col : BORDER);
-  g26Text("+", plusX + bw / 2 + 7, by + bh / 2, F26_B30, canAdjust ? TEXT : FAINT, 60, middle_center);
+  g26Text("+", plusX + bw / 2 + 7, by + bh / 2, F26_P34, canAdjust ? TEXT : FAINT, 60, middle_center);
   addButton(minusX, by, bw, bh, [raw, key]() { adjustLight(raw, -10, key); });
   addButton(plusX, by, bw, bh, [raw, key]() { adjustLight(raw, 10, key); });
   addButton(x + g.powerX, y + g.powerY, g.powerW, g.powerH, [raw, key]() {
@@ -258,7 +265,7 @@ inline void equipment() {
     int x = 300 + i * 236, y = 530, w = 222, h = 92;
     block(x, y, w, h, SURF, BORDER);
     g26Circle(x + 28, y + 34, 7, eq[i].color);
-    g26Text(eq[i].name, x + 48, y + 34, F26_B22, TEXT, w - 64, middle_left);
+    g26Text(eq[i].name, x + 48, y + 34, F26_P25, TEXT, w - 64, middle_left);
     g26Text(eq[i].status, x + 24, y + 68, F26_R18, eq[i].color, w - 48, middle_left);
     auto action = eq[i].action;
     addButton(x, y, w, h, [action]() { action(); });
@@ -275,8 +282,8 @@ inline void baseBar() {
   bool asking = confirmKey == "shutdown-all" && millis() - confirmAt < 5000;
   int x = 856, y = 714, w = 380, h = 56;
   block(x, y, w, h, asking ? RED : BG, RED);
-  g26Text(asking ? "Toque de novo para desligar tudo" : "Desligar tudo · 2 toques",
-          x + w / 2 + 7, y + h / 2, F26_B22, TEXT, w - 32, middle_center);
+  g26Text(asking ? "Toque de novo para desligar tudo" : "DESLIGAR TUDO · 2 TOQUES",
+          x + w / 2 + 7, y + h / 2, F26_P25, TEXT, w - 32, middle_center, asking ? 0 : 1);
   addButton(x, y, w, h, [ready]() {
     if (!ready) { toast("Desligar tudo indisponível agora."); return; }
     if (!confirmed("shutdown-all")) return;
@@ -291,7 +298,7 @@ inline void home() {
   scenes();
   if (D.lights.empty()) {
     block(300, 182, 936, 330, SURF, BORDER);
-    g26Text("Luzes sem leitura do Pi", 768, 347, F26_B28, DIM, 700, middle_center);
+    g26Text("Luzes sem leitura do Pi", 768, 347, F26_P34, DIM, 700, middle_center);
   } else {
     for (int i = 0; i < 4 && i < (int)D.lights.size(); i++) {
       int x = 300 + (i % 2) * 477, y = 182 + (i / 2) * 174;
@@ -303,7 +310,7 @@ inline void home() {
 }
 
 inline void lightsPage() {
-  label("Luzes", 300, 42);
+  label("LUZES", 300, 42);
   g26Text(String((int)D.lights.size()) + " luzes", 1236, 42, F26_R18, DIM, 200, middle_right);
   if (lightDetailId.length()) {
     if (const LightItem* it = findLight(lightDetailId)) {
@@ -312,7 +319,7 @@ inline void lightsPage() {
       lightBlock(300, 84, 936, 250, *it, key);
       // Cores em blocos grandes, só quando a luz aceita cor.
       if (it->canColor) {
-        label("Cores", 300, 372);
+        label("CORES", 300, 372);
         int n = min((int)D.colors.size(), 6);
         for (int i = 0; i < n; i++) {
           auto& c = D.colors[i];
@@ -332,11 +339,11 @@ inline void lightsPage() {
         }
       }
       block(300, 548, 300, 72, SURF, BORDER);
-      g26Text("Voltar às luzes", 457, 584, F26_B22, TEXT, 280, middle_center);
+      g26Text("Voltar às luzes", 457, 584, F26_P25, TEXT, 280, middle_center);
       addButton(300, 548, 300, 72, []() { lightDetailId = ""; dirty = true; });
       if (it->canEffects) {
         block(632, 548, 360, 72, SURF, BORDER);
-        g26Text("Efeitos e mais controles", 819, 584, F26_B22, TEXT, 340, middle_center);
+        g26Text("Efeitos e mais controles", 819, 584, F26_P25, TEXT, 340, middle_center);
         addButton(632, 548, 360, 72, []() {
           auto cb = lightCallbacks();
           if (cb.onEffects) cb.onEffects();
@@ -359,16 +366,16 @@ inline void lightsPage() {
 }
 
 inline void casaPage() {
-  label("Casa", 300, 42);
+  label("CASA", 300, 42);
   int y = 84;
   for (int i = 0; i < (int)D.temps.size() && i < 4; i++) {
     auto& t = D.temps[i];
     int x = 300 + (i % 2) * 477, yy = y + (i / 2) * 150;
     block(x, yy, 459, 134, SURF, BORDER);
-    g26Text(t.name, x + 24, yy + 34, F26_B22, TEXT, 410, middle_left);
+    g26Text(t.name, x + 24, yy + 34, F26_P25, TEXT, 410, middle_left);
     String v = g2Fresh() && t.online && isfinite(t.temp)
         ? num(t.temp) + "° · " + String(t.hum) + "%" : String("Sem leitura");
-    g26Text(v, x + 24, yy + 84, F26_B30, TEXT, 410, middle_left);
+    g26Text(v, x + 24, yy + 84, F26_P34, TEXT, 410, middle_left);
   }
   y = 400;
   for (int i = 0; i < (int)D.doors.size() && i < 4; i++) {
@@ -376,7 +383,7 @@ inline void casaPage() {
     int x = 300 + i * 236;
     bool alert = d.online && d.open;
     block(x, y, 222, 120, SURF, alert ? AMBER : BORDER);
-    g26Text(d.name, x + 20, y + 34, F26_B22, TEXT, 190, middle_left);
+    g26Text(d.name, x + 20, y + 34, F26_P25, TEXT, 190, middle_left);
     g26Text(!d.online ? "Sem leitura" : d.open ? "Aberto" : "Fechado",
             x + 20, y + 78, F26_R18, alert ? AMBER : DIM, 190, middle_left);
   }
@@ -385,13 +392,13 @@ inline void casaPage() {
 }
 
 inline void jogosPage() {
-  label("Jogos", 300, 42);
+  label("JOGOS", 300, 42);
   Game g; bool live = !D.playing.empty();
   if (live) g = D.playing[0];
   else if (!D.recent.empty()) g = D.recent[0];
   block(300, 84, 936, 240, SURF, BORDER);
-  g26Text(live ? "JOGANDO AGORA" : "ÚLTIMO JOGO", 332, 124, F26_M18, RED, 500, middle_left, 2);
-  g26Text(g.title.length() ? g.title : String("Nenhum jogo ainda"), 332, 190, F26_B46, TEXT, 860, middle_left);
+  g26Text(live ? "JOGANDO AGORA" : "ÚLTIMO JOGO", 332, 124, F26_P25, RED, 500, middle_left, 2);
+  g26Text(g.title.length() ? g.title : String("Nenhum jogo ainda"), 332, 190, F26_P52, TEXT, 860, middle_left);
   g26Text(g.title.length() ? pfName(g.pf) + (g.sub.length() ? " · " + g.sub : String("")) : String(""),
           332, 252, F26_R20, DIM, 860, middle_left);
   int n = min((int)D.recent.size(), 4);
@@ -399,7 +406,7 @@ inline void jogosPage() {
     auto& r = D.recent[i];
     int x = 300 + i * 236, y = 356;
     block(x, y, 222, 170, SURF, BORDER);
-    g26Text(r.title, x + 20, y + 52, F26_B22, TEXT, 190, middle_left);
+    g26Text(r.title, x + 20, y + 52, F26_P25, TEXT, 190, middle_left);
     g26Text(pfName(r.pf), x + 20, y + 104, F26_R18, pfColor(r.pf), 190, middle_left);
     g26Text(ago(r.last), x + 20, y + 136, F26_R18, DIM, 190, middle_left);
   }
@@ -409,26 +416,26 @@ inline void jogosPage() {
 inline void optionBlock(int x, int y, int w, const String& text, bool on,
                         std::function<void()> fn) {
   block(x, y, w, 72, on ? TEXT : SURF, on ? TEXT : BORDER);
-  g26Text(text, x + w / 2 + 7, y + 36, F26_B22, on ? RED : TEXT, w - 28, middle_center);
+  g26Text(text, x + w / 2 + 7, y + 36, F26_P25, on ? RED : TEXT, w - 28, middle_center);
   addButton(x, y, w, 72, fn);
 }
 inline void configPage() {
-  label("Configurações", 300, 42);
-  g26Text("Estilo da tela", 300, 96, F26_B28, TEXT, 500, middle_left);
+  label("CONFIGURAÇÕES", 300, 42);
+  g26Text("Estilo da tela", 300, 96, F26_P34, TEXT, 500, middle_left);
   optionBlock(300, 124, 300, "Atual", !active(), []() {
     uiStyle = 0; if (persist) persist(); dirty = true; toast("Estilo atual");
   });
   optionBlock(632, 124, 300, "Persona", active(), []() {
     uiStyle = 1; if (persist) persist(); dirty = true; toast("Estilo Persona");
   });
-  g26Text("Vermelho", 300, 244, F26_B28, TEXT, 500, middle_left);
+  g26Text("Vermelho", 300, 244, F26_P34, TEXT, 500, middle_left);
   optionBlock(300, 272, 300, "Dia", !night, []() {
     night = false; if (persist) persist(); dirty = true;
   });
   optionBlock(632, 272, 300, "Noite contida", night, []() {
     night = true; if (persist) persist(); dirty = true;
   });
-  g26Text("Descanso", 300, 392, F26_B28, TEXT, 500, middle_left);
+  g26Text("Descanso", 300, 392, F26_P34, TEXT, 500, middle_left);
   const char* names[4] = {"Grade", "Noite", "Fusão", "Persona"};
   for (int i = 0; i < 4; i++) {
     int x = 300 + i * 236;
@@ -446,7 +453,7 @@ inline void configPage() {
     else { panelOta.enable(); dirty = true; }
   });
   if (panelOta.active()) {
-    g26Text("Código " + panelOta.code(), 964, 568, F26_B28, TEXT, 270, middle_left);
+    g26Text("Código " + panelOta.code(), 964, 568, F26_P34, TEXT, 270, middle_left);
   }
   optionBlock(300, 632, 380, "Voltar à interface 2.5", false, []() {
     if (backTo25) backTo25();
@@ -460,13 +467,13 @@ inline void idle() {
   // Cunha vermelha contida na base, sem nada atrás do conteúdo.
   for (int y = 700; y < H; y++) g26Fill(0, y, 420 - (y - 700) * 2, 1, red());
   idle26::Data d = idle26::gather();
-  g26Text(d.date, 72, 82, F26_M18, DIM, 700, middle_left, 2);
+  g26Text(d.date, 72, 82, F26_P25, DIM, 700, middle_left, 2);
   g26Text(d.clock, 64, 250, F26_CLOCK, TEXT, 760, middle_left);
-  g26Text(d.roomName + " " + d.roomTemp + " · " + d.roomDetail, 72, 386, F26_B28, TEXT, 900, middle_left);
+  g26Text(d.roomName + " " + d.roomTemp + " · " + d.roomDetail, 72, 386, F26_P34, TEXT, 900, middle_left);
   int y = 470;
   auto line = [&](const String& a, const String& b, bool alert = false) {
     g26Text(a, 72, y, F26_R20, alert ? AMBER : DIM, 360, middle_left);
-    g26Text(b, 460, y, F26_B28, alert ? AMBER : TEXT, 700, middle_left);
+    g26Text(b, 460, y, F26_P34, alert ? AMBER : TEXT, 700, middle_left);
     y += 54;
   };
   line(d.city, d.weatherMain + " · " + d.weatherDetail);
@@ -483,11 +490,11 @@ inline void render() {
   g26Round(0, 0, W, H, 0, BG);
   if (!D.ok && tab != T_PANEL) {
     sidebar();
-    g26Text("Sem conexão com o Pi", 768, 330, F26_B46, TEXT, 800, middle_center);
+    g26Text("Sem conexão com o Pi", 768, 330, F26_P52, TEXT, 800, middle_center);
     g26Text("Dados em cache indisponíveis. Configurações continua acessível.",
             768, 400, F26_R20, DIM, 800, middle_center);
     if (panelOta.active())
-      g26Text("Código OTA " + panelOta.code(), 768, 470, F26_B28, TEXT, 600, middle_center);
+      g26Text("Código OTA " + panelOta.code(), 768, 470, F26_P34, TEXT, 600, middle_center);
     return;
   }
   if (tab == T_HOME) home();
