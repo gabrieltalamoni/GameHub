@@ -101,7 +101,7 @@ static void drawSidebar26() {
 }
 
 static void drawHeader26() {
-  bool fresh = g2Fresh();
+  bool alive = serverAliveNow();
   Tab parent = g6Parent(tab);
   int tx = 96;
   if (parent != T_COUNT) {
@@ -137,8 +137,10 @@ static void drawHeader26() {
   g6Sep(946, 14, 2, 52);
   long now = nowPi();
   g26Text(now > 1700000000 ? hhmm(now) : String("--:--"), 1038, 40, F26_B46, G6_TEXT, 156, middle_center);
-  g26Circle(1137, 41, 7, fresh ? G6_LIME : G6_RED);
-  g26Text(fresh ? "Online" : "Offline", 1152, 40, F26_B28, fresh ? G6_LIME : G6_RED, 112, middle_left);
+  g26Circle(1137, 41, 7, alive ? G6_LIME : G6_RED);
+  bool cache = alive && dataCacheNow();
+  g26Text(cache ? "Online · cache" : alive ? "Online" : "Offline",
+          1152, 40, cache ? F26_M18 : F26_B28, alive ? G6_LIME : G6_RED, 112, middle_left);
   g6Sep(96, 73, 1168, 1);
 }
 

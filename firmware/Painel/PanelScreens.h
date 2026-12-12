@@ -21,7 +21,7 @@ static void drawIdleClock() {
   const uint32_t logo[]={0x66C0F4u,0x3D8BFFu,0xB98CFFu,0xFF2D3Du,0xF5B400u};
   for(int i=0;i<5;i++)cv->fillRect(48+i*7,26,7,28,logo[i]);
   text("GameHub",92,24,F_M,TEXT,180,top_left);
-  const bool fresh=D.ok&&netOk&&millis()-D.gotAt<15000;
+  const bool fresh=serverAliveNow();
   cv->fillCircle(1150,40,6,fresh?GREEN:RED);
   text(fresh?"Pi OK":"Pi off",1164,40,F_S,fresh?GREEN:RED,90,middle_left);
   cv->drawFastHLine(0,75,W,BORDER);
@@ -112,7 +112,7 @@ static void drawPanelControl() {
   text("Raspberry Pi",left+26,top+24,F_L,C_TEXT,width-52);
   text("Reiniciar o servidor GameHub",left+26,top+92,F_M,C_DIM,width-52);
   text("O painel se reconecta quando o Pi voltar.",left+26,top+144,F_S,C_DIM,width-52);
-  bool ready=netOk && millis()-D.gotAt<15000 && D.piRebootReady && !commandBusy;
+  bool ready=dataCurrentNow() && D.piRebootReady && !commandBusy;
   bool asking=confirmKey=="pi-reboot" && millis()-confirmAt<5000;String token=D.piToken;
   drawButton(left+26,top+220,width-52,80,asking?"Confirmar reinício do Pi?":"Reiniciar Pi",asking?C_ALERT:C_ACCENT,ready?C_TEXT:C_FAINT,[token,ready](){
     if(ready && confirmed("pi-reboot"))sendCommand("/api/system/reboot","{\"confirmed\":true,\"token\":"+jsonStr(token)+"}");

@@ -34,7 +34,9 @@ static inline uint32_t g2Tint(uint32_t accent,uint8_t a) {
 // das bordas antialiasadas. Cada cartão define antes de escrever.
 static uint16_t g2TextBg = 0x10E5;
 
-static bool g2Fresh() { return D.ok && netOk && millis()-D.gotAt<15000; }
+// Dado atual: /api/panel recente OU eventos provando "sem mudança" desde a
+// última leitura. Idade do painel sozinha não é offline (reserva de 45 s).
+static bool g2Fresh() { return dataCurrentNow(); }
 // Seletor de cenas de exibição (PanelScenes26.h). Fica aqui porque o cabeçalho
 // desenha o botão de acesso antes da inclusão daquele arquivo.
 static bool scenePicker = false;
@@ -169,8 +171,8 @@ static void drawTopV2() {
     g2TextBg=g2C565(G2_HEADER);
     Tab dest=targets[i];addButton(x,y,w,h,[dest](){g2Go(dest);});
   }
-  bool fresh=g2Fresh();cv->fillCircle(878,40,6,fresh?G2_GREEN:G2_RED);
-  g2Text(fresh?"Pi OK":"Pi off",892,40,18,fresh?G2_GREEN:G2_RED,78,middle_left,true);
+  bool alive=serverAliveNow();cv->fillCircle(878,40,6,alive?G2_GREEN:G2_RED);
+  g2Text(alive?(dataCacheNow()?"Pi OK · cache":"Pi OK"):"Pi off",892,40,18,alive?G2_GREEN:G2_RED,78,middle_left,true);
   // Indicador de portão/janela aberta (somente leitura), compacto para
   // caber no cabeçalho 2.5 sem redesenhar: ponto âmbar com a contagem;
   // em cache, cinza. Tocar abre Casa · sensores com os nomes.

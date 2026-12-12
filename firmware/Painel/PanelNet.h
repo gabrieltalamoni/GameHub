@@ -26,10 +26,8 @@ static std::vector<String> imgWanted;
 static std::vector<ImgBytes> imgReady;      // baixadas, esperando a tela decodificar
 static volatile bool fetchNow = true;
 static volatile bool commandBusy = false;
-// Canal de eventos (eventsTask): saúde p/ a reserva periódica e carimbo da
-// última prova de que o cache é o estado atual (frescor p/ comandar).
-static volatile bool eventsHealthy = false;
-static volatile uint32_t eventsAliveAt = 0;
+// Canal de eventos: globais e helpers (serverAliveNow/dataCurrentNow)
+// vivem no Painel.ino, antes de PanelParse.h, para todas as telas usarem.
 static String commandFeedback;
 static volatile int customSaveResult = 0;  // widgets: 1 salvo, 2 conflito de revisão, 3 recusado
 static String activeConsoleJob;
@@ -105,9 +103,8 @@ static bool sendCommand(const String& path, const String& body) {
   // guardado para depois (a casa pode ter mudado quando o Pi voltar).
   // Frescor: /api/panel recente OU long-polling provando que nada mudou
   // desde a última leitura (reserva de 45 s não bloqueia comando à toa).
-  uint32_t freshAt = D.gotAt > eventsAliveAt ? D.gotAt : eventsAliveAt;
   if (!paneloffline::commandsAllowed(offlineTracker, WiFi.status() == WL_CONNECTED,
-                                     netOk, freshAt, millis())) {
+                                     serverAliveNow(), dataCurrentNow())) {
     feedback(offlineTracker.cause == paneloffline::Cause::Wifi
                  ? "Sem Wi-Fi. O comando não foi guardado."
                  : "Sem conexão atual com o Pi. O comando não foi guardado.");
@@ -464,7 +461,7 @@ static panelevents::Outcome eventsWaitOnce(long since, long& version) {
 
 // Canal de eventos: versão nova -> fetchNow (a netTask busca /api/panel já,
 // como após comando). Falha -> recuo crescente e reserva volta a 5 s; o
-// selo offline e o cache continuam decididos pelas buscas de /api/panel.
+// selo offline só declara com os dois canais falhando (PanelOffline.h).
 static void eventsTask(void*) {
   panelevents::Tracker tracker;
   for (;;) {
@@ -481,6 +478,7 @@ static void eventsTask(void*) {
     bool fetch = panelevents::onResult(tracker, outcome, version, millis());
     eventsHealthy = tracker.healthy;
     eventsAliveAt = tracker.aliveAt;
+    eventsLastOkAt = tracker.lastOkAt;
     if (fetch) fetchNow = true;
     if (outcome == panelevents::Outcome::Changed ||
         outcome == panelevents::Outcome::Timeout)

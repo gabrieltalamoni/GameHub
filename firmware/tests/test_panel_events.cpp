@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include "PanelEvents.h"
+#include "PanelOffline.h"
 
 using namespace panelevents;
 static int failures = 0;
@@ -81,6 +82,68 @@ int main() {
   Tracker w; w.nextTryAt = 0xFFFFFF00u;
   check("virada do millis nao libera cedo", !shouldWait(w, 0xFFFFFE80u, true, false, false));
   check("virada do millis libera na hora", shouldWait(w, 0x00000100u, true, false, false));
+
+  // Oscilação online/offline (defeito após a OTA de eventos): painel só na
+  // reserva de 45 s e eventos saudáveis a cada 10 s nunca declaram offline,
+  // e o dado continua atual porque "sem mudança" prova o cache.
+  {
+    Tracker ev; paneloffline::Tracker off;
+    uint32_t panelAt = 1000000, t0 = panelAt;
+    onResult(ev, Outcome::Changed, 1, panelAt);
+    paneloffline::noteSuccess(off, panelAt);
+    bool everOffline = false, everStale = false;
+    for (uint32_t now = t0; now <= t0 + 180000; now += 1000) {
+      if (now > t0 && (now - t0) % 10000 == 0)
+        onResult(ev, Outcome::Timeout, 1, now);      // eventos a cada 10 s
+      if (now > t0 && (now - t0) % 45000 == 0) panelAt = now;  // reserva
+      bool alive = paneloffline::serverAlive(panelAt, ev.lastOkAt, now);
+      bool current = paneloffline::dataCurrent(panelAt, ev.aliveAt, now);
+      paneloffline::observe(off, now, true, 0, alive,
+                            panelAt > ev.lastOkAt ? panelAt : ev.lastOkAt);
+      everOffline = everOffline || off.offline || !alive;
+      everStale = everStale || !current;
+    }
+    check("eventos 10 s + painel 45 s nunca offline", !everOffline);
+    check("eventos sem mudanca mantem dado atual", !everStale);
+
+    // Servidor vivo com dado em cache: evento anunciou mudança (lastOkAt
+    // anda, aliveAt não) e o painel ainda não voltou. Online, sem offline,
+    // mas dado não é atual.
+    uint32_t changedAt = t0 + 190000;
+    onResult(ev, Outcome::Changed, 2, changedAt);
+    check("mudanca anunciada mantem servidor vivo",
+          paneloffline::serverAlive(panelAt, ev.lastOkAt, changedAt + 6000));
+    check("mudanca anunciada nao finge dado atual",
+          !paneloffline::dataCurrent(panelAt, ev.aliveAt, changedAt + 6000));
+    check("cache com servidor vivo nao declara offline",
+          !paneloffline::observe(off, changedAt + 6000, true, 1, true, ev.lastOkAt) &&
+          !off.offline);
+
+    // Os dois canais falhando: declara offline após o limiar, sem piscar
+    // numa falha isolada, e a recuperação limpa uma vez só.
+    uint32_t failAt = changedAt + 20000;  // último sucesso já envelheceu
+    onResult(ev, Outcome::Failed, 2, failAt);
+    check("falha isolada dos dois canais nao declara",
+          !paneloffline::observe(off, failAt, true, 1, false, ev.lastOkAt) &&
+          !off.offline);
+    check("dois canais falhando declara offline",
+          paneloffline::observe(off, failAt + 5000, true, 2, false, ev.lastOkAt) &&
+          off.offline && off.cause == paneloffline::Cause::Pi);
+    check("continuar falhando nao pisca",
+          !paneloffline::observe(off, failAt + 10000, true, 3, false, ev.lastOkAt));
+    uint32_t backAt = failAt + 20000;
+    onResult(ev, Outcome::Timeout, 2, backAt);
+    check("recuperacao pelos eventos limpa offline",
+          paneloffline::observe(off, backAt, true, 2,
+                                paneloffline::serverAlive(panelAt, ev.lastOkAt, backAt),
+                                ev.lastOkAt) && !off.offline);
+    check("recuperado nao pisca de volta",
+          !paneloffline::observe(off, backAt + 5000, true, 0, true, ev.lastOkAt) &&
+          !off.offline);
+    check("comando exige dado atual, nao so servidor vivo",
+          paneloffline::commandsAllowed(off, true, true, true) &&
+          !paneloffline::commandsAllowed(off, true, true, false));
+  }
 
   std::printf(failures ? "FALHOU: %d\n" : "TODOS PASSARAM\n", failures);
   return failures ? 1 : 0;

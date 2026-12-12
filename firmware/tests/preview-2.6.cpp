@@ -122,6 +122,12 @@ Tab tab=T_HOME;
 String confirmKey;uint32_t confirmAt=0,mockMillis=200000;
 int tapX=0;
 uint32_t millis(){return mockMillis;}
+#include "PanelOffline.h"
+static volatile bool eventsHealthy=false;
+static volatile uint32_t eventsAliveAt=0,eventsLastOkAt=0;
+static bool serverAliveNow(){return paneloffline::serverAlive(D.gotAt,eventsLastOkAt,millis());}
+static bool dataCurrentNow(){return D.ok&&paneloffline::dataCurrent(D.gotAt,eventsAliveAt,millis());}
+static bool dataCacheNow(){return D.ok&&serverAliveNow()&&!dataCurrentNow();}
 long nowPi(){return 1796226120L;}
 #if !defined(__linux__)  // no Linux a libc ja tem localtime_r
 static inline struct tm* localtime_r(const time_t* t,struct tm* out){const struct tm* g=gmtime(t);if(!g)return nullptr;*out=*g;return out;}
@@ -131,7 +137,7 @@ String ago(long){return "há 57 min";}
 String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,(double)f);String s(buf);s.replace(".",",");return s;}
 String metric(float f,const String& u,bool fresh){return fresh&&isfinite(f)?num(f,0)+u:String("--");}
 String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="standby"?"Em repouso":c.power=="off"?"Desligado":"Estado desconhecido";}
-bool consoleFresh(const Console& c){return netOk&&millis()-D.gotAt<15000&&c.at>0&&nowPi()-c.at<=120;}
+bool consoleFresh(const Console& c){return dataCurrentNow()&&c.at>0&&nowPi()-c.at<=120;}
 String jsonStr(const String& s){return String("\"")+s+"\"";}
 String toastMsg;uint32_t toastAt=0;
 void toast(const String& m){toastMsg=m;dirty=true;}
@@ -153,7 +159,7 @@ static paneloffline::Tracker offlineTracker;
 static bool updateDoorIndicator(){
   panelidlealert::Sample samples[16];int n=0;
   for(const auto& d:D.doors){if(n>=16)break;samples[n++]={d.online,d.open,d.gate};}
-  bool fresh=D.ok&&netOk&&(uint32_t)(millis()-D.gotAt)<15000&&D.homeFresh;
+  bool fresh=dataCurrentNow()&&D.homeFresh;
   return panelidlealert::indicatorUpdate(panelidlealert::doorIndicator,panelidlealert::countSamples(samples,n),fresh,millis());
 }
 static panelhealth::Tracker health;
@@ -336,7 +342,7 @@ static void baseData(){
   lightPage=0;lightDetailId="";
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
-  tab=T_HOME;idleClock=false;idleStyleSim=0;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";
+  tab=T_HOME;idleClock=false;idleStyleSim=0;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
 }
 
 int main(int argc,char** argv){
@@ -356,12 +362,19 @@ int main(int argc,char** argv){
     D.consoles[0].power="on";D.consoles[0].canSleep=true;D.consoles[1].power="off";
   } else if(scene=="home-acesa"){
     D.cobOn=true;D.cobBri=100;D.ceilingOn=true;D.ceilingBri=100;D.wsBri=100;D.tvOn=true;D.tvActiveInput="HDMI 1";
+  } else if(scene=="home-eventos"||scene=="descanso-eventos"){
+    // Oscilacao corrigida: painel de 40 s atras (reserva de 45 s), eventos
+    // saudaveis a cada ~10 s provando "sem mudanca": online e dado atual.
+    D.gotAt=millis()-40000;eventsHealthy=true;
+    eventsAliveAt=eventsLastOkAt=millis()-5000;
+    if(scene=="descanso-eventos")idleClock=true;
   } else if(scene=="home-offline"){
-    D.gotAt=millis()-60000;D.motionName="Escada do andar de cima com nome bem longo";
+    D.gotAt=millis()-60000;eventsHealthy=false;eventsAliveAt=eventsLastOkAt=millis()-60000;
+    D.motionName="Escada do andar de cima com nome bem longo";
   } else if(scene=="home-offline-selo"){
     // Pi caiu há 7 min: última tela em cache, selo no rodapé, comandos
     // indisponíveis (interruptores desconhecidos) e navegação livre.
-    D.gotAt=millis()-7*60000;netOk=false;
+    D.gotAt=millis()-7*60000;netOk=false;eventsHealthy=false;eventsAliveAt=eventsLastOkAt=D.gotAt;
     paneloffline::noteSuccess(offlineTracker,D.gotAt);
     paneloffline::observe(offlineTracker,millis()-60000,true,1);
     paneloffline::observe(offlineTracker,millis(),true,2);
@@ -397,7 +410,7 @@ int main(int argc,char** argv){
   else if(scene=="descanso-noite"){idleClock=true;idleStyleSim=1;}
   else if(scene=="descanso-fusao"){idleClock=true;idleStyleSim=2;}
   else if(scene=="descanso-aberto"){idleClock=true;D.doors[3].open=true;D.doors[1].open=true;}
-  else if(scene=="descanso-offline"){idleClock=true;idleStyleSim=1;D.gotAt=millis()-7*60000;netOk=false;
+  else if(scene=="descanso-offline"){idleClock=true;idleStyleSim=1;D.gotAt=millis()-7*60000;netOk=false;eventsHealthy=false;eventsAliveAt=eventsLastOkAt=D.gotAt;
     paneloffline::noteSuccess(offlineTracker,D.gotAt);
     paneloffline::observe(offlineTracker,millis()-60000,true,1);
     paneloffline::observe(offlineTracker,millis(),true,2);}
@@ -405,7 +418,7 @@ int main(int argc,char** argv){
   else if(scene=="cabecalho-cache"){
     // Portão aberto na última leitura; Pi caiu: indicador em cache + selo.
     D.doors[3].open=true;updateDoorIndicator();
-    D.gotAt=millis()-7*60000;netOk=false;
+    D.gotAt=millis()-7*60000;netOk=false;eventsHealthy=false;eventsAliveAt=eventsLastOkAt=D.gotAt;
     paneloffline::noteSuccess(offlineTracker,D.gotAt);
     paneloffline::observe(offlineTracker,millis()-60000,true,1);
     paneloffline::observe(offlineTracker,millis(),true,2);
@@ -512,6 +525,14 @@ int main(int argc,char** argv){
     for(auto& b:buttons)if(b.y==22&&b.h==36){b.fn();opened=true;break;}
     if(!opened||tab!=T_CASA){std::cerr<<"pilula nao abriu Casa\n";bad++;}
     if(!sent.empty()){std::cerr<<"indicador gerou comando (deveria ser so leitura)\n";bad++;}
+  }
+  if(scene=="home-eventos"||scene=="descanso-eventos"){
+    if(!serverAliveNow()||!dataCurrentNow()||dataCacheNow()){
+      std::cerr<<"eventos saudaveis deveriam manter online/dado atual\n";bad++;}
+    paneloffline::Tracker tr;paneloffline::noteSuccess(tr,D.gotAt);
+    if(paneloffline::observe(tr,millis(),true,0,serverAliveNow(),eventsLastOkAt)||tr.offline){
+      std::cerr<<"eventos saudaveis declararam offline\n";bad++;}
+    if(!panellights::knownOf(D.lights[0])){std::cerr<<"luz conhecida virou desconhecida com eventos saudaveis\n";bad++;}
   }
   if(scene.rfind("descanso",0)==0){
     // Descanso 2.6 novo: sem botoes nem atalhos; qualquer toque acorda.

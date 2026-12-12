@@ -424,7 +424,7 @@ static void drawPCMetrics() {
     }
     text("Energia: confirme com dois toques.", x+w/2, y+h-50, F_S, C_DIM, w-32, top_center);
   }
-  bool fresh=netOk && millis()-D.gotAt<15000 && D.pcOnline && D.pcMetricsFresh && D.pcMetricsAt>0 && nowPi()-D.pcMetricsAt<=30;
+  bool fresh=dataCurrentNow() && D.pcOnline && D.pcMetricsFresh && D.pcMetricsAt>0 && nowPi()-D.pcMetricsAt<=30;
   int rx=x+w+24, rw=W-rx-PAD, cw=(rw-20)/2;
   for (int i=0; i<2; i++) {
     int cx=rx+i*(cw+20);
@@ -462,7 +462,7 @@ static String consolePower(const Console& c) {
 }
 
 static bool consoleFresh(const Console& c) {
-  return netOk && millis() - D.gotAt < 15000 && c.at > 0 && nowPi() - c.at <= 120;
+  return dataCurrentNow() && c.at > 0 && nowPi() - c.at <= 120;
 }
 
 static void consoleCommand(size_t index, const String& action) {
@@ -552,7 +552,7 @@ static void drawShutdown() {
   if (!cfgS.ui26) text("Cenas · ligar e desligar", PAD, TOP_H + 18, F_L, C_TEXT, 0, top_left);   // 2.6: título no cabeçalho
   drawButton(W - PAD - 220, TOP_H + 16, 220, 48, shutdownResult ? "Ver cenas" : "Ver resultados",
              C_PANEL2, C_TEXT, []() { shutdownResult = !shutdownResult; dirty = true; }, F_S);
-  bool connected = netOk && millis() - D.gotAt < 15000 && !commandBusy;
+  bool connected = dataCurrentNow() && !commandBusy;
   if (!shutdownResult && !D.shutdownGroups.empty()) {
     int cw = (W - PAD * 2 - 32) / 3;
     for (size_t i = 0; i < D.shutdownGroups.size() && i < 12; i++) {
@@ -594,7 +594,7 @@ static void drawShutdown() {
   }
   if (D.shutdownMessage.length()) text(D.shutdownMessage, W / 2, H - 161, F_S,
       D.shutdownDone && !D.shutdownOk ? C_ALERT : C_DIM, W - PAD * 2, top_center);
-  bool ready = netOk && millis() - D.gotAt < 15000 && D.shutdownCanStart && !commandBusy;
+  bool ready = dataCurrentNow() && D.shutdownCanStart && !commandBusy;
   bool asking = confirmKey == "shutdown-all" && millis() - confirmAt < 5000;
   int bx = D.shutdownCanCancel ? PAD : W / 2 - 300;
   drawButton(bx, H - 118, 600, 70, asking ? "Confirmar desligamento?" : "Desligar tudo · 2 toques",

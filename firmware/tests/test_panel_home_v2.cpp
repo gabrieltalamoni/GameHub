@@ -71,6 +71,12 @@ Tab tab=T_HOME;
 String confirmKey;uint32_t confirmAt=0,mockMillis=20000;
 int tapX=0;
 uint32_t millis(){return mockMillis;}
+#include "PanelOffline.h"
+static volatile bool eventsHealthy=false;
+static volatile uint32_t eventsAliveAt=0,eventsLastOkAt=0;
+static bool serverAliveNow(){return paneloffline::serverAlive(D.gotAt,eventsLastOkAt,millis());}
+static bool dataCurrentNow(){return D.ok&&paneloffline::dataCurrent(D.gotAt,eventsAliveAt,millis());}
+static bool dataCacheNow(){return D.ok&&serverAliveNow()&&!dataCurrentNow();}
 long nowPi(){return 1796049120L;}
 // O firmware usa localtime_r do newlib; no host basta um shim em UTC.
 static inline struct tm* localtime_r(const time_t* t,struct tm* out){
@@ -81,7 +87,7 @@ String ago(long){return "há 4 min";}
 String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,(double)f);String s(buf);s.replace(".",",");return s;}
 String metric(float f,const String& u,bool fresh){return fresh&&isfinite(f)?num(f,0)+u:String("--");}
 String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="standby"?"Em repouso":c.power=="off"?"Desligado":"Estado desconhecido";}
-bool consoleFresh(const Console& c){return netOk&&millis()-D.gotAt<15000&&c.at>0&&nowPi()-c.at<=120;}
+bool consoleFresh(const Console& c){return dataCurrentNow()&&c.at>0&&nowPi()-c.at<=120;}
 String jsonStr(const String& s){return String("\"")+s+"\"";}
 void toast(const String&){dirty=true;}
 void weatherIcon(const String&,int,int,bool,uint32_t=0){}
@@ -173,8 +179,8 @@ int main(){
  sent.clear();g2Go(T_HOME);renderMock();assert(click(700,740)&&tab==T_PC&&pcScreensView);
  g2Go(T_HOME);renderMock();assert(click(400,560)&&tab==T_TV);
  // Sem conexão: sem comandos, sem estados positivos falsos.
- netOk=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));assert(click(95,480));assert(click(1100,740));assert(sent.empty());
- netOk=true;D.gotAt=millis();D.doors[2].online=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));
+ netOk=false;D.gotAt=millis()-60000;eventsAliveAt=eventsLastOkAt=D.gotAt;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));assert(click(95,480));assert(click(1100,740));assert(sent.empty());
+ netOk=true;D.gotAt=millis();eventsAliveAt=eventsLastOkAt=millis();D.doors[2].online=false;g2Go(T_HOME);renderMock();assert(!contains("2 portões fechados"));
  D.tvActiveInput="";D.tvApp="Netflix";assert(g2TvSource()=="App: Netflix");
  D.tvApp="HDMI 1";assert(g2TvSource()=="App: HDMI 1");
  // Não confundir outro sensor com Cima Fora.

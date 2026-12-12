@@ -156,6 +156,12 @@ Tab tab=T_HOME;
 String confirmKey;uint32_t confirmAt=0,mockMillis=20000;
 int tapX=0;
 uint32_t millis(){return mockMillis;}
+#include "PanelOffline.h"
+static volatile bool eventsHealthy=false;
+static volatile uint32_t eventsAliveAt=0,eventsLastOkAt=0;
+static bool serverAliveNow(){return paneloffline::serverAlive(D.gotAt,eventsLastOkAt,millis());}
+static bool dataCurrentNow(){return D.ok&&paneloffline::dataCurrent(D.gotAt,eventsAliveAt,millis());}
+static bool dataCacheNow(){return D.ok&&serverAliveNow()&&!dataCurrentNow();}
 long nowPi(){return 1796049120L;}
 static inline struct tm* localtime_r(const time_t* t,struct tm* out){
   const struct tm* g=gmtime(t);if(!g)return nullptr;*out=*g;return out;
@@ -165,7 +171,7 @@ String ago(long){return "há 4 min";}
 String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,(double)f);String s(buf);s.replace(".",",");return s;}
 String metric(float f,const String& u,bool fresh){return fresh&&isfinite(f)?num(f,0)+u:String("--");}
 String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="standby"?"Em repouso":c.power=="off"?"Desligado":"Estado desconhecido";}
-bool consoleFresh(const Console& c){return netOk&&millis()-D.gotAt<15000&&c.at>0&&nowPi()-c.at<=120;}
+bool consoleFresh(const Console& c){return dataCurrentNow()&&c.at>0&&nowPi()-c.at<=120;}
 String jsonStr(const String& s){return String("\"")+s+"\"";}
 void toast(const String&){dirty=true;}
 void weatherIcon(const String&,int,int,bool,uint32_t=0){}

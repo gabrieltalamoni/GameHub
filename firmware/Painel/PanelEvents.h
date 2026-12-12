@@ -51,6 +51,7 @@ struct Tracker {
   bool healthy = false;    // última espera respondeu (Changed/Timeout)
   uint32_t nextTryAt = 0;  // recuo: não tentar antes disto
   uint32_t aliveAt = 0;    // última prova de que o cache é o estado atual
+  uint32_t lastOkAt = 0;   // última resposta válida (mudança ou timeout)
 };
 
 inline uint32_t backoffMs(int failures) {
@@ -72,12 +73,14 @@ inline bool onResult(Tracker& t, Outcome outcome, long version, uint32_t now) {
   switch (outcome) {
     case Outcome::Changed:
       t.healthy = true;
+      t.lastOkAt = now;   // servidor vivo, mesmo com dado novo a buscar
       t.failures = 0;
       if (version > t.seen) { t.seen = version; return true; }
       t.aliveAt = now;   // anúncio repetido: cache continua sendo o atual
       return false;
     case Outcome::Timeout:
       t.healthy = true;
+      t.lastOkAt = now;
       t.failures = 0;
       if (version > t.seen) { t.seen = version; return true; }  // defensivo
       t.aliveAt = now;

@@ -8,7 +8,11 @@
 //
 //   - Uma busca que falha não declara offline: só a partir de
 //     FAILS_TO_OFFLINE falhas seguidas de /api/panel (a busca roda a cada
-//     5 s, então são ~10-20 s de silêncio) o selo aparece.
+//     5 s, então são ~10-20 s de silêncio) o selo aparece. Com o canal de
+//     eventos saudável, /api/panel só é buscado na reserva de 45 s: idade
+//     do painel, sozinha, não é offline. Servidor vivo (painel OU eventos
+//     responderam há pouco) e dado atual (painel recente OU eventos
+//     provando "sem mudança") são conceitos separados.
 //   - Wi-Fi caído precisa durar WIFI_OFFLINE_MS seguidos: reconexão rápida
 //     do rádio não vira aviso.
 //   - O tempo do selo conta desde a última resposta válida do Pi (ou, se o
@@ -47,6 +51,24 @@ struct Tracker {
   bool failing = false;      // há uma sequência de falhas em andamento
 };
 
+inline bool recent(uint32_t at, uint32_t now, uint32_t windowMs = FRESH_MS) {
+  return at != 0 && (uint32_t)(now - at) <= windowMs;
+}
+
+// Servidor vivo: qualquer canal respondeu há pouco. eventsOkAt é a última
+// resposta válida do long-polling, tenha ela anunciado mudança ou não.
+inline bool serverAlive(uint32_t panelAt, uint32_t eventsOkAt, uint32_t now) {
+  return recent(panelAt, now) || recent(eventsOkAt, now);
+}
+
+// Dado atual: painel recente, ou eventos provando que nada mudou desde a
+// última leitura (eventsProofAt só anda na resposta "sem mudança"). Se o
+// servidor está vivo mas isto é falso, a tela mostra cache discreto, não
+// "offline".
+inline bool dataCurrent(uint32_t panelAt, uint32_t eventsProofAt, uint32_t now) {
+  return recent(panelAt, now) || recent(eventsProofAt, now);
+}
+
 // Resposta válida do Pi: volta ao normal imediatamente.
 inline void noteSuccess(Tracker& t, uint32_t now) {
   t.everOnline = true;
@@ -61,10 +83,21 @@ inline void noteSuccess(Tracker& t, uint32_t now) {
 // consecutiveFails = falhas seguidas de /api/panel na tarefa de rede
 // (zerado a cada sucesso). Devolve true se o estado do selo mudou
 // (apareceu, sumiu ou trocou de causa), para pedir um quadro novo.
-inline bool observe(Tracker& t, uint32_t now, bool wifiConnected, int consecutiveFails) {
+inline bool observe(Tracker& t, uint32_t now, bool wifiConnected, int consecutiveFails,
+                    bool serverAliveNow = false, uint32_t lastServerOkAt = 0) {
   bool beforeOffline = t.offline;
   Cause beforeCause = t.cause;
-  if (!wifiConnected) {
+  if (wifiConnected && serverAliveNow) {
+    // Painel ou eventos responderam há pouco: servidor vivo. Isso limpa um
+    // offline anterior e impede declarar offline só porque a reserva de
+    // /api/panel é de 45 s com o canal de eventos saudável.
+    t.everOnline = true;
+    t.offline = false;
+    t.cause = Cause::None;
+    if (lastServerOkAt) t.lastOkAt = lastServerOkAt;
+    t.firstFailAt = 0;
+    t.failing = false;
+  } else if (!wifiConnected) {
     if (!t.failing) { t.failing = true; t.firstFailAt = now; }
     if ((uint32_t)(now - t.firstFailAt) >= WIFI_OFFLINE_MS) {
       t.offline = true;
@@ -127,6 +160,14 @@ inline bool commandsAllowed(const Tracker& t, bool wifiConnected, bool netOk,
                             uint32_t gotAt, uint32_t now) {
   return !t.offline && wifiConnected && netOk && gotAt != 0 &&
          (uint32_t)(now - gotAt) <= FRESH_MS;
+}
+
+// Variante com os conceitos separados: comanda só com dado atual e
+// servidor vivo; netOk (última busca de /api/panel) não barra quando os
+// eventos provam que o estado exibido continua sendo o do Pi.
+inline bool commandsAllowed(const Tracker& t, bool wifiConnected,
+                            bool serverAliveNow, bool dataCurrentNow) {
+  return !t.offline && wifiConnected && serverAliveNow && dataCurrentNow;
 }
 
 }  // namespace paneloffline

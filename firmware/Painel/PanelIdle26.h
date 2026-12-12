@@ -42,7 +42,7 @@ static_assert(g26C(COBALT) == 0x1A7B, "cobalto do descanso fora do RGB565 espera
 static_assert(g26C(AMBER) == 0xF4E1, "ambar do descanso fora do RGB565 esperado");
 
 struct Data {
-  bool hasTime = false, fresh = false;
+  bool hasTime = false, fresh = false, alive = false;
   String clock, date, greeting;
   String roomName, roomTemp, roomDetail;
   String city, weatherMain, weatherDetail, weatherAge;
@@ -65,6 +65,7 @@ static Data gather() {
   const long now = nowPi();
   d.hasTime = now > 1700000000;
   d.fresh = g2Fresh();
+  d.alive = serverAliveNow();
   time_t value = now; struct tm local = {}; localtime_r(&value, &local);
   const char* weekdays[] = {"DOMINGO", "SEGUNDA-FEIRA", "TERÇA-FEIRA", "QUARTA-FEIRA",
                             "QUINTA-FEIRA", "SEXTA-FEIRA", "SÁBADO"};
@@ -179,9 +180,9 @@ static void drawGrid(const Data& d, bool accent = false) {
   // Linha 1: relógio, sala, clima.
   moduleBox(m, 36, 560, 300, false, false, accent);
   moduleLabel(d.date, m + 32, 76);
-  g26Circle(m + 428, 76, 6, d.fresh ? CYAN : FAINT);
-  g26Text(d.fresh ? "online" : "offline · cache", m + 444, 76, F26_R18,
-          d.fresh ? DIM : AMBER, 150, middle_left);
+  g26Circle(m + 428, 76, 6, d.alive ? CYAN : FAINT);
+  g26Text(d.alive ? (d.fresh ? "online" : "online · cache") : "offline · cache",
+          m + 444, 76, F26_R18, d.alive ? DIM : AMBER, 150, middle_left);
   g26Text(d.clock, m + 28, 196, F26_CLOCK, TEXT, 520, middle_left);
   if (d.greeting.length()) g26Text(d.greeting, m + 32, 300, F26_R20, DIM, 300, middle_left);
 
@@ -233,7 +234,9 @@ static void drawGrid(const Data& d, bool accent = false) {
 
 static void drawNight(const Data& d) {
   moduleLabel(d.date, 72, 92, 0xA5B4FCu);
-  if (!d.fresh) g26Text("offline · dados em cache", 72, 124, F26_R18, AMBER, 420, middle_left);
+  if (!d.fresh)
+    g26Text(d.alive ? "online · dados em cache" : "offline · dados em cache",
+            72, 124, F26_R18, d.alive ? DIM : AMBER, 420, middle_left);
   g26Text(d.clock, 64, 268, F26_CLOCK, TEXT, 700, middle_left);
   g26Text(d.roomName, 72, 392, F26_R28, 0xC7D2FEu, 320, middle_left);
   g26Text(d.roomTemp, 400, 392, F26_B46, TEXT, 220, middle_left);

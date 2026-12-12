@@ -13,7 +13,7 @@ static bool updateDoorIndicator() {
     if (n >= 16) break;
     samples[n++] = {d.online, d.open, d.gate};
   }
-  bool fresh = D.ok && netOk && (uint32_t)(millis() - D.gotAt) < 15000 && D.homeFresh;
+  bool fresh = dataCurrentNow() && D.homeFresh;
   return panelidlealert::indicatorUpdate(
       panelidlealert::doorIndicator, panelidlealert::countSamples(samples, n), fresh, millis());
 }

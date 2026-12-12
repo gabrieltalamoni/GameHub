@@ -142,6 +142,21 @@ static int bootResetReason = 0;                // esp_reset_reason() deste boot
 // Buscas ao Pi contadas na tarefa de rede; a tela/status só leem (32 bits).
 static volatile uint32_t panelFetchOkCount = 0, panelFetchFailCount = 0;
 static volatile uint32_t panelFetchLastOkAt = 0;
+// Canal de eventos (eventsTask em PanelNet.h): saúde p/ a reserva periódica,
+// carimbo da última prova de que o cache é o estado atual (aliveAt) e da
+// última resposta válida qualquer (lastOkAt = servidor vivo).
+static volatile bool eventsHealthy = false;
+static volatile uint32_t eventsAliveAt = 0;
+static volatile uint32_t eventsLastOkAt = 0;
+// Servidor vivo ≠ dado atual: com eventos saudáveis o /api/panel só vem na
+// reserva de 45 s, então idade do painel sozinha nunca declara offline.
+static bool serverAliveNow() {
+  return paneloffline::serverAlive(D.gotAt, eventsLastOkAt, millis());
+}
+static bool dataCurrentNow() {
+  return D.ok && paneloffline::dataCurrent(D.gotAt, eventsAliveAt, millis());
+}
+static bool dataCacheNow() { return D.ok && serverAliveNow() && !dataCurrentNow(); }
 static String netErr = "Conectando ao Raspberry Pi...";
 // Indicador de portão/janela: resume D.doors (somente leitura) com a
 // anti-oscilação de PanelIdleAlert.h. Dado fresco exige Pi respondendo E
@@ -610,7 +625,7 @@ static void drawHistory() {
 static void drawPCMonitors() {
   if (!cfgS.ui26) text("Telas do PC",PAD,TOP_H+22,F_L,C_TEXT);   // 2.6: título no cabeçalho
   drawButton(W-PAD-220,TOP_H+16,220,48,"Ver sensores",C_PANEL2,C_TEXT,[](){pcScreensView=false;dirty=true;},F_S);
-  bool online=D.pcOnline && D.monitorReady && netOk && millis()-D.gotAt<15000 && !commandBusy;
+  bool online=D.pcOnline && D.monitorReady && dataCurrentNow() && !commandBusy;
   int width=(W-PAD*2-32)/3;
   for (size_t i=0;i<D.monitorPresets.size() && i<7;i++) {
     const auto& preset=D.monitorPresets[i];
@@ -1134,9 +1149,17 @@ void loop() {
   // 10 s; o selo pede quadro ao aparecer/sumir/trocar de causa e depois só
   // quando o minuto do "há X min" vira (junto do quadro do relógio).
   if (!apMode) {
+    uint32_t lastServerOkAt = D.gotAt > eventsLastOkAt ? D.gotAt : eventsLastOkAt;
     if (paneloffline::observe(offlineTracker, millis(),
-                              WiFi.status() == WL_CONNECTED, netFailCount))
+                              WiFi.status() == WL_CONNECTED, netFailCount,
+                              serverAliveNow(), lastServerOkAt))
       dirty = true;
+    // Transição vivo/atual pede um quadro (indicador e selos mudam); fora
+    // disso, nada de redesenhar por idade: com eventos a cada ~10 s o
+    // estado fica estável entre as reservas de 45 s do /api/panel.
+    static int lastAliveState = -1;
+    int aliveState = (serverAliveNow() ? 2 : 0) + (dataCurrentNow() ? 1 : 0);
+    if (aliveState != lastAliveState) { lastAliveState = aliveState; dirty = true; }
     static int lastBadgeMinute = -1;
     int badgeMinute = offlineTracker.offline
                           ? paneloffline::offlineMinutes(offlineTracker, millis()) : -1;
