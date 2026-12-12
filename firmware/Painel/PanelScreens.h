@@ -108,6 +108,25 @@ static void drawPanelControl() {
     if(ready && confirmed("pi-reboot"))sendCommand("/api/system/reboot","{\"confirmed\":true,\"token\":"+jsonStr(token)+"}");
   },F_M);
   text(D.piRebootPending?"Reinício solicitado...":D.piError,left+26,top+332,F_S,C_DIM,width-52);
+  // Resumo de diagnóstico (telemetria de saúde): só leitura, sem botão novo
+  // e sem mudar as áreas de toque existentes. Some antes do primeiro quadro
+  // (simulador/Configurações sem Pi continuam como antes).
+  if (health.framesDrawn > 0) {
+    char up[32];
+    panelhealth::formatUptime(panelhealth::uptimeSeconds(health), up, sizeof(up));
+    text(String("Diagnóstico · ligado há ") + up + " · boots " + String(bootCount),
+         left+26, top+364, F_S, C_TEXT, width-52);
+    text("Render médio " + String(panelhealth::renderAvgMs(health)) + " ms · máx. " +
+         String(panelhealth::renderMaxWindowMs(health)) + " ms",
+         left+26, top+392, F_S, C_DIM, width-52);
+    text(String(health.framesDrawn) + " quadros (" + String(health.framesSkipped) +
+         " pulados) · toques " + String(health.touches) +
+         " (" + String(health.touchesMiss) + " sem botão)",
+         left+26, top+420, F_S, C_DIM, width-52);
+    text("Quedas de Wi-Fi " + String(health.wifiDrops) +
+         " · falhas ao Pi " + String(panelFetchFailCount),
+         left+26, top+448, F_S, C_DIM, width-52);
+  }
   text("Atualização da Guition",right+26,top+24,F_L,C_TEXT,width-52);
   if(panelOta.uploading) {
     text("Instalando firmware...",right+26,top+115,F_M,C_TEXT,width-52);

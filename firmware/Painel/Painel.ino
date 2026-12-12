@@ -20,6 +20,7 @@
 #include "PanelCustomEdit.h"
 #include "PanelLightGrid.h"
 #include "PanelOffline.h"
+#include "PanelHealth.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -28,6 +29,7 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include <esp_cache.h>
+#include <esp_system.h>  // esp_reset_reason() p/ telemetria
 #include <time.h>
 #include <sys/time.h>
 #include <functional>
@@ -216,6 +218,12 @@ static volatile uint32_t dataVer = 0;
 static volatile bool netOk = false;
 static volatile int netFailCount = 0;   // falhas seguidas de /api/panel (tarefa de rede)
 static paneloffline::Tracker offlineTracker;   // modo offline gracioso (só a tarefa da tela)
+static panelhealth::Tracker health;            // telemetria de saúde (só a tarefa da tela)
+static uint32_t bootCount = 0;                 // boots registrados na NVS (1 gravação/boot)
+static int bootResetReason = 0;                // esp_reset_reason() deste boot
+// Buscas ao Pi contadas na tarefa de rede; a tela/status só leem (32 bits).
+static volatile uint32_t panelFetchOkCount = 0, panelFetchFailCount = 0;
+static volatile uint32_t panelFetchLastOkAt = 0;
 static String netErr = "Conectando ao Raspberry Pi...";
 
 static long nowPi() {   // hora do Pi, andando com o relógio da placa
@@ -799,6 +807,7 @@ static void netTask(void*) {
       PanelData p;
       if (httpGet("/api/panel", body) && parsePanel(body, p)) {
         fails = 0; netFailCount = 0;
+        panelFetchOkCount++; panelFetchLastOkAt = millis();
         xSemaphoreTake(dataMutex, portMAX_DELAY);
         incoming = std::move(p);
         dataVer++;
@@ -808,7 +817,7 @@ static void netTask(void*) {
         }
         netOk = true;
       } else {
-        fails++; netFailCount = fails;
+        fails++; netFailCount = fails; panelFetchFailCount++;
         if (fails >= paneloffline::FAILS_TO_OFFLINE) netOk = false;
         netErr = "Servidor não respondeu (" + cfgS.piIp + ")";
       }
@@ -840,7 +849,6 @@ static M5Canvas frame(&display);
 static M5Canvas* cv = &frame;
 static bool dirty = true;
 static uint32_t lastRenderMs = 0;
-static uint32_t skippedRenders = 0;   // respostas do Pi sem mudança visível
 static M5Canvas pageCanvas(&display);   // páginas antigas na 2.6 (1206x800)
 static bool pageReady = false;
 
@@ -859,6 +867,7 @@ static void present() {
   p.drawToBack();
   p.present(W - 1, W);
   lastPresentMs = millis() - t0;
+  panelhealth::notePresent(health, lastPresentMs);
 }
 
 // Destaque/selo sobre o quadro atual, sem redesenhar a página: desenha no
@@ -2394,6 +2403,53 @@ static void startWifi() {
   configTzTime("<-03>3", "pool.ntp.org", "time.google.com");
 }
 
+// Telemetria de saúde para o /api/status: agregados desde o boot e anel de
+// amostras recentes. Sem SSID, senha, token ou MAC — só números de operação.
+// Amostra: [uptime_s, render_medio_ms, heap_livre, psram_livre, wifi, falhas_pi].
+static String healthJson() {
+  uint32_t now = millis();
+  String j = "{\"uptime_s\":" + String(panelhealth::uptimeSeconds(health)) +
+    ",\"boot_count\":" + String(bootCount) +
+    ",\"reset_reason\":\"" + panelhealth::resetReasonName(bootResetReason) + "\"" +
+    ",\"frames_drawn\":" + String(health.framesDrawn) +
+    ",\"frames_skipped\":" + String(health.framesSkipped) +
+    ",\"render_ms_avg\":" + String(panelhealth::renderAvgMs(health)) +
+    ",\"render_ms_max_window\":" + String(panelhealth::renderMaxWindowMs(health)) +
+    ",\"render_ms_max\":" + String(health.renderMaxEverMs) +
+    ",\"render_samples\":" + String(health.renderWindowCount) +
+    ",\"present_ms_avg\":" + String(panelhealth::presentAvgMs(health)) +
+    ",\"present_ms_max\":" + String(health.presentMaxMs) +
+    ",\"touches\":" + String(health.touches) +
+    ",\"touches_hit\":" + String(health.touchesHit) +
+    ",\"touches_miss\":" + String(health.touchesMiss) +
+    ",\"touches_ignored\":" + String(health.touchesIgnored) +
+    ",\"wifi_connected\":" + String(WiFi.status() == WL_CONNECTED ? "true" : "false") +
+    ",\"wifi_drops\":" + String(health.wifiDrops) +
+    ",\"wifi_reconnects\":" + String(health.wifiReconnects) +
+    ",\"wifi_offline_ms\":" + String((uint32_t)panelhealth::wifiOfflineTotalMs(health, now)) +
+    ",\"wifi_offline_now_ms\":" + String(panelhealth::wifiOfflineNowMs(health, now)) +
+    ",\"panel_fetch_ok\":" + String(panelFetchOkCount) +
+    ",\"panel_fetch_fail\":" + String(panelFetchFailCount) +
+    ",\"panel_fetch_consecutive_fails\":" + String(netFailCount) +
+    ",\"panel_last_ok_age_ms\":" +
+      String(panelFetchLastOkAt ? (int32_t)(now - panelFetchLastOkAt) : -1) +
+    ",\"heap_free\":" + String(ESP.getFreeHeap()) +
+    ",\"heap_free_min\":" + String(health.heapFreeMin) +
+    ",\"heap_block_min\":" + String(health.heapBlockMin) +
+    ",\"psram_free_min\":" + String(health.psramFreeMin) +
+    ",\"psram_block_min\":" + String(health.psramBlockMin) +
+    ",\"samples\":[";
+  for (int i = 0; i < health.sampleCount; i++) {
+    const panelhealth::Sample& sm = panelhealth::sampleAt(health, i);
+    if (i) j += ",";
+    j += "[" + String(sm.uptimeS) + "," + String(sm.renderAvgMs) + "," +
+         String(sm.heapFree) + "," + String(sm.psramFree) + "," +
+         String(sm.wifiConnected ? 1 : 0) + "," + String(sm.panelFails) + "]";
+  }
+  j += "]}";
+  return j;
+}
+
 // ---------------------------------------------------------------------------
 //  Início e laço
 // ---------------------------------------------------------------------------
@@ -2401,7 +2457,14 @@ static void startWifi() {
 void setup() {
   Serial.begin(115200);
   delay(200);
+  bootResetReason = (int)esp_reset_reason();
   loadSettings();
+  // Contador de boots: uma única gravação na NVS por inicialização
+  // (desgaste desprezível; telemetria em si vive só na RAM).
+  prefs.begin("painel", false);
+  bootCount = prefs.getUInt("bootCount", 0) + 1;
+  prefs.putUInt("bootCount", bootCount);
+  prefs.end();
   if (cfgS.ssid.isEmpty() && importFromSD()) saveSettings();
   jd9365UseV2Panel() = cfgS.panelV2;
   auto bc = Board.config();
@@ -2447,7 +2510,7 @@ void setup() {
              ",\"assets_ms\":" + String(g26Sd.loadMs) + ",\"room_compose_ms\":" + String(g26ComposeMs) +
              ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
-             ",\"render_ms\":" + String(lastRenderMs) + ",\"skipped_renders\":" + String(skippedRenders) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
+             ",\"render_ms\":" + String(lastRenderMs) + ",\"skipped_renders\":" + String(health.framesSkipped) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
              ",\"bright_current\":" + String(panelbrightness::currentPct(brightCtl)) +
              ",\"bright_target\":" + String(brightCtl.target) +
              ",\"bright_manual\":" + String(brightCtl.manual ? "true" : "false") +
@@ -2456,7 +2519,8 @@ void setup() {
              ",\"touch_ready\":" + String(Board.touchReady() ? "true" : "false") +
              ",\"touch_polls\":" + String(Board.touchPolls()) +
              ",\"touch_raw\":" + String(Board.touchRawReads()) +
-             ",\"touch_edges\":" + String(Board.touchEdges()) + "}");
+             ",\"touch_edges\":" + String(Board.touchEdges()) +
+             ",\"health\":" + healthJson() + "}");
   });
   web.on("/tela.bmp", handleScreenshot);
   web.on("/aba", []() {   // troca a aba pelo PC (para conferir o visual)
@@ -2494,6 +2558,7 @@ void loop() {
   TouchEvent ev;
   while (Board.nextTouch(ev)) {
     if (ev.down) {
+      panelhealth::noteTouchDown(health);
       touching=true; sx=ev.x; sy=ev.y; pressAt=ev.at; lastInteractionAt=millis();
       consumeTouch=idleClock;
       if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
@@ -2512,9 +2577,13 @@ void loop() {
       lastInteractionAt=millis();
       // Toque fantasma do controlador no boot e toques muito curtos são ignorados.
       uint32_t held = ev.at - pressAt;
-      if(consumeTouch) { consumeTouch=false; } else if (held >= 15 && held <= 4000 && millis() > 2500) {
+      if(consumeTouch) { consumeTouch=false; panelhealth::noteTouchIgnored(health); }
+      else if (held >= 15 && held <= 4000 && millis() > 2500) {
+        bool hitButton = false;
         for (auto& b : buttons)
           if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) {
+            hitButton = true;
+            panelhealth::noteTouchHit(health);
             tapX = sx - b.ox; tapY = sy;
             lastPressedRect = {b.x, b.y, b.w, b.h}; lastPressedAt = millis();
             Tab before = tab;
@@ -2526,6 +2595,9 @@ void loop() {
               showFeedbackNow();
             break;
           }
+        if (!hitButton) panelhealth::noteTouchMiss(health);
+      } else {
+        panelhealth::noteTouchIgnored(health);   // fantasma do boot ou curto demais
       }
     }
   }
@@ -2649,7 +2721,7 @@ void loop() {
     // Sem NTP ainda: acerta o relógio pela hora do Pi
     if (time(nullptr) < 1700000000 && D.piTime) { timeval tv = {D.piTime, 0}; settimeofday(&tv, nullptr); }
     if (changed) dirty = true;
-    else skippedRenders++;
+    else panelhealth::noteFrameSkipped(health);
   }
   // Modo offline gracioso: declara só com falha repetida/Wi-Fi caído por
   // 10 s; o selo pede quadro ao aparecer/sumir/trocar de causa e depois só
@@ -2670,6 +2742,19 @@ void loop() {
   if (panelMinuteChanged(nowPi(), lastMinuteBucket)) dirty = true;
   if (toastMsg.length() && millis() - toastAt > 4000) { toastMsg = ""; dirty = true; }
   if (confirmKey.length() && millis() - confirmAt > 5000) { confirmKey = ""; dirty = true; }
+  // Telemetria: Wi-Fi a cada volta (custo mínimo), memória a cada 5 s e
+  // amostra do anel a cada 30 s. Nada disso grava em flash.
+  panelhealth::observeWifi(health, millis(), WiFi.status() == WL_CONNECTED);
+  static uint32_t lastMemorySample = 0;
+  if (millis() - lastMemorySample > 5000) {
+    lastMemorySample = millis();
+    panelhealth::noteMemory(health, ESP.getFreeHeap(),
+                            heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                            ESP.getFreePsram(),
+                            heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    panelhealth::noteSample(health, millis(), ESP.getFreeHeap(), ESP.getFreePsram(),
+                            WiFi.status() == WL_CONNECTED, (uint32_t)netFailCount);
+  }
   if (millis() - lastStatus > 30000) {
     lastStatus = millis();
     Serial.printf("[STATUS] wifi=%d ip=%s sinal=%d dBm pi=%s ok=%d PSRAM livre %u KB\n", (int)WiFi.status(),
@@ -2678,6 +2763,9 @@ void loop() {
   }
   if (g26RestartRequested) { render(); delay(400); ESP.restart(); }
   updateBrightness();
-  if (dirty && !touching) { uint32_t t0 = millis(); render(); lastRenderMs = millis() - t0; }
+  if (dirty && !touching) {
+    uint32_t t0 = millis(); render(); lastRenderMs = millis() - t0;
+    panelhealth::noteFrameDrawn(health, lastRenderMs);
+  }
   delay(5);
 }

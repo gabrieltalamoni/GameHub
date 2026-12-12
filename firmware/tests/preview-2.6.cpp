@@ -145,8 +145,12 @@ void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_ba
 #include "PanelGfx26.h"
 #include "PanelFeedbackDraw.h"
 #include "PanelOffline.h"
+#include "PanelHealth.h"
 #include "PanelOfflineDraw.h"
 static paneloffline::Tracker offlineTracker;
+static panelhealth::Tracker health;
+static uint32_t bootCount=42;
+static volatile uint32_t panelFetchFailCount=0;
 static const gh26font::Font& legacyFont(const lgfx::IFont* f,float size){
   const float px=(f==F_S?20:f==F_M?28:40)*size;
   static const struct{int px;const gh26font::Font* font;} opts[]={{16,&gh26font::r16},{18,&gh26font::r18},{20,&gh26font::r20},{28,&gh26font::r28},{40,&gh26font::r40},{46,&gh26font::b46}};
@@ -350,6 +354,17 @@ int main(int argc,char** argv){
   else if(scene=="equipamentos")tab=T_EQUIP_MENU;
   else if(scene=="cameras")tab=T_CAMERAS;
   else if(scene=="configuracoes")tab=T_PANEL;
+  else if(scene=="configuracoes-diagnostico"){
+    // Telemetria semeada: resumo de diagnóstico nas Configurações.
+    tab=T_PANEL;
+    panelhealth::observe(health,millis()-3*3600*1000-12*60*1000);
+    panelhealth::observe(health,millis());
+    for(int i=0;i<120;i++)panelhealth::noteFrameDrawn(health,170+(i%40));
+    for(int i=0;i<85;i++)panelhealth::noteFrameSkipped(health);
+    for(int i=0;i<37;i++){panelhealth::noteTouchDown(health);panelhealth::noteTouchHit(health);}
+    for(int i=0;i<4;i++){panelhealth::noteTouchDown(health);panelhealth::noteTouchMiss(health);}
+    health.wifiDrops=2;health.wifiReconnects=2;panelFetchFailCount=9;
+  }
   else if(scene=="descanso")idleClock=true;
   else if(scene=="home-pendente"){}   // destaque e selo desenhados apos o render, abaixo
   else if(scene=="personalizado"){D.sceneCurrent="custom";}
@@ -425,6 +440,11 @@ int main(int argc,char** argv){
     for(auto& b:buttons)if(b.w==152&&b.h==50)b.fn();   // Voltar
     if(lightDetailId.length()){std::cerr<<"voltar nao fechou o detalhe\n";bad++;}
     drawLightsSim();
+  }
+  if(scene=="configuracoes-diagnostico"){
+    if(health.framesDrawn!=120||panelhealth::renderAvgMs(health)==0){
+      std::cerr<<"telemetria semeada nao entrou\n";bad++;}
+    if(buttons.empty()){std::cerr<<"configuracoes sem botoes\n";bad++;}
   }
   if(scene=="home-offline-selo"){
     char buf[96];paneloffline::label(offlineTracker,millis(),buf,sizeof(buf));
