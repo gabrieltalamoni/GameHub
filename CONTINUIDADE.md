@@ -839,3 +839,11 @@ Sem push nesta etapa; o dono importa o bundle e faz o push da correção.
 ## Bluetooth Manager 2.0 — branch de desenvolvimento em 09/12/2026
 
 Base f1b03aa. Coordenação por identidade física, fila com notificação entre loops, três modos, métricas e diagnóstico em Servidor. Configuração, comparativo simulado, limitações elétricas, procedimento de instalação e retorno em [BLUETOOTH-MANAGER.md](BLUETOOTH-MANAGER.md). Publicação na branch feature/bluetooth-manager-v2. A instalação e os testes com equipamentos aguardam autorização e verificação da alimentação.
+
+## 12/12/2026 — Persona 2.7.0 e Bluetooth Manager reintegrado
+
+A master recebeu o Bluetooth Manager 2.0 em 737f1e7 sobre o Persona do PR 9. O Raspberry em 192.168.3.107 executa o servidor 2.7.0 com a fila de luzes assíncrona e um adaptador em compatibilidade. Diagnóstico e saúde verificados, subtensão 0x50005 presente. Evitar atribuir estabilidade elétrica à mudança de software. Testes isolados do servidor na integração BLE, 332 executados com um ignorado. Backups de código no Pi em /var/backups/gamehub-persona-20261212-195715.tgz (antes do BLE) e /var/backups/gamehub-persona-20261212-200541.tgz (antes do site 2.7). Para voltar, parar gamehub, restaurar os arquivos correspondentes de /opt/gamehub do arquivo escolhido e iniciar gamehub. Dados privados em /var/lib/gamehub.
+
+Site Persona validado na aba Servidor em 390 e 1366 px. App Windows substituído em Desktop/Gamehub/windows/dist/GameHub.exe e reaberto na bandeja, PC online e 34 testes aprovados. Backup GameHub-anterior-persona-20261212.exe na pasta work deste chat. Para reverter, sair pelo ícone de bandeja, restaurar a cópia no mesmo destino e executar com --tray.
+
+Guition 9bdbd84 compilada como 2.7.0, SHA-256 d1a1786a84506eb1ecc639d97b7409c9f0214bdc3a14246d1182c26baba722d2, 2569840 bytes. Câmeras 992×558 sem redução, paginação de luzes e componentes Persona para as páginas internas ainda escaladas. Comparação de 42 imagens aprovada após revisão das duas referências alteradas. OTA pendente, painel em app0 com janela fechada. Conferir partição novamente antes do envio. Teste físico dos novos controles pendente.
