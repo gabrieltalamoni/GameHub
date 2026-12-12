@@ -304,6 +304,27 @@ def api_display_scenes_post():
     return jsonify(ok=True, scenes_config=scenes_doc)
 
 
+@app.route("/api/display/scenes/widgets", methods=["POST"])
+def api_display_scenes_widgets():
+    """Salvar widgets editados na Guition, com trava de revisão (409)."""
+    global scenes_doc
+    data = request.get_json(force=True) or {}
+    target = data.get("target", "guition")
+    with store.lock:
+        status, error, updated = display_scenes.update_widgets(
+            scenes_doc, target, str(data.get("scene") or ""),
+            data.get("widgets"), data.get("base_revision"))
+        if status == "conflict":
+            return jsonify(ok=False, error=error, revision=scenes_doc["revision"],
+                           display=display_scenes.panel_block(scenes_doc, target)), 409
+        if status != "ok":
+            return jsonify(ok=False, error=error), 400
+        scenes_doc = updated
+        display_scenes.save(scenes_doc)
+    return jsonify(ok=True, message="Widgets salvos.", revision=scenes_doc["revision"],
+                   display=display_scenes.panel_block(scenes_doc, target))
+
+
 @app.route("/api/display/select", methods=["POST"])
 def api_display_select():
     global scenes_doc

@@ -16,6 +16,7 @@
 #include "PanelDirty.h"
 #include "PanelFeedback.h"
 #include "PanelBrightness.h"
+#include "PanelCustomEdit.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -344,9 +345,14 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.scenesRev = scenes["revision"] | 0u;
   p.sceneCurrent = scenes["current"] | ""; p.sceneDefault = scenes["default"] | "";
   p.sceneMode = scenes["mode"] | "auto";
-  for (JsonObject item : scenes["scenes"].as<JsonArray>())
-    p.scenes.push_back({item["id"] | "", item["name"] | "", item["layout"] | "", item["enabled"] | false,
-                        item["brightness"].isNull() ? -1 : (item["brightness"] | -1)});
+  for (JsonObject item : scenes["scenes"].as<JsonArray>()) {
+    SceneItem scene{item["id"] | "", item["name"] | "", item["layout"] | "", item["enabled"] | false,
+                    item["brightness"].isNull() ? -1 : (item["brightness"] | -1), {}};
+    for (JsonObject w : item["widgets"].as<JsonArray>())
+      scene.widgets.push_back({w["id"] | "", w["widget"] | "", w["col"] | 0, w["row"] | 0,
+                               w["w"] | 4, w["h"] | 2});
+    p.scenes.push_back(scene);
+  }
   p.piRebootReady = doc["system"]["can_reboot"] | false; p.piRebootPending = doc["system"]["pending"] | false;
   p.piToken = doc["system"]["token"] | ""; p.piError = doc["system"]["error"] | "";
   JsonObject metrics = pc["metrics"];
@@ -422,6 +428,7 @@ static std::vector<ImgBytes> imgReady;      // baixadas, esperando a tela decodi
 static volatile bool fetchNow = true;
 static volatile bool commandBusy = false;
 static String commandFeedback;
+static volatile int customSaveResult = 0;  // widgets: 1 salvo, 2 conflito de revisão, 3 recusado
 static String activeConsoleJob;
 static String activeJobStatusPath = "/api/consoles/jobs/";
 static uint32_t consoleJobStarted = 0, lastConsoleJobPoll = 0;
@@ -586,6 +593,14 @@ static bool httpPost(const String& path, const String& body) {
   String reply = code > 0 ? http.getString() : "";
   http.end();
   if (code != 200) {
+    if (path == "/api/display/scenes/widgets") {
+      // 409 = o Pi mudou desde a leitura: nada foi sobrescrito. A tela fecha
+      // a edição ao consumir o retorno e recarrega na próxima leitura.
+      customSaveResult = code == 409 ? 2 : 3;
+      feedback(code == 409 ? "A cena mudou no Pi. Edição fechada para recarregar; tente de novo."
+                           : "O Pi recusou os widgets. Nada foi salvo.");
+      return false;
+    }
     if (path == "/api/pc/monitors" && reply.length()) {
       JsonDocument failure;
       if (!deserializeJson(failure,reply) && failure["message"].is<const char*>()) {
@@ -635,6 +650,7 @@ static bool httpPost(const String& path, const String& body) {
     }
   }
   if (!ok && !message.length()) message = "O servidor recusou o comando.";
+  if (path == "/api/display/scenes/widgets") customSaveResult = ok ? 1 : 3;
   if (message.length()) feedback(message);
   return ok;
 }
@@ -2129,7 +2145,7 @@ static void render() {
       // cenas desenham a própria tela e mantêm menu lateral, cabeçalho e rodapé.
       String layout = sceneLayoutNow();
       if (layout == "spatial" || layout == "ambient") { sceneTitleOverride = ""; drawHome26(); }
-      else { sceneTitleOverride = sceneTitleFor(layout); drawSceneLayout(); drawScenes26(); }
+      else { sceneTitleOverride = sceneTitleFor(layout); drawSceneLayout(); if (!customEdit.active) drawScenes26(); }
     }
   } else if (pageReady) {
     // Página antiga desenhada no sprite próprio e colada à direita do menu.
@@ -2470,6 +2486,13 @@ void loop() {
   message = commandFeedback;
   commandFeedback = "";
   xSemaphoreGive(dataMutex);
+  if (customSaveResult) {
+    // Salvar widgets terminou (ok, conflito ou recusa): fecha a edição. Em
+    // conflito a composição nova já vem na próxima leitura do Pi.
+    customSaveResult = 0;
+    panelcustom::cancel(customEdit);
+    dirty = true;
+  }
   if (message.length()) {
     // Retorno final encerra o selo; avisos durante a operação (job iniciado,
     // toque repetido barrado) mantêm, pois o comando continua em andamento.

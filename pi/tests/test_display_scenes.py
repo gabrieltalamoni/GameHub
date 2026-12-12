@@ -183,11 +183,57 @@ class PanelBlockTests(unittest.TestCase):
         self.assertEqual(block["current"], "spatial")
         self.assertEqual(len(block["scenes"]), 8)
         self.assertEqual(set(block["scenes"][0]),
-                         {"id", "name", "layout", "enabled", "brightness"})
+                         {"id", "name", "layout", "enabled", "brightness", "widgets"})
+        # Widgets só no Personalizado: a Guition desenha/edita a composição.
+        by_id = {s["id"]: s for s in block["scenes"]}
+        self.assertEqual(by_id["spatial"]["widgets"], [])
+        self.assertEqual([w["widget"] for w in by_id["custom"]["widgets"]],
+                         ["clock", "weather", "power_now", "windows", "light_consoles"])
         # A Guition aplica o brilho da cena atual no backlight.
         by_id = {s["id"]: s for s in block["scenes"]}
         self.assertEqual(by_id["spatial"]["brightness"], 80)
         self.assertEqual(by_id["ambient"]["brightness"], 35)
+
+
+class UpdateWidgetsTests(unittest.TestCase):
+    def widgets(self):
+        return [{"id": "relogio", "widget": "clock", "col": 0, "row": 0, "w": 6, "h": 2},
+                {"id": "consumo", "widget": "energy_today", "col": 6, "row": 0, "w": 6, "h": 2}]
+
+    def test_salva_e_sobe_revisao(self):
+        doc = ds.default_config()
+        status, error, out = ds.update_widgets(doc, "guition", "custom", self.widgets(), doc["revision"])
+        self.assertEqual((status, error), ("ok", ""))
+        self.assertEqual(out["revision"], doc["revision"] + 1)
+        custom = [s for s in out["targets"]["guition"]["scenes"] if s["id"] == "custom"][0]
+        self.assertEqual(custom["widgets"], self.widgets())
+        # Documento original intacto e resultado continua válido.
+        self.assertNotEqual(doc["targets"]["guition"]["scenes"][-1]["widgets"], self.widgets())
+        self.assertTrue(ds.validate(out)[0])
+
+    def test_conflito_de_revisao_nao_sobrescreve(self):
+        doc = ds.default_config()
+        status, error, out = ds.update_widgets(doc, "guition", "custom", self.widgets(), doc["revision"] - 1)
+        self.assertEqual(status, "conflict")
+        self.assertIs(out, doc)
+
+    def test_sobreposicao_e_fora_da_grade_recusados(self):
+        doc = ds.default_config()
+        bad = self.widgets(); bad[1].update(col=0)
+        status, error, _ = ds.update_widgets(doc, "guition", "custom", bad, doc["revision"])
+        self.assertEqual(status, "invalid"); self.assertIn("sobrepõe", error)
+        bad = self.widgets(); bad[0].update(col=10, w=4)
+        status, error, _ = ds.update_widgets(doc, "guition", "custom", bad, doc["revision"])
+        self.assertEqual(status, "invalid"); self.assertIn("sai da grade", error)
+
+    def test_so_personalizado_e_ao_menos_um(self):
+        doc = ds.default_config()
+        status, _, _ = ds.update_widgets(doc, "guition", "spatial", self.widgets(), doc["revision"])
+        self.assertEqual(status, "invalid")
+        status, _, _ = ds.update_widgets(doc, "guition", "custom", [], doc["revision"])
+        self.assertEqual(status, "invalid")
+        status, _, _ = ds.update_widgets(doc, "guition", "custom", self.widgets(), "x")
+        self.assertEqual(status, "invalid")
 
 
 if __name__ == "__main__":

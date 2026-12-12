@@ -251,7 +251,19 @@ Implementação da especificação de oito layouts, sobre o código real e sem t
 
 **Pendências**
 
-- Widgets do Personalizado ainda não são editáveis na placa; a composição vem do Pi.
+- Widgets do Personalizado editáveis na placa (item 4 das melhorias, branch
+  `tonim/guition-redesenho-parcial`, sem OTA nem confirmação física): o Pi
+  publica a composição no bloco `display_scenes` do `/api/panel` e a Guition
+  desenha os widgets da grade 12×4 (sem widgets publicados vale a tela fixa
+  anterior). Botão Editar abre cópia local (`PanelCustomEdit.h`): selecionar,
+  mover, redimensionar, trocar o tipo, adicionar e remover, sempre sem
+  sobreposição; Cancelar descarta e só Salvar envia
+  `POST /api/display/scenes/widgets` com a revisão base. Se o Pi mudou desde
+  a leitura, responde 409, nada é sobrescrito e a edição fecha para
+  recarregar. Validado por testes de host, testes do Pi e simulador 2.6
+  (cenários `personalizado` e `personalizado-editar`); arduino-cli
+  indisponível no ambiente de desenvolvimento, compilação do firmware e
+  toque físico pendentes.
 - Brilho de cena é configurável no documento, mas o firmware ainda não aplica backlight por cena.
 
 ---

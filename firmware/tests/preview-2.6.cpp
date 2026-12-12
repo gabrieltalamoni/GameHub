@@ -122,7 +122,9 @@ String confirmKey;uint32_t confirmAt=0,mockMillis=200000;
 int tapX=0;
 uint32_t millis(){return mockMillis;}
 long nowPi(){return 1796226120L;}
+#if !defined(__linux__)  // no Linux a libc ja tem localtime_r
 static inline struct tm* localtime_r(const time_t* t,struct tm* out){const struct tm* g=gmtime(t);if(!g)return nullptr;*out=*g;return out;}
+#endif
 String hhmm(long){return "09:54";}
 String ago(long){return "há 57 min";}
 String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,(double)f);String s(buf);s.replace(".",",");return s;}
@@ -197,6 +199,7 @@ static uint8_t* g26AllocMem(size_t n){return (uint8_t*)malloc(n);}
 static void g26FreeMem(uint8_t* p){free(p);}
 static size_t g26FreeMemBytes(){return 24u*1024u*1024u;}
 #include "PanelHome26.h"
+#include "PanelScenes26.h"
 
 static G26Map frameMap,pageMap;
 
@@ -230,7 +233,7 @@ static void render(){
   cv->fillScreen(G6_BG);
   bool full=tab==T_HOME||tab==T_CASA_MENU||tab==T_EQUIP_MENU;
   if(!D.ok){g26Text("Conectando ao Raspberry Pi...",670,H/2,F26_R28,G6_DIM,1100,middle_center);}
-  else if(full){if(tab==T_CASA_MENU)drawCasaMenu26();else if(tab==T_EQUIP_MENU)drawEquipMenu26();else drawHome26();}
+  else if(full){if(tab==T_CASA_MENU)drawCasaMenu26();else if(tab==T_EQUIP_MENU)drawEquipMenu26();else if(customEdit.active){sceneTitleOverride="Editar widgets";drawCustomEditor();}else if(sceneLayoutNow()=="custom"){sceneTitleOverride="Minha cena";drawCustom();}else drawHome26();}
   else{
     pageCanvas.fillScreen(G6_BG);cv=&pageCanvas;W=PAGE_W;g26Use(pageMap);size_t first=buttons.size();
     if(tab==T_CAMERAS)drawCameras();else if(tab==T_PANEL)drawPanelControl();
@@ -259,6 +262,11 @@ static void baseData(){
   D.tvConnected=true;D.tvOn=false;
   D.consoleApi=true;Console ps,xb;ps.id="ps5";ps.power="unknown";ps.at=nowPi()-5;xb.id="xbox";xb.power="standby";xb.at=ps.at;xb.canWake=true;D.consoles={ps,xb};
   D.shutdownApi=D.shutdownCanStart=true;D.cameraConfigured=true;D.cameraChannels={1,5,7,8};
+  D.scenesOk=true;D.scenesRev=7;D.sceneCurrent="spatial";D.sceneDefault="spatial";D.sceneMode="auto";
+  D.scenes={{"spatial","Spatial","spatial",true,80,{}},{"custom","Personalizado","custom",true,80,
+    {{"relogio","clock",0,0,4,2},{"clima","weather",4,0,4,2},{"consumo","power_now",8,0,4,2},
+     {"janelas","windows",0,2,6,2},{"luzes","light_consoles",6,2,6,2}}}};
+  panelcustom::cancel(customEdit);
   tab=T_HOME;idleClock=false;confirmKey="";toastMsg="";
 }
 
@@ -292,6 +300,16 @@ int main(int argc,char** argv){
   else if(scene=="configuracoes")tab=T_PANEL;
   else if(scene=="descanso")idleClock=true;
   else if(scene=="home-pendente"){}   // destaque e selo desenhados apos o render, abaixo
+  else if(scene=="personalizado"){D.sceneCurrent="custom";}
+  else if(scene=="personalizado-editar"){
+    D.sceneCurrent="custom";
+    panelcustom::Box boxes[5]={};
+    const SceneItem* item=customSceneItem();
+    int n=0;for(const auto&w:item->widgets){auto&b=boxes[n++];snprintf(b.id,sizeof(b.id),"%s",w.id.c_str());
+      snprintf(b.kind,sizeof(b.kind),"%s",w.kind.c_str());b.col=w.col;b.row=w.row;b.w=w.w;b.h=w.h;}
+    if(!panelcustom::begin(customEdit,item->id.c_str(),D.scenesRev,boxes,n)){std::cerr<<"edicao nao abriu\n";return 2;}
+    panelcustom::select(customEdit,2);panelcustom::cycleKind(customEdit,1);  // consumo -> energia hoje, nao salvo
+  }
   else if(scene!="home"){std::cerr<<"cenario desconhecido\n";return 2;}
   render();
   if(scene=="home-pendente"){
@@ -313,6 +331,20 @@ int main(int argc,char** argv){
     if(!sent.empty()){std::cerr<<"Desligar tudo enviou com um toque\n";bad++;}
     for(auto& b:buttons)if(b.x==1040&&b.y==674)b.fn();
     if(sent.size()!=1||sent[0].path!="/api/shutdown/jobs"){std::cerr<<"Desligar tudo não confirmou no segundo toque\n";bad++;}
+  }
+  if(scene=="personalizado-editar"){
+    sent.clear();
+    for(auto&b:buttons)if(b.x==736&&b.y==600)b.fn();  // Cancelar
+    if(!sent.empty()||customEdit.active){std::cerr<<"cancelar enviou ou nao fechou\n";bad++;}
+    // Reabre e salva: um unico POST com a revisao base da leitura.
+    render();
+    for(auto&b:buttons)if(b.x==1096&&b.y==97)b.fn();  // Editar
+    if(!customEdit.active){std::cerr<<"botao Editar nao abriu\n";bad++;}
+    panelcustom::cycleKind(customEdit,1);render();
+    for(auto&b:buttons)if(b.x==992&&b.y==600)b.fn();  // Salvar
+    if(sent.size()!=1||sent[0].path!="/api/display/scenes/widgets"||
+       sent[0].body.indexOf("\"base_revision\":7")<0){
+      std::cerr<<"salvar nao enviou a composicao com revisao base\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;
