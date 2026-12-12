@@ -197,8 +197,10 @@ static void g2Sensors(const Temp*& outside,const Temp*& second) {
   if(secondCount!=1)second=nullptr;
 }
 static bool g2WeatherFresh() {
+  // Clima em cache: vale por 1 h do carimbo mesmo com o Pi fora do ar
+  // (o selo offline e o "Atualizado há X" dizem que é cache).
   long now=nowPi();
-  return g2Fresh()&&D.wOk&&D.wAt>0&&now>=D.wAt&&now-D.wAt<3600&&isfinite(D.wTemp);
+  return D.wOk&&D.wAt>0&&now>=D.wAt&&now-D.wAt<3600&&isfinite(D.wTemp);
 }
 static String g2TvSource() {
   if(!g2Fresh()||!D.tvConnected||!D.tvPowerKnown||!D.tvOn)return "Entrada indisponível";

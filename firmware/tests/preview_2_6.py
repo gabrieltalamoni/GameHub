@@ -26,7 +26,7 @@ OUT = TESTS / "preview-2.6"
 JSON_LIB = Path.home() / "Documents" / "Arduino" / "libraries" / "ArduinoJson" / "src"
 SCENES = ["home", "home-apagada", "home-acesa", "home-offline", "home-indisponivel", "home-confirmar",
           "casa", "equipamentos", "cameras", "configuracoes", "descanso",
-          "personalizado", "personalizado-editar", "iluminacao-7"]
+          "personalizado", "personalizado-editar", "iluminacao-7", "home-offline-selo"]
 
 
 def run(cmd, **kw):

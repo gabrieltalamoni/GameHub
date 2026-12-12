@@ -144,6 +144,9 @@ void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_ba
 #include "assets/GH25Icons.h"
 #include "PanelGfx26.h"
 #include "PanelFeedbackDraw.h"
+#include "PanelOffline.h"
+#include "PanelOfflineDraw.h"
+static paneloffline::Tracker offlineTracker;
 static const gh26font::Font& legacyFont(const lgfx::IFont* f,float size){
   const float px=(f==F_S?20:f==F_M?28:40)*size;
   static const struct{int px;const gh26font::Font* font;} opts[]={{16,&gh26font::r16},{18,&gh26font::r18},{20,&gh26font::r20},{28,&gh26font::r28},{40,&gh26font::r40},{46,&gh26font::b46}};
@@ -259,7 +262,7 @@ static int checkGeometry(const char* name){
 // Réplica do render() 2.6 do Painel.ino para as páginas disponíveis no host.
 static void render(){
   buttons.clear();g26Use(frameMap);
-  if(idleClock){drawIdleClock26();return;}
+  if(idleClock){drawIdleClock26();paneloffline::drawBadge26(offlineTracker,millis());return;}
   cv->fillScreen(G6_BG);
   bool full=tab==T_HOME||tab==T_CASA_MENU||tab==T_EQUIP_MENU;
   if(!D.ok){g26Text("Conectando ao Raspberry Pi...",670,H/2,F26_R28,G6_DIM,1100,middle_center);}
@@ -274,6 +277,7 @@ static void render(){
   drawSidebar26();drawHeader26();
   if(D.ok&&tab==T_PANEL){g26Fill(G6_PAGE_X+1,640,SCREEN_W-G6_PAGE_X-1,76,G6_BG);drawAssetStatus26(98,646,830);
     g26Round(944,656,312,44,8,G6_SURF);g26Text("Voltar à interface 2.5",1100,678,F26_M18,G6_TEXT,296,middle_center);addButton(944,656,312,44,[](){});}
+  paneloffline::drawBadge26(offlineTracker,millis());
   if(toastMsg.length()){int tw=min(760,max(360,g26Width(F26_M22,toastMsg)+60)),tx=(W-tw)/2,ty=H-92;
     g26Round(tx,ty,tw,60,12,0x17191Au,245);g26Stroke(tx,ty,tw,60,12,2,G6_LIME);g26Text(toastMsg,W/2,ty+30,F26_M22,C_TEXT,tw-40,middle_center);}
 }
@@ -330,6 +334,13 @@ int main(int argc,char** argv){
     D.cobOn=true;D.cobBri=100;D.ceilingOn=true;D.ceilingBri=100;D.wsBri=100;D.tvOn=true;D.tvActiveInput="HDMI 1";
   } else if(scene=="home-offline"){
     D.gotAt=millis()-60000;D.motionName="Escada do andar de cima com nome bem longo";
+  } else if(scene=="home-offline-selo"){
+    // Pi caiu há 7 min: última tela em cache, selo no rodapé, comandos
+    // indisponíveis (interruptores desconhecidos) e navegação livre.
+    D.gotAt=millis()-7*60000;netOk=false;
+    paneloffline::noteSuccess(offlineTracker,D.gotAt);
+    paneloffline::observe(offlineTracker,millis()-60000,true,1);
+    paneloffline::observe(offlineTracker,millis(),true,2);
   } else if(scene=="home-indisponivel"){
     D.homeFresh=false;D.temps.clear();D.plugs.clear();D.tvConnected=false;D.pcOnline=false;D.pcMetricsFresh=false;
     D.energyTodayHasData=false;D.consoleApi=false;D.shutdownCanStart=false;D.wOk=false;D.ceilingConfigured=false;
@@ -414,6 +425,15 @@ int main(int argc,char** argv){
     for(auto& b:buttons)if(b.w==152&&b.h==50)b.fn();   // Voltar
     if(lightDetailId.length()){std::cerr<<"voltar nao fechou o detalhe\n";bad++;}
     drawLightsSim();
+  }
+  if(scene=="home-offline-selo"){
+    char buf[96];paneloffline::label(offlineTracker,millis(),buf,sizeof(buf));
+    if(!offlineTracker.offline||std::string(buf)!="Sem conexão com o Pi há 7 min · dados em cache"){
+      std::cerr<<"selo offline errado: "<<buf<<"\n";bad++;}
+    if(paneloffline::commandsAllowed(offlineTracker,true,netOk,D.gotAt,millis())){
+      std::cerr<<"offline liberou comando\n";bad++;}
+    if(panellights::knownOf(D.lights[0])){std::cerr<<"luz em cache pareceu conhecida\n";bad++;}
+    if(buttons.empty()){std::cerr<<"navegacao sumiu offline\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;

@@ -19,6 +19,7 @@
 #include "PanelSceneEvent.h"
 #include "PanelCustomEdit.h"
 #include "PanelLightGrid.h"
+#include "PanelOffline.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -213,6 +214,8 @@ static PanelData incoming;          // preenchida pela tarefa de rede
 static SemaphoreHandle_t dataMutex;
 static volatile uint32_t dataVer = 0;
 static volatile bool netOk = false;
+static volatile int netFailCount = 0;   // falhas seguidas de /api/panel (tarefa de rede)
+static paneloffline::Tracker offlineTracker;   // modo offline gracioso (só a tarefa da tela)
 static String netErr = "Conectando ao Raspberry Pi...";
 
 static long nowPi() {   // hora do Pi, andando com o relógio da placa
@@ -516,8 +519,13 @@ static void feedback(const String& message) {
 }
 
 static bool sendCommand(const String& path, const String& body) {
-  if (WiFi.status() != WL_CONNECTED || !netOk || millis() - D.gotAt > 15000) {
-    feedback("Sem conexão atual com o Pi. O comando não foi guardado.");
+  // Offline gracioso: estado em cache não comanda nada; o comando não é
+  // guardado para depois (a casa pode ter mudado quando o Pi voltar).
+  if (!paneloffline::commandsAllowed(offlineTracker, WiFi.status() == WL_CONNECTED,
+                                     netOk, D.gotAt, millis())) {
+    feedback(offlineTracker.cause == paneloffline::Cause::Wifi
+                 ? "Sem Wi-Fi. O comando não foi guardado."
+                 : "Sem conexão atual com o Pi. O comando não foi guardado.");
     return false;
   }
   xSemaphoreTake(dataMutex, portMAX_DELAY);
@@ -790,7 +798,7 @@ static void netTask(void*) {
       String body;
       PanelData p;
       if (httpGet("/api/panel", body) && parsePanel(body, p)) {
-        fails = 0;
+        fails = 0; netFailCount = 0;
         xSemaphoreTake(dataMutex, portMAX_DELAY);
         incoming = std::move(p);
         dataVer++;
@@ -800,8 +808,8 @@ static void netTask(void*) {
         }
         netOk = true;
       } else {
-        fails++;
-        if (fails >= 2) netOk = false;
+        fails++; netFailCount = fails;
+        if (fails >= paneloffline::FAILS_TO_OFFLINE) netOk = false;
         netErr = "Servidor não respondeu (" + cfgS.piIp + ")";
       }
     }
@@ -839,6 +847,7 @@ static bool pageReady = false;
 #include "assets/GH25Icons.h"
 #include "PanelGfx26.h"
 #include "PanelFeedbackDraw.h"
+#include "PanelOfflineDraw.h"
 static G26Map frameMap, pageMap;
 
 static uint32_t lastPresentMs = 0;
@@ -2102,7 +2111,7 @@ static void setUi26(bool on) {
 
 // Interface 2.5 preservada como retorno (Configurações -> Voltar à interface 2.5).
 static void render25() {
-  if(idleClock) { drawIdleClock(); present(); dirty=false; return; }
+  if(idleClock) { drawIdleClock(); if (!apMode) paneloffline::drawBadge25(offlineTracker, millis()); present(); dirty=false; return; }
   if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;
   if(g2FullScreen(tab))cv->fillScreen(G2_BG);
   else for (int y = 0; y < H; y += 4) cv->fillRect(0, y, W, 4, mix(0x111A36u, 0x070A14u, (float)y / H));
@@ -2111,8 +2120,14 @@ static void render25() {
     text("Configure o painel pelo celular", W / 2, 220, F_L, C_TEXT, 0, top_center);
     text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", W / 2, 320, F_M, C_DIM, 0, top_center);
     text("2. Abra  http://192.168.4.1  e preencha a rede e o endereço do Pi", W / 2, 370, F_M, C_DIM, 0, top_center);
-  } else if (!D.ok) {
+  } else if (!D.ok && tab != T_PANEL) {
+    // Nunca conectou: tela de erro, mas Configurações (menu) continua
+    // alcançável para OTA/brilho sem depender do Pi.
     text(netErr, W / 2, H / 2, F_M, C_DIM, W - 100, middle_center);
+  } else if (!D.ok) {
+    drawLegacyPage();   // Configurações sem Pi: OTA pela tela e relógio
+    drawButton(W - PAD - 300, TOP_H + 14, 300, 52, "Usar interface 2.6", C_ACCENT, C_TEXT,
+               [](){ setUi26(true); }, F_S);
   } else {
     if (tab == T_HOME || tab == T_JOGOS) drawSceneLayout(); // Jogos não é mais acessível.
     else if (tab == T_CASA_MENU) drawCasaMenuV2();
@@ -2121,6 +2136,7 @@ static void render25() {
     if (tab == T_PANEL) drawButton(W - PAD - 300, TOP_H + 14, 300, 52, "Usar interface 2.6", C_ACCENT, C_TEXT,
                                    [](){ setUi26(true); }, F_S);
   }
+  if (!apMode) paneloffline::drawBadge25(offlineTracker, millis());
   drawToast();
   if (!apMode) drawFeedbackOverlay();   // selo pendente por cima, sem mudar a página
   present();
@@ -2135,13 +2151,24 @@ static void render() {
   sceneTitleOverride = "";
   if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;
   if (!cfgS.ui26) { render25(); return; }
-  if (idleClock) { drawIdleClock26(); present(); dirty = false; return; }
+  if (idleClock) { drawIdleClock26(); if (!apMode) paneloffline::drawBadge26(offlineTracker, millis()); present(); dirty = false; return; }
   cv->fillScreen(G6_BG);
   const bool full = tab == T_HOME || tab == T_JOGOS || tab == T_CASA_MENU || tab == T_EQUIP_MENU;
   if (apMode) {
     g26Text("Configure o painel pelo celular", 670, 260, F26_B46, G6_TEXT, 1100, middle_center);
     g26Text("1. Conecte o celular na rede Wi-Fi  GameHub-Painel", 670, 360, F26_R28, G6_DIM, 1100, middle_center);
     g26Text("2. Abra  http://192.168.4.1  e preencha a rede e o endereço do Pi", 670, 410, F26_R28, G6_DIM, 1100, middle_center);
+  } else if (!D.ok && tab == T_PANEL && pageReady) {
+    // Nunca conectou, mas Configurações abre mesmo assim: OTA pela tela,
+    // relógio e retorno à 2.5 não dependem do Pi.
+    pageCanvas.fillScreen(G6_BG);
+    cv = &pageCanvas; W = PAGE_W; g26Use(pageMap);
+    size_t first = buttons.size();
+    drawLegacyPage();
+    cv = &frame; W = SCREEN_W; g26Use(frameMap);
+    pageCanvas.pushSprite(&frame, G6_PAGE_X, 0);
+    for (size_t i = first; i < buttons.size(); i++) { buttons[i].x += G6_PAGE_X; buttons[i].ox = G6_PAGE_X; }
+    g26Fill(G6_PAGE_X, 0, SCREEN_W - G6_PAGE_X, 76, G6_BG);
   } else if (!D.ok) {
     // Sem servidor o painel não desenha a página, mas a atualização OTA precisa
     // continuar alcançável: senão o painel fica sem saída quando o Pi cai.
@@ -2186,7 +2213,7 @@ static void render() {
   }
   drawSidebar26();
   if (!apMode) drawHeader26();
-  if (!apMode && D.ok && tab == T_PANEL) {
+  if (!apMode && tab == T_PANEL) {
     g26Fill(G6_PAGE_X + 1, 640, SCREEN_W - G6_PAGE_X - 1, 76, G6_BG);
     drawAssetStatus26(98, 646, 830);
     bool asking = confirmKey == "ui25" && millis() - confirmAt < 5000;
@@ -2197,6 +2224,7 @@ static void render() {
       setUi26(false);
     });
   }
+  if (!apMode) paneloffline::drawBadge26(offlineTracker, millis());
   drawToast();
   if (!apMode) drawFeedbackOverlay();   // selo pendente por cima, sem mudar a página
   present();
@@ -2616,11 +2644,24 @@ void loop() {
     bool changed = !D.ok || incoming.signature != D.signature;
     D = incoming;
     seenVer = dataVer;
+    paneloffline::noteSuccess(offlineTracker, D.gotAt);   // reconectou: selo some já
     xSemaphoreGive(dataMutex);
     // Sem NTP ainda: acerta o relógio pela hora do Pi
     if (time(nullptr) < 1700000000 && D.piTime) { timeval tv = {D.piTime, 0}; settimeofday(&tv, nullptr); }
     if (changed) dirty = true;
     else skippedRenders++;
+  }
+  // Modo offline gracioso: declara só com falha repetida/Wi-Fi caído por
+  // 10 s; o selo pede quadro ao aparecer/sumir/trocar de causa e depois só
+  // quando o minuto do "há X min" vira (junto do quadro do relógio).
+  if (!apMode) {
+    if (paneloffline::observe(offlineTracker, millis(),
+                              WiFi.status() == WL_CONNECTED, netFailCount))
+      dirty = true;
+    static int lastBadgeMinute = -1;
+    int badgeMinute = offlineTracker.offline
+                          ? paneloffline::offlineMinutes(offlineTracker, millis()) : -1;
+    if (badgeMinute != lastBadgeMinute) { lastBadgeMinute = badgeMinute; dirty = true; }
   }
   processImages();
   // Relógio HH:MM e "há X min" só mudam no minuto: um quadro por minuto

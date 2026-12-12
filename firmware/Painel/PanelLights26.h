@@ -25,7 +25,10 @@ inline panellightgrid::Caps capsOf(const LightItem& it) {
   return {it.canPower, it.canBri, it.canColor, it.canEffects};
 }
 inline bool knownOf(const LightItem& it) {
-  return panellightgrid::known(it.configured, it.ok);
+  // Sem leitura fresca do Pi (offline), o estado em cache é desconhecido:
+  // interruptor vira "?" e nada é comandado.
+  return panellightgrid::known(it.configured, it.ok) && netOk &&
+         millis() - D.gotAt < 15000;
 }
 
 // Corpo do comando existente em /api/lights para esta luz. Fita WS2811 vai

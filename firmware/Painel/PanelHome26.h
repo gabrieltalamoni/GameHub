@@ -430,7 +430,7 @@ static void drawInfoStrip26() {
   }
   int wx = 335;
   g26Icon(weather ? g6WeatherIcon(D.wText) : gh26icon::cloud_40, wx + 32, 621, weather ? G6_TEXT : G6_GRAY);
-  g26Text(weather ? D.wText : String("Clima internet"), wx + 62, 589, F26_M18, G6_TEXT, 128);
+  g26Text(weather ? (fresh ? D.wText : D.wText + " · cache") : String("Clima internet"), wx + 62, 589, F26_M18, G6_TEXT, 128);
   if (weather) {
     int tw = g26Text(num(D.wTemp, 0) + "°", wx + 62, 611, F26_B30, G6_TEXT, 70);
     g26Text(mm.length() ? mm : String("mín/máx --"), wx + 68 + tw, 628, F26_R16, G6_DIM, 190 - 74 - tw, middle_left);
