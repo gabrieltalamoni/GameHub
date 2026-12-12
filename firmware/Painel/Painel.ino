@@ -21,6 +21,7 @@
 #include "PanelLightGrid.h"
 #include "PanelOffline.h"
 #include "PanelHealth.h"
+#include "PanelAssetUpdate.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -467,6 +468,14 @@ static volatile bool commandBusy = false;
 static String commandFeedback;
 static volatile int customSaveResult = 0;  // widgets: 1 salvo, 2 conflito de revisão, 3 recusado
 static String activeConsoleJob;
+// Atualização da arte do cartão em duas fases (PanelAssetUpdateIo.h, incluído
+// depois da biblioteca 2.6): estado visível nas Configurações e no status.
+static panelasset::Machine assetUpdate;
+static volatile bool assetUpdateRequested = false;
+static void requestAssetUpdate();
+static void restartForAssetApply();
+static bool assetUpdateDownload();
+static void assetUpdateBootApply();
 static String activeJobStatusPath = "/api/consoles/jobs/";
 static uint32_t consoleJobStarted = 0, lastConsoleJobPoll = 0;
 
@@ -748,6 +757,15 @@ static void commandTask(void*) {
       }
       xSemaphoreGive(dataMutex);
       delay(500); continue;
+    }
+    // Atualização da arte pedida no painel: baixa e valida aqui, sem travar
+    // a tela. O cartão só é escrito no próximo boot, antes do Wi-Fi.
+    if (assetUpdateRequested) {
+      assetUpdateRequested = false;
+      assetUpdateDownload();
+      commandBusy = activeConsoleJob.length() > 0;
+      fetchNow = true;
+      continue;
     }
     // 1) comandos pendentes
     Cmd c;
@@ -2090,6 +2108,7 @@ static void g26FreeMem(uint8_t* p) { heap_caps_free(p); }
 static size_t g26FreeMemBytes() { return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM); }
 #include "PanelHome26.h"
 #include "PanelScenes26.h"
+#include "PanelAssetUpdateIo.h"
 
 // Páginas internas existentes (2.5), compartilhadas pelas duas interfaces.
 static void drawLegacyPage() {
@@ -2488,7 +2507,10 @@ void setup() {
   g26Use(frameMap);
   Serial.printf("[2.6] mapa do quadro=%d troca=%d, páginas=%s mapa=%d\n", frameMap.mode, (int)frameMap.swap,
                 pageReady ? "ok" : "sem memória", pageMap.mode);
-  // O cartão é lido aqui, antes do Wi-Fi: o rádio ESP-Hosted usa o mesmo SDMMC.
+  // Arte nova baixada e validada numa sessão anterior é aplicada ao cartão
+  // aqui, antes do Wi-Fi (o rádio ESP-Hosted usa o mesmo SDMMC); depois o
+  // cartão é lido como sempre. Falha mantém a arte atual.
+  assetUpdateBootApply();
   g26LoadAssets();
   Serial.printf("[2.6] %s (%u ms) · PSRAM livre %u KB\n", g26Sd.status.c_str(), (unsigned)g26Sd.loadMs,
                 (unsigned)(ESP.getFreePsram() / 1024));
@@ -2496,7 +2518,7 @@ void setup() {
   dataMutex = xSemaphoreCreateMutex();
   startWifi();
   lastInteractionAt=millis();
-  panelOta.setup(web,[](){return !commandBusy;},[](){dirty=true; if(panelOta.uploading)render();});
+  panelOta.setup(web,[](){return !commandBusy && !panelasset::busy(assetUpdate);},[](){dirty=true; if(panelOta.uploading)render();});
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
@@ -2508,6 +2530,9 @@ void setup() {
              ",\"monitor_left\":" + String(max(0L,(long)ceilf(D.monitorRemaining-(millis()-D.gotAt)/1000.0f))) +
              ",\"assets_ok\":" + String(g26Sd.ok ? "true" : "false") + ",\"assets_status\":" + jsonStr(g26Sd.status) +
              ",\"assets_ms\":" + String(g26Sd.loadMs) + ",\"room_compose_ms\":" + String(g26ComposeMs) +
+             ",\"assets_update\":{\"state\":" + jsonStr(panelasset::stateName(assetUpdate.state)) +
+             ",\"progress\":" + String(panelasset::progressPct(assetUpdate)) +
+             ",\"message\":" + jsonStr(assetUpdate.message) + "}" +
              ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
              ",\"render_ms\":" + String(lastRenderMs) + ",\"skipped_renders\":" + String(health.framesSkipped) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
@@ -2648,7 +2673,7 @@ void loop() {
   // Início e Configurações só redesenham a cada segundo enquanto há comando em andamento;
   // fora disso os dados novos já pedem o quadro. Cada quadro bloqueia a leitura do toque.
   bool tickTab = tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC || tab == T_CAMERAS ||
-                 ((tab == T_HOME || tab == T_PANEL) && (commandBusy || panelOta.active())) ||
+                 ((tab == T_HOME || tab == T_PANEL) && (commandBusy || panelOta.active() || panelasset::busy(assetUpdate))) ||
                  (panelOta.active() && !D.ok);   // contagem regressiva do OTA na tela de erro
   if (tickTab && millis() - lastConsoleTick > 1000) {
     lastConsoleTick = millis(); dirty = true;

@@ -144,5 +144,27 @@ static void drawPanelControl() {
       if(commandBusy)toast("Aguarde a operação atual terminar.");else{panelOta.enable();dirty=true;}
     },F_M);
   }
+  // Arte do microSD pela rede, em duas fases: baixa e valida agora, aplica
+  // no cartão só no próximo boot, antes do Wi-Fi. Dois toques para disparar
+  // e dois para reiniciar; nenhuma rota HTTP dispara isto.
+  if(!panelOta.active() && !panelOta.uploading) {
+    using namespace panelasset;
+    text("Arte do cartão (2.6)",right+26,top+322,F_M,C_TEXT,width-52);
+    String status = assetUpdate.message[0] ? String(assetUpdate.message)
+                    : "Baixa do Pi e aplica ao reiniciar.";
+    if(busy(assetUpdate)) status += " " + String(progressPct(assetUpdate)) + "%";
+    text(status,right+26,top+356,F_S,C_DIM,width-52);
+    if(assetUpdate.state == State::WaitingBoot) {
+      bool asking=confirmKey=="art-apply" && millis()-confirmAt<5000;
+      drawButton(right+26,top+392,width-52,56,asking?"Confirmar reinício?":"Reiniciar para aplicar a arte",
+        asking?C_ALERT:C_ACCENT,C_TEXT,[](){if(confirmed("art-apply"))restartForAssetApply();},F_S);
+    } else if(busy(assetUpdate)) {
+      drawButton(right+26,top+392,width-52,56,"Atualizando a arte…",C_PANEL2,C_FAINT,[](){},F_S);
+    } else {
+      bool asking=confirmKey=="art-update" && millis()-confirmAt<5000;
+      drawButton(right+26,top+392,width-52,56,asking?"Confirmar download da arte?":"Atualizar arte do cartão",
+        asking?C_ALERT:C_PANEL2,C_TEXT,[](){if(confirmed("art-update"))requestAssetUpdate();},F_S);
+    }
+  }
   drawButton(PAD,H-76,W-PAD*2,52,"Ver relógio com clima · entra sozinho após 15 min sem toque",C_PANEL2,C_TEXT,[](){showIdleClock();},F_S);
 }

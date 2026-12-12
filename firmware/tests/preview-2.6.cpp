@@ -188,6 +188,11 @@ void xSemaphoreTake(...){}void xSemaphoreGive(...){}
 struct IpMock{String toString()const{return "192.168.3.108";}};
 struct WifiMock{IpMock localIP()const{return IpMock();}}wifiMock;
 #define WiFi wifiMock
+#include "PanelAssetUpdate.h"
+static panelasset::Machine assetUpdate;
+static volatile bool assetUpdateRequested=false;
+static void requestAssetUpdate(){panelasset::beginDownload(assetUpdate);assetUpdateRequested=true;}
+static void restartForAssetApply(){}
 #include "PanelScreens.h"
 #include "PanelHomeV2.h"
 
@@ -315,6 +320,7 @@ static void baseData(){
     {"ceiling","ceiling","LED do teto",true,true,false,false,35,255,224,160,true,true,false,false},
     {"partylight","partylight","PartyLight",true,true,true,false,70,255,90,0,true,true,true,true}};
   lightPage=0;lightDetailId="";
+  assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
   tab=T_HOME;idleClock=false;confirmKey="";toastMsg="";
 }
@@ -364,6 +370,14 @@ int main(int argc,char** argv){
     for(int i=0;i<37;i++){panelhealth::noteTouchDown(health);panelhealth::noteTouchHit(health);}
     for(int i=0;i<4;i++){panelhealth::noteTouchDown(health);panelhealth::noteTouchMiss(health);}
     health.wifiDrops=2;health.wifiReconnects=2;panelFetchFailCount=9;
+  }
+  else if(scene=="configuracoes-arte"){
+    // Arte nova baixada e validada, esperando o reinício para aplicar.
+    tab=T_PANEL;
+    panelasset::beginDownload(assetUpdate);
+    panelasset::noteDownloaded(assetUpdate,panelasset::packageBytes());
+    panelasset::beginValidate(assetUpdate);
+    panelasset::markWaitingBoot(assetUpdate);
   }
   else if(scene=="descanso")idleClock=true;
   else if(scene=="home-pendente"){}   // destaque e selo desenhados apos o render, abaixo
@@ -440,6 +454,10 @@ int main(int argc,char** argv){
     for(auto& b:buttons)if(b.w==152&&b.h==50)b.fn();   // Voltar
     if(lightDetailId.length()){std::cerr<<"voltar nao fechou o detalhe\n";bad++;}
     drawLightsSim();
+  }
+  if(scene=="configuracoes-arte"){
+    if(assetUpdate.state!=panelasset::State::WaitingBoot){std::cerr<<"arte nao esta esperando boot\n";bad++;}
+    if(buttons.empty()){std::cerr<<"configuracoes sem botoes\n";bad++;}
   }
   if(scene=="configuracoes-diagnostico"){
     if(health.framesDrawn!=120||panelhealth::renderAvgMs(health)==0){

@@ -34,6 +34,7 @@ import network_monitor
 import camera
 import pixel_display
 import pixel_events
+import panel_assets
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -42,6 +43,7 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="/static")
 
 app.register_blueprint(pixel_display.bp)
+app.register_blueprint(panel_assets.bp)   # arte 2.6 da Guition, somente leitura
 
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
