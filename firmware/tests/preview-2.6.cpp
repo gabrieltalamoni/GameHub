@@ -111,8 +111,15 @@ struct Canvas {
   }
   void setPivot(int,int){}
   void pushRotateZoom(Canvas* dst,float cx,float cy,float,float zx,float zy){
+    // Epsilon antes do truncamento: bordas que matematicamente caem num
+    // inteiro (ex.: topo da pagina legada Persona em y=84, x=300) podem
+    // virar 83,99999 com FMA/contracao de ponto flutuante conforme o
+    // compilador, deslocando a pagina inteira 1 px e quebrando a
+    // regressao visual so na CI. 0,001 e muito menor que o passo da
+    // escala (0,776) e que a menor fracao legitima (1/67), entao so
+    // corrige o erro de arredondamento, sem mover pixel legitimo.
     for(int py=0;py<ch;py++)for(int px=0;px<cw;px++){
-      int X=(int)(cx+(px-cw/2)*zx),Y=(int)(cy+(py-ch/2)*zy);
+      int X=(int)std::floor(cx+(px-cw/2)*zx+0.001f),Y=(int)std::floor(cy+(py-ch/2)*zy+0.001f);
       if(X>=0&&X<dst->cw&&Y>=0&&Y<dst->ch)dst->fb[(size_t)Y*dst->cw+X]=fb[(size_t)py*cw+px];}
   }
   void pushSprite(Canvas* dst,int x,int y){

@@ -818,3 +818,20 @@ header externo entra no simulador além do ArduinoJson. Validação simulando o
 runner, com `HOME` vazio e só o zip verificado extraído: regressão visual
 com 42 imagens idênticas. Sem push nesta etapa; o dono importa o bundle e
 faz o push da correção.
+
+### CI, terceira falha: faixa de 1 px na regressão visual (12/12/2026)
+
+Com ArduinoJson presente, tudo passou até a comparação de telas: só
+`persona-cameras.png` mudou, 936 pixels na caixa (300, 83, 1236, 84) —
+a faixa superior da página legada escalada na moldura Persona. Causa:
+o topo dessa página cai matematicamente em y=84 (e a esquerda em
+x=300), mas o mock `pushRotateZoom` do simulador truncava o float; com
+FMA/contração de ponto flutuante o cálculo vira 83,99999 conforme o
+compilador e a página inteira sobe 1 px só no runner. Reproduzido
+localmente compilando com `-march=native -ffp-contract=fast`: mesma
+caixa e mesmos 936 pixels. Correção determinística no simulador:
+epsilon de 0,001 antes do truncamento (muito menor que o passo da
+escala 0,776 e que a menor fração legítima 1/67), sem tolerância na
+comparação e sem regravar referência. Validação: regressão visual com
+42 imagens idênticas no compilador local e também com FMA forçado.
+Sem push nesta etapa; o dono importa o bundle e faz o push da correção.
