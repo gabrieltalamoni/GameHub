@@ -78,3 +78,27 @@ async function drawReport() {
   } catch { serverNode("report").textContent = "Relatório indisponível."; }
 }
 serverNode("report-read").onclick = drawReport;
+
+// Token de comando (token.js): salvar/remover neste navegador, sem nunca
+// exibir o valor salvo. Sem token, os comandos vão como hoje.
+function drawCmdToken() {
+  serverNode("cmdtoken-status").textContent = GameHubToken.has()
+    ? "Token salvo neste navegador (valor oculto)."
+    : "Nenhum token salvo: os comandos vão sem token, como hoje.";
+}
+serverNode("cmdtoken-save").onclick = () => {
+  const input = serverNode("cmdtoken-input");
+  if (!input.value.trim()) {
+    serverNode("cmdtoken-status").textContent = "Cole o token antes de salvar.";
+    return;
+  }
+  GameHubToken.save(input.value);
+  input.value = "";
+  drawCmdToken();
+};
+serverNode("cmdtoken-remove").onclick = () => {
+  GameHubToken.remove();
+  serverNode("cmdtoken-input").value = "";
+  drawCmdToken();
+};
+drawCmdToken();

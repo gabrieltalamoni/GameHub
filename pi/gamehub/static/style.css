@@ -65,6 +65,8 @@ footer { position: absolute; bottom: 0; left: 0; right: 0; height: 2.6em; backgr
 .tag { display: inline-flex; align-items: center; gap: .45em; font-size: .9em; }
 .tag::before { content: ""; width: .7em; height: .7em; border-radius: 50%; background: currentColor; }
 .dim { color: var(--dim); }
+#server-cmdtoken-input { width: 100%; box-sizing: border-box; padding: .8em; margin: .4em 0;
+  border-radius: 10px; border: 1px solid #333a4a; background: var(--bg); color: var(--text); }
 .bar { height: .7em; background: var(--panel2); border-radius: 1em; overflow: hidden; }
 .bar > i { display: block; height: 100%; border-radius: 1em; }
 .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

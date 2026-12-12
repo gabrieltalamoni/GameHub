@@ -53,6 +53,15 @@
       <button class="btn" id="server-reboot" disabled>Reiniciar Pi</button>
       <p id="server-message" role="status"></p>
     </div>
+    <div class="card"><h3>Token de comando</h3>
+      <p class="dim">Guardado só neste navegador e enviado nos comandos quando
+        o Pi passar a exigir. O valor salvo nunca é exibido.</p>
+      <input type="password" id="server-cmdtoken-input" autocomplete="off"
+             placeholder="Cole o token para salvar neste navegador">
+      <button class="btn" id="server-cmdtoken-save">Salvar token</button>
+      <button class="btn" id="server-cmdtoken-remove">Remover</button>
+      <p id="server-cmdtoken-status" role="status"></p>
+    </div>
   </section>
   <section id="config" class="tab"></section>
   <section id="detail" class="tab"></section>
@@ -65,6 +74,7 @@
 <div id="toast" aria-live="polite"></div>
 <div id="rest"><div class="bg"></div><div class="time"></div><div class="date"></div><div class="last"></div></div>
 
+<script src="/static/token.js"></script>
 <script src="/static/consoles.js"></script>
 <script src="/static/shutdown.js"></script>
 <script src="/static/energy.js"></script>
