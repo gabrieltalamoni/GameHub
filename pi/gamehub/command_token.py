@@ -1,9 +1,12 @@
 """Token opcional nas rotas que comandam dispositivos.
 
-Desligado por padrão para não travar placa/app/site atuais. Ativação:
-defina GAMEHUB_COMMAND_TOKEN no ambiente do serviço e configure o mesmo
-token nos clientes (site: localStorage 'gamehub_token'; placa/app: etapa
-futura com OTA/aplicativo). Leituras nunca pedem token.
+Desligado por padrão para não travar placa/app/site atuais. Os clientes já
+enviam X-GameHub-Token quando provisionados (site: localStorage
+'gamehub_token' pela aba Servidor; Windows: Ajustes/QSettings ou ambiente
+GAMEHUB_COMMAND_TOKEN; Guition: PanelSecrets.h fora do Git, compilado no
+binário). Ativação só no fim da ordem do CONTINUIDADE.md: com todos os
+clientes confirmados, defina GAMEHUB_COMMAND_TOKEN no ambiente do serviço.
+Leituras nunca pedem token; /api/pc/hello é isento.
 """
 import os, secrets
 from flask import jsonify, request

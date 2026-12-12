@@ -489,3 +489,93 @@ Após a OTA das telas de descanso, o dono fotografou a placa: grandes áreas que
 Decisão do dono: "quero sem nada atrás". As três telas (Grade, Noite e Fusão) agora têm fundo sólido, liso e escuro, uma cor só, desenhado por `g26Round` — o mesmo caminho dos módulos — sem gradiente, faixas, estrelas, horizonte, lua, brilhos ambientes nem translucidez; módulos com preenchimento sólido e borda fina. A diferença entre os estilos é só layout e acento (Fusão = grade com acento cobalto no módulo do relógio). Informação completa, alerta âmbar contido, tela inteira acordando e seletor nas Configurações mantidos. `g26C` virou `constexpr` e `PanelIdle26.h` ganhou `static_assert` travando as cores-chave do descanso no RGB565 que vai para a tela, valendo na compilação do firmware e do simulador.
 
 Validação automática: 11 testes de host do firmware passando (`test_panel_home_v2.cpp` segue fora neste Linux por incompatibilidade pré-existente do mock), simulador e regressão visual com referências atualizadas só nas cenas de descanso afetadas (`descanso-noite`, `descanso-fusao`, `descanso-offline`; Grade e aberto inalterados no simulador) e conferência com 26 imagens idênticas. Compilação e hash do binário registrados no relatório da correção. Sem push e sem nova OTA nesta etapa. Pendente do dono: autorizar a OTA de correção com código da tela, preservando o slot de retorno, e confirmar fisicamente as três telas com fundo liso.
+
+## Token nos clientes e eventos na Guition — 12/12/2026 (pronto, NÃO ativado)
+
+Dono aprovou token e eventos; nesta etapa nada foi ativado no Pi, nenhum
+token real foi gerado, sem OTA e sem push. Mecanismo entregue e testado só
+com token fictício em testes locais.
+
+**Token por cliente** (servidor já tinha `command_token.py`: opcional via
+`GAMEHUB_COMMAND_TOKEN`, cabeçalho `X-GameHub-Token`, leituras livres,
+`/api/pc/hello` isento):
+
+- **Site:** `static/token.js`, carregado antes dos demais scripts nas
+  páginas que comandam (principal, Pixel Display, prévia da TV), acrescenta
+  o cabeçalho a todo POST quando há token em `localStorage`
+  (`gamehub_token`); sem token salvo o `fetch` passa intacto e GET nunca
+  leva o cabeçalho. Aba Servidor ganhou cartão discreto para salvar/remover
+  neste navegador, sem exibir o valor salvo.
+- **Windows:** `Api.post` envia o cabeçalho quando há token; fonte, nesta
+  ordem: variável de ambiente `GAMEHUB_COMMAND_TOKEN` do PC, senão o salvo
+  nos Ajustes (QSettings `command_token`, caminho já usado pelo app).
+  Campo de senha nos Ajustes salva/remove sem exibir o valor. Sem token,
+  comportamento atual; `/api/pc/hello` nem recebe o cabeçalho.
+- **Guition:** POST de comando leva o cabeçalho só com token provisionado
+  em `firmware/Painel/PanelSecrets.h` (no `.gitignore`, nunca versionado;
+  `PanelSecrets.example.h` é o modelo). Sem o arquivo ou com valor vazio,
+  o firmware se comporta como hoje. Provisionamento exato antes da
+  compilação final: copiar o exemplo para `PanelSecrets.h`, pôr o token
+  entre as aspas, compilar com o FQBN do §7 e conferir no `git status` que
+  o arquivo não aparece.
+
+**Eventos na Guition — long-polling, não SSE.** No ESP32 uma conexão SSE
+infinita é frágil (meia-aberta difícil de detectar, socket preso durante
+OTA); o pedido curto é limitado e reconecta naturalmente. Servidor ganhou
+`GET /api/events/wait?since=N&timeout=S` (teto de 25 s) reaproveitando a
+versão do SSE, agora com `Condition` (vários esperadores sem corrida);
+SSE e `/api/panel` intactos. A versão avança na busca de perfis e em POST
+de comando aceito (`/api/pc/hello` não avisa); mudanças só percebidas por
+ciclos de leitura continuam cobertas pela reserva. Firmware: tarefa
+`eventsTask` espera com `timeout=10`; versão nova dispara `fetchNow`
+(busca `/api/panel` já, como após comando) e a consulta periódica vira
+reserva de 45 s. Se o canal falhar (Pi antigo sem o endpoint, rede fora),
+recuo crescente de 1 s a 30 s e a reserva volta aos 5 s de hoje — nunca
+pior que o atual. A resposta "sem mudança" renova o frescor para comandar
+(o cache é o estado atual; timeout de 10 s abaixo do limiar de 15 s do
+modo offline, sem janela de bloqueio); mudança anunciada não renova antes
+da leitura nova. A espera aborta se comando ou OTA começar — fila de
+comandos e OTA têm prioridade e nunca esperam o canal. Selo offline/cache,
+descanso de 1 quadro/min, interface 2.5 e portões/fechaduras somente
+leitura preservados. Lógica pura em `PanelEvents.h`.
+
+**Validação automática** (confirmação física pendente, ver ordem abaixo):
+testes novos do Pi (espera/timeout/bump acordando/parâmetros/SSE/token
+exigido e isento/bump seletivo), do site via Node e do Windows com sessão
+falsa, todos com token fictício; suíte do Pi com 306 testes e só os 11
+erros pré-existentes de dependências opcionais ausentes neste ambiente
+(`ps5_remoteplay`/`bleak`/`xbox`); 12 testes de host do firmware passando
+(`test_panel_home_v2.cpp` segue fora, pré-existente), incluindo o novo
+`test_panel_events.cpp` simulando evento que dispara busca, reconexão com
+recuo, reserva periódica, prioridade e frescor; regressão visual com 26
+imagens idênticas. Compilação arduino-cli 1.6.0/core esp32:esp32 3.3.12,
+FQBN do §7, sem token: 2.366.484 bytes (75%) da partição de 3 MB e 80.568 bytes (24%) de RAM global; binário fora do Git em
+`~/workspace/gamehub/build-guition-eventos/Painel.ino.bin`, SHA-256
+`5298e6ca1f30ea0be5fb3e3175a618c602479577c92480e7dd69d635414cbb6c`, MD5 `71e73d87f63d839916d0c35acd884f12`. Nada publicado no Pi nesta etapa: o endpoint
+novo vai junto na publicação do servidor, com backup/rollback.
+
+**Ordem exata de ativação** (só depois desta etapa, com o dono):
+
+1. Publicar o servidor no Pi (com backup/rollback, ex.:
+   `pi/tools/gamehub-update.sh`), ainda **sem** `GAMEHUB_COMMAND_TOKEN` no
+   ambiente — token continua desligado; conferir `/api/events/wait` e o
+   site novo respondendo.
+2. Provisionar o token (gerar o valor e guardá-lo fora do Git): salvar no
+   site (aba Servidor, em cada navegador usado), no app Windows (Ajustes
+   ou ambiente) e em `firmware/Painel/PanelSecrets.h`. Ainda não exigir
+   nada no Pi.
+3. Compilar o firmware com o token provisionado (FQBN do §7; conferir que
+   `PanelSecrets.h` não entra no Git) e anotar SHA-256/MD5 do binário.
+4. OTA na Guition com o código da tela, preservando o slot de retorno.
+5. Confirmar comandos de verdade nos três clientes (Guition, site,
+   Windows) e o canal de eventos na placa (mudança reflete sem esperar a
+   reserva; desligar/religar o Pi mostra selo e reconecta).
+6. Só então exigir o token no Pi: drop-in
+   `/etc/systemd/system/gamehub.service.d/command-token.conf` (0600, root)
+   com `Environment=GAMEHUB_COMMAND_TOKEN=<valor>`, `daemon-reload` e
+   reinício do serviço; conferir comando sem token recusado (401), com
+   token aceito e os três clientes comandando.
+7. Reversão em um comando, se algo travar:
+   `sudo rm -f /etc/systemd/system/gamehub.service.d/command-token.conf && sudo systemctl daemon-reload && sudo systemctl restart gamehub`
+   — volta ao comportamento atual (token desligado) sem tocar nos
+   clientes.
