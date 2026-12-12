@@ -310,6 +310,7 @@ inline void home() {
 }
 
 inline void lightsPage() {
+  static int page = 0;
   label("LUZES", 300, 42);
   g26Text(String((int)D.lights.size()) + " luzes", 1236, 42, F26_R18, DIM, 200, middle_right);
   if (lightDetailId.length()) {
@@ -354,14 +355,23 @@ inline void lightsPage() {
     }
     lightDetailId = "";
   }
-  for (int i = 0; i < (int)D.lights.size() && i < 8; i++) {
-    int x = 300 + (i % 3) * 316, y = 84 + (i / 3) * 170;
-    if (i == 6) { x = 300; y = 424; }
-    if (i == 7) { x = 616; y = 424; }
-    lightBlock(x, y, 300, 154, D.lights[i], i, true);
+  const int pages = max(1, ((int)D.lights.size() + 8) / 9);
+  page = min(page, pages - 1);
+  for (int slot = 0; slot < 9; ++slot) {
+    int i = 9 * page + slot;
+    if (i >= (int)D.lights.size()) break;
+    lightBlock(300 + (slot % 3) * 316, 84 + (slot / 3) * 170, 300, 154, D.lights[i], i, true);
   }
-  if (D.lights.size() > 8)
-    g26Text("Mais luzes na tela atual de Iluminação", 300, 610, F26_R18, DIM, 700, middle_left);
+  if (pages > 1) {
+    g26Text(String(page + 1) + " / " + String(pages), 768, 636, F26_P25, DIM, 200, middle_center);
+    for (int step : {-1, 1}) {
+      if (page + step < 0 || page + step >= pages) continue;
+      int x = step < 0 ? 300 : 932;
+      block(x, 602, 290, 68, SURF, BORDER);
+      g26Text(step < 0 ? "Anterior" : "Próxima", x + 152, 636, F26_P25, TEXT, 260, middle_center);
+      addButton(x, 602, 290, 68, [step]() { page += step; dirty = true; });
+    }
+  }
   baseBar();
 }
 
@@ -421,6 +431,7 @@ inline void optionBlock(int x, int y, int w, const String& text, bool on,
 }
 inline void configPage() {
   label("CONFIGURAÇÕES", 300, 42);
+  g26Text("Guition 2.7.0", 1236, 42, F26_R20, DIM, 270, middle_right);
   g26Text("Estilo da tela", 300, 96, F26_P34, TEXT, 500, middle_left);
   optionBlock(300, 124, 300, "Atual", !active(), []() {
     uiStyle = 0; if (persist) persist(); dirty = true; toast("Estilo atual");
@@ -502,7 +513,16 @@ inline void render() {
   else if (tab == T_CASA || tab == T_CASA_MENU) casaPage();
   else if (tab == T_JOGOS) jogosPage();
   else if (tab == T_PANEL) configPage();
-  else if (drawLegacyScaled) drawLegacyScaled();
+  else if (tab == T_CAMERAS) {
+    label("CÂMERAS", 300, 42);
+    g26Text("Atualização a cada 30 s", 1236, 42, F26_R20, DIM, 400, middle_right);
+    drawCameras(true);
+  }
+  else if (drawLegacyScaled) {
+    label(panelpersona::NAV_LABELS_DISPLAY[panelpersona::navIndexForTab((int)tab)], 300, 42);
+    g26Text(clockText(), 1236, 42, F26_P34, TEXT, 200, middle_right);
+    drawLegacyScaled();
+  }
   else home();
   sidebar();
 }

@@ -257,6 +257,7 @@ static String fitText(const String& s, int maxW) {
   return t + "...";
 }
 
+static bool personaPage = false;
 static bool legacyAtlas(const lgfx::IFont* f) { return f == F_S || f == F_M || f == F_L; }
 static const gh26font::Font& legacyFont(const lgfx::IFont* f, float size) {
   const float px = (f == F_S ? 20 : f == F_M ? 28 : 40) * size;
@@ -269,6 +270,10 @@ static const gh26font::Font& legacyFont(const lgfx::IFont* f, float size) {
 
 static void text(const String& s, int x, int y, const lgfx::IFont* f, uint32_t color, int maxW = 0,
                  textdatum_t datum = top_left, float size = 1.0f, float stretch = 1.0f) {
+  if (personaPage && f == F_L) {
+    g26Text(s, x, y, F26_P34, color, maxW, datum);
+    return;
+  }
   if (legacyAtlas(f)) { g26TextF(legacyFont(f, size), s, x, y, color, maxW, datum); return; }
   cv->setFont(f);
   cv->setTextSize(size*stretch,size);
@@ -306,6 +311,13 @@ static String hhmm(long t) {
 }
 
 static void card(int x, int y, int w, int h, const char* label = nullptr, uint32_t border = C_LINE) {
+  if (personaPage) {
+    g26Fill(x, y, w, h, 0x2B3444u);
+    g26Fill(x + 2, y + 2, w - 4, h - 4, 0x141922u);
+    g26Fill(x, y, 6, h, border == C_LINE ? 0xD90429u : border);
+    if (label) g26Text(label, x + 20, y + 14, F26_P25, C_TEXT, w - 40);
+    return;
+  }
   cv->fillRoundRect(x + 3, y + 6, w, h, 18, 0x05070Du);          // sombra
   cv->fillRoundRect(x, y, w, h, 18, C_PANEL);
   cv->fillRoundRect(x + 2, y + 2, w - 4, 40, 16, mix(C_PANEL, 0xFFFFFFu, 0.025f));   // brilho no topo
@@ -322,6 +334,17 @@ static void addButton(int x, int y, int w, int h, std::function<void()> fn) { bu
 
 static void drawButton(int x, int y, int w, int h, const String& label, uint32_t bg, uint32_t fg,
                        std::function<void()> fn, const lgfx::IFont* f = F_M, uint32_t border = 0) {
+  if (personaPage) {
+    uint32_t fill = bg == C_ACCENT ? 0xD90429u : bg == C_PANEL2 ? 0x222B39u : bg;
+    for (int row = 0; row < h; ++row) {
+      int offset = row * 8 / h;
+      g26Fill(x + offset, y + row, w - 8, 1, border ? border : fill);
+      if (border && row >= 2 && row < h - 2) g26Fill(x + offset + 2, y + row, w - 12, 1, fill);
+    }
+    g26Text(label, x + w / 2, y + h / 2, f == F_S ? F26_R20 : F26_P25, fg, w - 22, middle_center);
+    addButton(x, y, w, h, fn);
+    return;
+  }
   cv->fillRoundRect(x, y, w, h, 14, bg);
   if (border) { cv->drawRoundRect(x, y, w, h, 14, border); cv->drawRoundRect(x + 1, y + 1, w - 2, h - 2, 13, border); }
   text(label, x + w / 2, y + h / 2, f, fg, w - 16, middle_center);
@@ -740,10 +763,12 @@ static void render25() {
 
 static void drawLegacyScaledPersona() {
   if (!pageReady) { drawLegacyPage(); return; }
-  pageCanvas.fillScreen(G6_BG);
+  pageCanvas.fillScreen(persona::BG);
   cv = &pageCanvas; W = PAGE_W; g26Use(pageMap);
   size_t first = buttons.size();
+  personaPage = true;
   drawLegacyPage();
+  personaPage = false;
   cv = &frame; W = SCREEN_W; g26Use(frameMap);
   const float scale = 936.0f / PAGE_W;
   pageCanvas.setPivot(PAGE_W / 2, H / 2);
@@ -951,7 +976,7 @@ void setup() {
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
-    web.send(200, "application/json", String("{\"build\":\"2026-12-07-guition-v2.6.21-tv\",\"ui\":\"") + (cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
+    web.send(200, "application/json", String("{\"build\":\"2026-12-12-guition-v2.7.0-persona\",\"firmware\":\"2.7.0\",\"style\":\"") + (persona::active() ? "persona" : "classic") + String("\",\"ui\":\"") + (persona::active() ? "2.7" : cfgS.ui26 ? "2.6" : "2.5") + "\",\"tabs\":" + String(T_COUNT) +
              ",\"primary_tabs\":5,\"home_tab\":" + String(T_HOME) +
              ",\"console_api\":" + String(D.consoleApi ? "true" : "false") +
              ",\"shutdown_api\":" + String(D.shutdownApi ? "true" : "false") +
