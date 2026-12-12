@@ -416,6 +416,7 @@ def party_loop():
 
 def lights_out():
     return {"state": lights.state, "ws_list": lights.ws_list(),
+            "lights_list": lights.panel_list(),
             "partylight": lights.state.get("partylight"),
             "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
@@ -623,7 +624,8 @@ def api_panel():
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
                    "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")},
-                   "partylight": party_panel},
+                   "partylight": party_panel,
+                   "list": lights.panel_list() if hasattr(lights, "panel_list") else []},
         "colors": lights.COLORS, "scenes": list(lights.SCENES),
         "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
         "pc": pc_status, "tv": tv_status, "playing": playing, "recent": recent,

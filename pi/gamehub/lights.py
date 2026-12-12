@@ -178,6 +178,34 @@ def ws_list():
             for d in _ws_devices()]
 
 
+def panel_list():
+    """Luzes do setup numa lista só, para a grade 4x2 da Guition e do site.
+
+    Orientada pelos dados: cada luz nova cadastrada (ex.: mais uma fita em
+    ws_devices) entra sozinha, com as capacidades do tipo dela. Não publica
+    MAC nem endereço. Luz não configurada não entra; estado sem leitura vai
+    com ok=False e quem desenha não comanda nada nesse caso. As luzes Tuya
+    continuam na seção própria, fora desta grade.
+    """
+    def item(id_, kind, name, st, bri=True, color=False, effects=False, rgb=None):
+        return {"id": id_, "kind": kind, "name": name, "configured": True,
+                "ok": bool(st.get("ok")), "on": bool(st.get("on")),
+                "bri": st.get("bri") if bri else None,
+                "rgb": list(rgb) if rgb else None, "busy": bool(st.get("busy")),
+                "caps": {"power": True, "bri": bri, "color": color, "effects": effects}}
+    out = [item("cob", "cob", "Mesa · consoles", state["cob"], rgb=(255, 170, 90))]
+    for d in ws_list():
+        out.append(item(d["id"], "ws", d["name"], d, color=True, rgb=d.get("rgb") or (0, 0, 0)))
+    ceiling = state["ceiling"]
+    if ceiling.get("configured"):
+        out.append(item("ceiling", "ceiling", "LED do teto", ceiling, rgb=(255, 224, 160)))
+    party = state.get("partylight") or {}
+    if party.get("configured"):
+        out.append(item("partylight", "partylight", "PartyLight", party,
+                        color=True, effects=True, rgb=party.get("rgb") or (255, 140, 40)))
+    return out
+
+
 async def _bluez_prepare(mac, adapter):
     """Antes de conectar: liga o adaptador (alguns dongles reiniciam e voltam
     desligados) e derruba uma conexão que tenha sobrado de outro processo, porque

@@ -238,6 +238,12 @@ body.tv .tab { padding: 1.4em 1.6em 1em; overflow: hidden; }
 .scenes .preset { align-items: center; text-align: center; }
 .wait { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .45; } }
+/* Grade de luzes: 4 colunas em tela larga, adaptativa no celular. */
+.light-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); gap: .8em; }
+.light-grid .lamp { margin-bottom: 0; }
+.ldetail { margin-top: .6em; }
+.ldetail summary { cursor: pointer; color: var(--dim); font-weight: 600; padding: .3em 0; }
+.ldetail small { display: block; margin-top: .5em; }
 .lamp { --glow: 255,255,255; background: var(--panel); border-radius: 16px; padding: 1em 1.1em; margin-bottom: .8em;
   border: 2px solid transparent; transition: box-shadow .4s, border-color .4s; }
 .lamp.lit { border-color: rgba(var(--glow), .55); box-shadow: 0 0 2.2em rgba(var(--glow), .18); }

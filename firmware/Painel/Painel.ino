@@ -18,6 +18,7 @@
 #include "PanelBrightness.h"
 #include "PanelSceneEvent.h"
 #include "PanelCustomEdit.h"
+#include "PanelLightGrid.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -326,6 +327,29 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.partyVerified = party["verified"].isNull() ? -1 : (party["verified"].as<bool>() ? 1 : 0);
   p.partyDetected = party["detected"] | 0; p.partyPowerTotal = party["power_total"] | 0;
   p.partyPowerOk = party["power_ok"] | 0; p.partyPowerMissing = party["power_missing"] | 0;
+  for (JsonObject li : doc["lights"]["list"].as<JsonArray>()) {
+    LightItem item;
+    item.id = li["id"] | ""; item.kind = li["kind"] | ""; item.name = li["name"] | "";
+    item.configured = li["configured"] | true; item.ok = li["ok"] | false;
+    item.on = li["on"] | false; item.busy = li["busy"] | false;
+    item.bri = li["bri"].isNull() ? -1 : (li["bri"] | 0);
+    item.r = li["rgb"][0] | 0; item.g = li["rgb"][1] | 0; item.b = li["rgb"][2] | 0;
+    item.canPower = li["caps"]["power"] | true; item.canBri = li["caps"]["bri"] | false;
+    item.canColor = li["caps"]["color"] | false; item.canEffects = li["caps"]["effects"] | false;
+    if (item.id.length()) p.lights.push_back(item);
+  }
+  if (p.lights.empty()) {   // Pi antigo, sem lights.list: monta dos campos fixos
+    p.lights.push_back({"cob", "cob", "Mesa · consoles", true, p.cobOk, p.cobOn, false,
+                        p.cobBri, 255, 170, 90, true, true, false, false});
+    p.lights.push_back({"ws", "ws", "Mesa · PC", true, p.wsOk, p.wsOn, false,
+                        p.wsBri, p.wsR, p.wsG, p.wsB, true, true, true, false});
+    if (p.ceilingConfigured)
+      p.lights.push_back({"ceiling", "ceiling", "LED do teto", true, p.ceilingOk, p.ceilingOn, false,
+                          p.ceilingBri, 255, 224, 160, true, true, false, false});
+    if (p.partyConfigured)
+      p.lights.push_back({"partylight", "partylight", "PartyLight", true, p.partyOk, p.partyOn, p.partyBusy,
+                          p.partyBri, p.partyR, p.partyG, p.partyB, true, true, true, true});
+  }
   for (JsonPair kv : doc["colors"].as<JsonObject>())
     p.colors.push_back({kv.key().c_str(), kv.value()[0] | 0, kv.value()[1] | 0, kv.value()[2] | 0});
   for (JsonObject t : doc["tuya"].as<JsonArray>())
@@ -1377,14 +1401,61 @@ static void drawPartyDetails() {
   text("Controle em grupo; desligamento visual.", rx, cy + 478, F_S, C_DIM, rw);
 }
 
+#include "PanelLights26.h"
+
+static int lightPage = 0;
+static String lightDetailId;   // vazio = grade; senão, detalhe desta luz
+
+static const LightItem* findLight(const String& id) {
+  for (auto& it : D.lights) if (it.id == id) return &it;
+  return nullptr;
+}
+
+// Comandos da grade/detalhe: só com estado conhecido, pelos comandos que já
+// existem. PartyLight mantém as guardas próprias (versão e ocupado).
+static panellights::Callbacks lightCallbacks() {
+  panellights::Callbacks cb;
+  cb.onToggle = [](const LightItem& it) {
+    if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+    if (it.kind == "partylight") { partyPost(String("\"on\":") + (it.on ? "false" : "true")); return; }
+    sendCommand("/api/lights", panellights::commandBody(it, String("\"on\":") + (it.on ? "false" : "true")));
+  };
+  cb.onOpen = [](const LightItem& it) { lightDetailId = it.id; dirty = true; };
+  cb.onBri = [](const LightItem& it, int v) {
+    if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+    if (it.kind == "partylight") { partyPost(String("\"bri\":") + String(v) + ",\"on\":true"); return; }
+    if (sendCommand("/api/lights", panellights::commandBody(it, "\"bri\":" + String(v) + ",\"on\":true")))
+      toast("Brilho " + String(v) + "%");
+  };
+  cb.onColor = [](const LightItem& it, const String& key) {
+    if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+    if (it.kind == "partylight") { partyPost("\"color\":" + jsonStr(key) + ",\"on\":true"); return; }
+    sendCommand("/api/lights", panellights::commandBody(it, "\"color\":" + jsonStr(key) + ",\"on\":true"));
+  };
+  cb.onBack = []() { lightDetailId = ""; dirty = true; };
+  cb.onPage = [](int delta) {
+    lightPage = panellightgrid::clampPage(lightPage + delta, (int)D.lights.size());
+    dirty = true;
+  };
+  cb.onEffects = []() { partyDetails = true; dirty = true; };
+  return cb;
+}
+
 static void drawLuzes() {
   if (partyDetails) { drawPartyDetails(); return; }
+  if (lightDetailId.length()) {
+    if (const LightItem* it = findLight(lightDetailId)) {
+      panellights::drawDetail({PAD, TOP_H + 16, W - PAD * 2, H - TOP_H - 32}, *it, D.colors, lightCallbacks());
+      return;
+    }
+    lightDetailId = "";   // luz sumiu da lista: volta para a grade
+  }
   int y = TOP_H + 16, half = (W - PAD * 2 - 16) / 2;
-  drawButton(PAD, y, half, 84, "Ligar tudo", 0xFFB45Au, 0x2A1600u, []() {
+  drawButton(PAD, y, half, 72, "Ligar tudo", 0xFFB45Au, 0x2A1600u, []() {
     sendCommand("/api/lights", "{\"dev\":\"all\",\"on\":true}"); toast("Ligando tudo..."); }, F_L);
-  drawButton(PAD + half + 16, y, half, 84, "Apagar tudo", C_PANEL, C_TEXT, []() {
+  drawButton(PAD + half + 16, y, half, 72, "Apagar tudo", C_PANEL, C_TEXT, []() {
     sendCommand("/api/lights", "{\"dev\":\"all\",\"on\":false}"); toast("Apagando tudo..."); }, F_L, C_LINE);
-  y += 100;
+  y += 84;
 
   const char* sk[] = {"jogar", "filme", "noite", "acesas", "apagar"};
   const char* sn[] = {"Jogar", "Filme", "Noite", "Tudo aceso", "Apagar"};
@@ -1393,68 +1464,19 @@ static void drawLuzes() {
   for (int i = 0; i < 5; i++) {
     int x = PAD + i * (sw + 14);
     String key = sk[i], name = sn[i];
-    cv->fillRoundRect(x, y, sw, 84, 14, C_PANEL2);
-    cv->fillRoundRect(x, y, sw, 84, 14, mix(C_PANEL2, sc[i], 0.16f));
-    cv->fillCircle(x + 34, y + 42, 14, sc[i]);
-    text(name, x + 58, y + 42, F_M, C_TEXT, sw - 66, middle_left);
-    addButton(x, y, sw, 84, [key, name]() { sendCommand("/api/lights", "{\"scene\":\"" + key + "\"}"); toast("Cena " + name + "..."); });
+    cv->fillRoundRect(x, y, sw, 72, 14, C_PANEL2);
+    cv->fillRoundRect(x, y, sw, 72, 14, mix(C_PANEL2, sc[i], 0.16f));
+    cv->fillCircle(x + 34, y + 36, 14, sc[i]);
+    text(name, x + 58, y + 36, F_M, C_TEXT, sw - 66, middle_left);
+    addButton(x, y, sw, 72, [key, name]() { sendCommand("/api/lights", "{\"scene\":\"" + key + "\"}"); toast("Cena " + name + "..."); });
   }
-  y += 100;
+  y += 84;
 
-  // Fitas do setup: liga/desliga, brilho por toque na barra, cores (fita do PC e PartyLight)
-  const int ch = 236;
-  const int ncards = 2 + (D.ceilingConfigured ? 1 : 0) + (D.partyConfigured ? 1 : 0);
-  const int stripWidth = ncards == 2 ? half : (W - PAD * 2 - 16 * (ncards - 1)) / ncards;
-  const bool narrow = ncards == 4;
-  auto strip = [&](int x, const String& name, const String& sub, const String& dev, bool ok, bool on, int bri, uint32_t glow,
-                   bool colors, bool party) {
-    card(x, y, stripWidth, ch, nullptr, ok && on ? mix(C_LINE, glow, 0.7f) : C_LINE);
-    if (!narrow) cv->fillCircle(x + 38, y + 40, 18, ok && on ? glow : C_PANEL2);
-    const int tx = narrow ? x + 22 : x + 68, tw = narrow ? stripWidth - 150 : 0;
-    String st = party && D.partyBusy ? String("Enviando...") : ok ? (on ? sub + " · " + String(bri) + "%" : String("Apagada"))
-                                                                  : String("Sem resposta");
-    text(name, tx, y + 16, ncards > 2 ? F_S : F_M, C_TEXT, narrow ? tw : stripWidth - 210);
-    text(st, tx, y + 50, F_S, ok || (party && D.partyBusy) ? C_DIM : C_ALERT, narrow ? tw : stripWidth - 90);
-    toggle(x + stripWidth - 120, y + 18, on, [dev, on]() {
-      sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"on\":" + String(on ? "false" : "true") + "}"); });
-    brightSlider(x + 30, y + 96, stripWidth - 60, bri, glow, [dev](int v) {
-      sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"bri\":" + String(v) + ",\"on\":true}"); toast("Brilho " + String(v) + "%"); });
-    if (colors) {
-      int n = D.colors.size(), r = narrow ? 16 : 24, cy = party ? y + 168 : y + 190;
-      int cx = x + 30 + r, pitch = n > 1 ? (stripWidth - 60 - 2 * r) / (n - 1) : 70;
-      int sr = party ? D.partyR : D.wsR, sg = party ? D.partyG : D.wsG, sb = party ? D.partyB : D.wsB;
-      for (auto& c : D.colors) {
-        bool sel = on && c.r == sr && c.g == sg && c.b == sb;
-        cv->fillCircle(cx, cy, r, rgb(c.r, c.g, c.b));
-        if (sel) for (int k = r + 4; k <= r + 6; k++) cv->drawCircle(cx, cy, k, C_TEXT);
-        String key = c.key;
-        int hw = max(pitch, 2 * r + 8);
-        addButton(cx - hw / 2, cy - 30, hw, 60, [key, dev]() {
-          sendCommand("/api/lights", "{\"dev\":\"" + dev + "\",\"color\":\"" + key + "\",\"on\":true}"); });
-        cx += pitch;
-      }
-      if (party) {
-        drawButton(x + 30, y + 196, stripWidth - 60, 32, "Mais controles", C_PANEL2, C_TEXT, []() {
-          partyDetails = true; dirty = true;
-        }, F_S);
-      }
-    } else {
-      text(dev == "ceiling" ? "Branco" : "Branco quente", x + 30, y + 176, F_S, C_FAINT);
-    }
-  };
-  int sx = PAD;
-  strip(sx, narrow ? "Consoles" : "Mesa · consoles", "COB", "cob", D.cobOk, D.cobOn, D.cobBri, 0xFFAA5Au, false, false);
-  sx += stripWidth + 16;
-  strip(sx, narrow ? "Mesa PC" : "Mesa · PC", "WS2811", "ws", D.wsOk, D.wsOn, D.wsBri, rgb(D.wsR, D.wsG, D.wsB), true, false);
-  sx += stripWidth + 16;
-  if (D.ceilingConfigured) {
-    strip(sx, narrow ? "Teto" : "LED do teto", "Branco", "ceiling", D.ceilingOk, D.ceilingOn, D.ceilingBri, 0xFFE0A0u, false, false);
-    sx += stripWidth + 16;
-  }
-  if (D.partyConfigured)
-    strip(sx, "PartyLight", D.partyAnim ? "Animado" : "Fixo", "partylight", D.partyOk, D.partyOn, D.partyBri,
-          rgb(D.partyR, D.partyG, D.partyB), true, true);
-  y += ch + 16;
+  // Grade 4x2 orientada pela lista do Pi: interruptor liga/desliga em um
+  // toque; o restante do bloco abre o detalhe daquela luz.
+  lightPage = panellightgrid::clampPage(lightPage, (int)D.lights.size());
+  panellights::drawGrid({PAD, y, W - PAD * 2, 268}, D.lights, lightPage, lightCallbacks());
+  y += 280;
 
   // Rodapé: LEDs do PC (quando ligado) e luzes Tuya
   int fh = H - y - 16;
@@ -2108,7 +2130,7 @@ static void render25() {
 static void render() {
   panelfeedback::clearPress(pressMark);   // quadro completo apaga o destaque do toque
   buttons.clear();
-  if (tab != T_LUZES) partyDetails = false;
+  if (tab != T_LUZES) { partyDetails = false; lightDetailId = ""; }
   g26Use(frameMap);
   sceneTitleOverride = "";
   if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;

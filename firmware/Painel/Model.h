@@ -14,6 +14,15 @@ struct Day    { String date, text; float max, min; int rain; };
 struct Tuya   { String id, name; bool on, light; String code; };   // code: botão do interruptor (switch_2...)
 struct Game   { String pf, name, title, sub, img; long last; int min; };
 struct Color  { String key; int r, g, b; };
+// Luz do setup publicada pelo Pi (lights.list): a grade 4x2 desenha a partir
+// desta lista, sem conhecer o modelo de cada luz. caps diz o que o detalhe
+// pode mostrar; bri -1 = sem brilho publicado.
+struct LightItem {
+  String id, kind, name;
+  bool configured = true, ok = false, on = false, busy = false;
+  int bri = -1, r = 0, g = 0, b = 0;
+  bool canPower = true, canBri = false, canColor = false, canEffects = false;
+};
 struct RKey   { String id, name; };
 struct Remote { String hub, id, name; bool online; std::vector<RKey> keys; };
 struct Console {
@@ -68,6 +77,7 @@ struct PanelData {
   int partyDetected = 0, partyPowerTotal = 0, partyPowerOk = 0, partyPowerMissing = 0;
   String partyPattern, partyErr;
   std::vector<Color> colors;
+  std::vector<LightItem> lights;   // grade de luzes (lights.list do Pi)
   std::vector<Tuya> tuya;
   bool pcOnline = false, pcWaking = false; String pcName;
   bool pcMetricsFresh = false; long pcMetricsAt = 0; String cpuName, gpuName;

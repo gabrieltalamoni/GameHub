@@ -198,8 +198,38 @@ static void g26FsEnd(){}
 static uint8_t* g26AllocMem(size_t n){return (uint8_t*)malloc(n);}
 static void g26FreeMem(uint8_t* p){free(p);}
 static size_t g26FreeMemBytes(){return 24u*1024u*1024u;}
+#include "PanelLightGrid.h"
+#include "PanelLights26.h"
 #include "PanelHome26.h"
 #include "PanelScenes26.h"
+
+
+// Grade de luzes no simulador: mesmos callbacks do firmware, sem rede.
+static int lightPage=0;static String lightDetailId;
+static panellights::Callbacks simLightCallbacks(){
+  panellights::Callbacks cb;
+  cb.onToggle=[](const LightItem& it){
+    if(!panellights::knownOf(it)){toast("Sem leitura desta luz. Nada foi comandado.");return;}
+    sendCommand("/api/lights",panellights::commandBody(it,String("\"on\":")+(it.on?"false":"true")));};
+  cb.onOpen=[](const LightItem& it){lightDetailId=it.id;};
+  cb.onBri=[](const LightItem& it,int v){
+    if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,"\"bri\":"+String(v)+",\"on\":true"));};
+  cb.onColor=[](const LightItem& it,const String& key){
+    if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,"\"color\":"+jsonStr(key)+",\"on\":true"));};
+  cb.onBack=[]{lightDetailId="";};
+  cb.onPage=[](int d){lightPage=panellightgrid::clampPage(lightPage+d,(int)D.lights.size());};
+  cb.onEffects=[](){};
+  return cb;
+}
+static void drawLightsSim(){
+  buttons.clear();cv=&frame;W=SCREEN_W;
+  cv->fillScreen(G6_BG);
+  if(lightDetailId.length()){
+    for(auto& it:D.lights)if(it.id==lightDetailId){
+      panellights::drawDetail({24,92,SCREEN_W-48,H-108},it,D.colors,simLightCallbacks());return;}
+  }
+  panellights::drawGrid({24,92,SCREEN_W-48,560},D.lights,lightPage,simLightCallbacks());
+}
 
 static G26Map frameMap,pageMap;
 
@@ -266,6 +296,17 @@ static void baseData(){
   D.scenes={{"spatial","Spatial","spatial",true,80,{}},{"custom","Personalizado","custom",true,80,
     {{"relogio","clock",0,0,4,2},{"clima","weather",4,0,4,2},{"consumo","power_now",8,0,4,2},
      {"janelas","windows",0,2,6,2},{"luzes","light_consoles",6,2,6,2}}}};
+  D.colors={{"teal",0,180,170},{"indigo",30,40,255},{"quente",255,140,40},
+            {"magenta",255,0,255},{"ambar",255,90,0},{"roxo",140,0,255}};
+  D.lights={
+    {"cob","cob","Mesa · consoles",true,true,true,false,70,255,170,90,true,true,false,false},
+    {"ws","ws","Mesa · PC",true,true,true,false,45,0,180,170,true,true,true,false},
+    {"sala","ws","Sala",true,true,false,false,60,255,140,40,true,true,true,false},
+    {"quarto","ws","Quarto",true,false,false,false,0,0,0,0,true,true,true,false},
+    {"escritorio","ws","Escritório",true,true,true,false,80,140,0,255,true,true,true,false},
+    {"ceiling","ceiling","LED do teto",true,true,false,false,35,255,224,160,true,true,false,false},
+    {"partylight","partylight","PartyLight",true,true,true,false,70,255,90,0,true,true,true,true}};
+  lightPage=0;lightDetailId="";
   panelcustom::cancel(customEdit);
   tab=T_HOME;idleClock=false;confirmKey="";toastMsg="";
 }
@@ -310,8 +351,9 @@ int main(int argc,char** argv){
     if(!panelcustom::begin(customEdit,item->id.c_str(),D.scenesRev,boxes,n)){std::cerr<<"edicao nao abriu\n";return 2;}
     panelcustom::select(customEdit,2);panelcustom::cycleKind(customEdit,1);  // consumo -> energia hoje, nao salvo
   }
+  else if(scene=="iluminacao-7")tab=T_LUZES;
   else if(scene!="home"){std::cerr<<"cenario desconhecido\n";return 2;}
-  render();
+  if(scene=="iluminacao-7")drawLightsSim();else render();
   if(scene=="home-pendente"){
     // Mesmo desenho do firmware sobre o quadro pronto: borda do toque num
     // interruptor e selo "enviando..." no botao do comando.
@@ -345,6 +387,33 @@ int main(int argc,char** argv){
     if(sent.size()!=1||sent[0].path!="/api/display/scenes/widgets"||
        sent[0].body.indexOf("\"base_revision\":7")<0){
       std::cerr<<"salvar nao enviou a composicao com revisao base\n";bad++;}
+  }
+  if(scene=="iluminacao-7"){
+    if(buttons.size()!=21){std::cerr<<"grade deveria ter 21 botoes (7 blocos x 3), tem "<<buttons.size()<<"\n";bad++;}
+    // Interruptor do primeiro bloco (cob acesa): um toque apaga.
+    sent.clear();
+    panellightgrid::Rect area{24,140,SCREEN_W-48,512};
+    panellightgrid::Rect b0=panellightgrid::blockRect(area,0);
+    panellightgrid::Rect sw0=panellightgrid::switchRect(b0);
+    for(auto& b:buttons)if(b.x==sw0.x&&b.y==sw0.y)b.fn();
+    if(sent.size()!=1||sent[0].body.indexOf("\"dev\":\"cob\"")<0||sent[0].body.indexOf("\"on\":false")<0){
+      std::cerr<<"interruptor do cob nao enviou o comando esperado\n";bad++;}
+    // Luz desconhecida (Quarto, sem leitura): interruptor nao comanda nada.
+    panellightgrid::Rect b3=panellightgrid::blockRect(area,3);
+    panellightgrid::Rect sw3=panellightgrid::switchRect(b3);
+    sent.clear();
+    for(auto& b:buttons)if(b.x==sw3.x&&b.y==sw3.y)b.fn();
+    if(!sent.empty()){std::cerr<<"luz desconhecida gerou comando\n";bad++;}
+    // Corpo do bloco da Sala abre o detalhe com cores; voltar fecha.
+    panellightgrid::Rect b2=panellightgrid::blockRect(area,2);
+    for(auto& b:buttons)if(b.x==b2.x&&b.y==b2.y)b.fn();
+    if(lightDetailId!="sala"){std::cerr<<"corpo do bloco nao abriu o detalhe\n";bad++;}
+    drawLightsSim();
+    if(buttons.size()<8){std::cerr<<"detalhe sem controles de brilho/cor\n";bad++;}
+    sent.clear();
+    for(auto& b:buttons)if(b.w==152&&b.h==50)b.fn();   // Voltar
+    if(lightDetailId.length()){std::cerr<<"voltar nao fechou o detalhe\n";bad++;}
+    drawLightsSim();
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;
