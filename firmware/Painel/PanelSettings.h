@@ -21,7 +21,9 @@ struct Settings {
   bool   flip = false;
   bool   panelV2 = true;
   bool   ui26 = true;              // interface 2.6 (false = Home 2.5 de retorno)
-  int    idleStyle = 0;            // descanso 2.6: 0 Grade, 1 Noite, 2 Fusão
+  int    idleStyle = 0;            // descanso 2.6: 0 Grade, 1 Noite, 2 Fusão, 3 Persona
+  int    uiStyle = 0;              // visual 2.6: 0 atual, 1 Persona (padrao atual)
+  bool   personaNight = false;     // vermelho Persona contido a noite
 } cfgS;
 
 static Preferences prefs;
@@ -54,6 +56,8 @@ static void loadSettings() {
   cfgS.panelV2 = prefs.getBool("v2", true);
   cfgS.ui26    = prefs.getBool("ui26", true);
   cfgS.idleStyle = prefs.getInt("idleStyle", 0);
+  cfgS.uiStyle = prefs.getInt("uiStyle", 0);
+  cfgS.personaNight = prefs.getBool("personaNight", false);
   prefs.end();
 }
 
@@ -107,5 +111,7 @@ static void saveSettings() {
   prefs.putBool("v2", cfgS.panelV2);
   prefs.putBool("ui26", cfgS.ui26);
   prefs.putInt("idleStyle", cfgS.idleStyle);
+  prefs.putInt("uiStyle", cfgS.uiStyle);
+  prefs.putBool("personaNight", cfgS.personaNight);
   prefs.end();
 }

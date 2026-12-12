@@ -1,0 +1,41 @@
+// Testes de host do estilo Persona (lógica pura).
+#include <cstdio>
+#include <cstring>
+#include "PanelPersonaStyle.h"
+using namespace panelpersona;
+static int failures = 0;
+static void check(const char* name, bool ok) {
+  std::printf("  %s %s\n", ok ? "PASSOU" : "FALHOU", name);
+  if (!ok) failures++;
+}
+int main() {
+  check("padrao e visual atual", normalizeUi(0) == UiStyle::Current);
+  check("1 e Persona", normalizeUi(1) == UiStyle::Persona);
+  check("lixo volta ao atual", normalizeUi(9) == UiStyle::Current && normalizeUi(-1) == UiStyle::Current);
+  check("lateral tem 12 destinos", NAV_COUNT == 12);
+  check("lateral comeca em Inicio e termina em Configuracoes",
+        NAV_TABS[0] == 11 && NAV_TABS[11] == 9 &&
+        std::strcmp(NAV_LABELS[0], "Início") == 0 &&
+        std::strcmp(NAV_LABELS[11], "Configurações") == 0);
+  bool unique = true;
+  for (int i = 0; i < NAV_COUNT; i++)
+    for (int j = i + 1; j < NAV_COUNT; j++) if (NAV_TABS[i] == NAV_TABS[j]) unique = false;
+  check("destinos sem duplicata", unique);
+  check("menus acendem destino pai", navIndexForTab(12) == 1 && navIndexForTab(13) == 4);
+  check("cameras e historico na lateral", navIndexForTab(10) == 8 && navIndexForTab(8) == 9);
+
+  Intensity s;
+  check("sem ajuste nao preenche", intensityAlpha(s, 1000) == 0 && !intensityAnimating(s, 1000));
+  intensityTouch(s, 3, 70, 1000);
+  check("preenche junto com o toque", intensityAlpha(s, 1000) == 255 && intensityVisible(s, 3, 1000));
+  check("outra luz nao preenche", !intensityVisible(s, 4, 1000));
+  check("segura 0,6 s", intensityAlpha(s, 1600) == 255);
+  check("some em passos", intensityAlpha(s, 1700) < 255 && intensityAlpha(s, 1700) > 0);
+  check("volta ao vazado apos 1,4 s", intensityAlpha(s, 2400) == 0 && !intensityAnimating(s, 2400));
+  intensityTouch(s, 3, 45, 2200);  // toque durante o sumiço reabre
+  check("toque novo reabre na hora", intensityAlpha(s, 2200) == 255 && s.percent == 45);
+  check("proporcao do preenchimento", fillWidth(400, 70) == 280 && fillWidth(400, 20) == 80 &&
+        fillWidth(400, 100) == 400 && fillWidth(400, 0) == 0 && fillWidth(400, 140) == 400);
+  std::printf("falhas: %d\n", failures);
+  return failures ? 1 : 0;
+}

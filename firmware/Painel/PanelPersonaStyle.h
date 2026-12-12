@@ -1,0 +1,71 @@
+#pragma once
+// GameHub Guition — lógica pura do estilo Persona (sem Arduino/desenho).
+// Seleção persistida, navegação lateral completa e intensidade que
+// preenche na proporção da porcentagem e volta ao vazado.
+#include <cstdint>
+
+namespace panelpersona {
+
+enum class UiStyle : int { Current = 0, Persona = 1 };
+inline UiStyle normalizeUi(int saved) {
+  return saved == 1 ? UiStyle::Persona : UiStyle::Current;
+}
+inline const char* uiLabel(UiStyle s) {
+  return s == UiStyle::Persona ? "Persona" : "Atual";
+}
+
+// Ordem aprovada da lateral de nomes enxuta. Os códigos são os valores do
+// enum Tab do Model.h, repetidos aqui para a lógica pura não depender dele:
+// HOME=11 CASA=0 LUZES=1 LEDS=2 PC=3 TV=4 JOGOS=5 CONSOLES=6 CAMERAS=10
+// HISTORY=8 SHUTDOWN=7 PANEL=9.
+inline constexpr int NAV_COUNT = 12;
+inline constexpr int NAV_TABS[NAV_COUNT] = {11, 0, 1, 2, 3, 4, 5, 6, 10, 8, 7, 9};
+inline constexpr const char* NAV_LABELS[NAV_COUNT] = {
+    "Início", "Casa", "Luzes", "LEDs", "PC", "TV",
+    "Jogos", "Consoles", "Câmeras", "Histórico", "Desligar", "Configurações"};
+inline int navIndexForTab(int tab) {
+  for (int i = 0; i < NAV_COUNT; i++) if (NAV_TABS[i] == tab) return i;
+  if (tab == 12) return 1;   // menu Casa acende Casa
+  if (tab == 13) return 4;   // menu Equipamentos acende PC
+  return 0;
+}
+
+// Intensidade: preenche junto com o toque, segura 0,6 s depois do último
+// toque e some em 0,8 s. Toque novo reabre na hora. Nada se arrasta.
+struct Intensity {
+  int key = -1;              // luz ajustada (índice/hash estável de quem chama)
+  int percent = 0;
+  uint32_t lastTouchAt = 0;
+  bool active = false;
+};
+inline int clampPercent(int v) { return v < 0 ? 0 : v > 100 ? 100 : v; }
+inline void intensityTouch(Intensity& s, int key, int percent, uint32_t now) {
+  s.key = key;
+  s.percent = clampPercent(percent);
+  s.lastTouchAt = now;
+  s.active = true;
+}
+// Alfa do preenchimento 0..255 no instante now.
+inline int intensityAlpha(const Intensity& s, uint32_t now) {
+  if (!s.active) return 0;
+  uint32_t age = now - s.lastTouchAt;
+  if (age <= 600) return 255;
+  if (age >= 1400) return 0;
+  // 4-5 passos de transparência em 800 ms.
+  uint32_t step = (age - 600) / 160;          // 0..4
+  int alpha = 255 - (int)(step + 1) * 51;
+  return alpha < 0 ? 0 : alpha;
+}
+inline bool intensityVisible(const Intensity& s, int key, uint32_t now) {
+  return s.active && s.key == key && intensityAlpha(s, now) > 0;
+}
+inline bool intensityAnimating(const Intensity& s, uint32_t now) {
+  return s.active && (now - s.lastTouchAt) < 1400;
+}
+// Largura preenchida dentro de um bloco de largura w.
+inline int fillWidth(int w, int percent) {
+  if (w <= 0) return 0;
+  return w * clampPercent(percent) / 100;
+}
+
+}  // namespace panelpersona

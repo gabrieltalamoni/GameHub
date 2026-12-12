@@ -18,13 +18,14 @@
 
 namespace panelidle {
 
-enum class Style : int { Grid = 0, Night = 1, Fusion = 2 };
+enum class Style : int { Grid = 0, Night = 1, Fusion = 2, Persona = 3 };
 
 // Valor vindo da NVS pode ser de firmware futuro ou lixo: qualquer coisa
-// fora de 0..2 volta para a Grade, nunca para uma tela inexistente.
+// fora de 0..3 volta para a Grade, nunca para uma tela inexistente.
 inline Style normalize(int saved) {
   if (saved == 1) return Style::Night;
   if (saved == 2) return Style::Fusion;
+  if (saved == 3) return Style::Persona;
   return Style::Grid;
 }
 
@@ -32,6 +33,7 @@ inline const char* label(Style s) {
   switch (s) {
     case Style::Night: return "Noite";
     case Style::Fusion: return "Fusão";
+    case Style::Persona: return "Persona";
     default: return "Grade";
   }
 }

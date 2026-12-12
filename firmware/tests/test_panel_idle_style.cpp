@@ -17,9 +17,10 @@ int main() {
   check("padrao e Grade", normalize(0) == Style::Grid);
   check("1 e Noite", normalize(1) == Style::Night);
   check("2 e Fusao", normalize(2) == Style::Fusion);
+  check("3 e Persona", normalize(3) == Style::Persona);
   check("valor futuro volta para Grade", normalize(9) == Style::Grid);
   check("negativo volta para Grade", normalize(-1) == Style::Grid);
-  check("rotulos", eq(label(Style::Grid), "Grade") && eq(label(Style::Night), "Noite"));
+  check("rotulos", eq(label(Style::Grid), "Grade") && eq(label(Style::Night), "Noite") && eq(label(Style::Persona), "Persona"));
 
   check("saudacao noite", eq(greeting(23), "boa noite"));
   check("saudacao manha", eq(greeting(9), "bom dia"));
