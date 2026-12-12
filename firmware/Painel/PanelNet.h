@@ -1,0 +1,412 @@
+#pragma once
+// GameHub Guition — rede com o Pi em tarefas próprias: fila de comandos,
+// feedback de comando pendente, HTTP (GET/POST/bytes), resolução do servidor
+// (primário/reserva) e as tarefas commandTask/netTask. A tela nunca espera
+// o Pi: comandos e buscas rodam fora da tarefa de desenho.
+// Extraído do Painel.ino sem mudança de comportamento (item 11): incluído
+// depois de PanelParse.h, no mesmo ponto em que o código vivia. A E/S da
+// atualização de arte (PanelAssetUpdateIo.h) continua incluída mais abaixo,
+// como antes; aqui ficam só as declarações que ela completa.
+
+// ---------------------------------------------------------------------------
+//  Rede: tarefa própria (a tela nunca espera o Pi)
+// ---------------------------------------------------------------------------
+
+static std::vector<Cmd> cmdQueue;
+static std::vector<String> imgWanted;
+static std::vector<ImgBytes> imgReady;      // baixadas, esperando a tela decodificar
+static volatile bool fetchNow = true;
+static volatile bool commandBusy = false;
+static String commandFeedback;
+static volatile int customSaveResult = 0;  // widgets: 1 salvo, 2 conflito de revisão, 3 recusado
+static String activeConsoleJob;
+// Atualização da arte do cartão em duas fases (PanelAssetUpdateIo.h, incluído
+// depois da biblioteca 2.6): estado visível nas Configurações e no status.
+static panelasset::Machine assetUpdate;
+static volatile bool assetUpdateRequested = false;
+static void requestAssetUpdate();
+static void restartForAssetApply();
+static bool assetUpdateDownload();
+static void assetUpdateBootApply();
+static String activeJobStatusPath = "/api/consoles/jobs/";
+static uint32_t consoleJobStarted = 0, lastConsoleJobPoll = 0;
+
+static panelbrightness::Controller brightCtl;
+static String brightSceneKey;      // id/brilho da cena já reconciliados
+static bool brightSceneKnown = false;
+
+// Brilho da tela (PanelBrightness.h): cena atual, descanso e manual.
+// Chamado a cada volta do laço; a rampa avança sem bloquear toque/render.
+static void updateBrightness() {
+  // Pi fora do ar: mantém o último brilho de cena conhecido, sem limpar o
+  // manual nem saltar para o configurado por uma falha de rede.
+  static int lastScenePct = -1;
+  int scenePct = lastScenePct;
+  String key = brightSceneKey;
+  if (D.scenesOk) {
+    scenePct = -1;
+    for (const auto& sc : D.scenes)
+      if (sc.id == D.sceneCurrent) { scenePct = sc.brightness; break; }
+    lastScenePct = scenePct;
+    key = D.sceneCurrent + "/" + String(scenePct);
+  }
+  bool sceneChanged = brightSceneKnown && key != brightSceneKey;
+  if (!brightSceneKnown && D.scenesOk) {
+    // Primeira cena conhecida após ligar: se o manual foi ajustado nela
+    // (Configurações salva e reinicia), ele continua vencendo.
+    brightSceneKnown = true;
+    if (cfgS.manualBrightScene.length() && cfgS.manualBrightScene == D.sceneCurrent)
+      panelbrightness::setManual(brightCtl, cfgS.bright);
+  }
+  if (sceneChanged && cfgS.manualBrightScene.length()) {
+    cfgS.manualBrightScene = "";   // troca de cena encerra o manual guardado
+    saveSettings();
+  }
+  brightSceneKey = key;
+  long now = nowPi();
+  int hour = -1;
+  if (now > 1700000000L) { time_t tt = (time_t)now; struct tm lt; localtime_r(&tt, &lt); hour = lt.tm_hour; }
+  panelbrightness::update(brightCtl, cfgS.bright, scenePct, sceneChanged, idleClock, hour);
+  int pwm = panelbrightness::tick(brightCtl, millis());
+  if (pwm >= 0) display.setBrightness((uint8_t)pwm);
+}
+
+// Confirmação visual (PanelFeedback.h): destaque do botão tocado e selo de
+// comando pendente. Só a tarefa da tela mexe aqui; sendCommand() roda nela.
+static panelfeedback::Press pressMark;
+static panelfeedback::Pending pendingMark;
+static Tab pendingTab = T_HOME;              // selo só aparece na tela do comando
+static panelfeedback::Rect lastPressedRect;  // botão do toque atual
+static uint32_t lastPressedAt = 0;
+static bool pendingAwaitData = false;        // comando acabou; falta o estado seguinte
+static uint32_t pendingDataVer = 0, pendingDotsAt = 0;
+
+static void feedback(const String& message) {
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  commandFeedback = message;
+  xSemaphoreGive(dataMutex);
+}
+
+static bool sendCommand(const String& path, const String& body) {
+  // Offline gracioso: estado em cache não comanda nada; o comando não é
+  // guardado para depois (a casa pode ter mudado quando o Pi voltar).
+  if (!paneloffline::commandsAllowed(offlineTracker, WiFi.status() == WL_CONNECTED,
+                                     netOk, D.gotAt, millis())) {
+    feedback(offlineTracker.cause == paneloffline::Cause::Wifi
+                 ? "Sem Wi-Fi. O comando não foi guardado."
+                 : "Sem conexão atual com o Pi. O comando não foi guardado.");
+    return false;
+  }
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  if (!cmdQueue.empty() || (commandBusy && path != "/api/shutdown/cancel-pc")) {
+    xSemaphoreGive(dataMutex);
+    feedback("Aguarde a operação em andamento.");
+    return false;
+  }
+  commandBusy = true;
+  cmdQueue.push_back({path, body, millis()});
+  xSemaphoreGive(dataMutex);
+  // Selo "enviando…" no botão tocado até o estado seguinte confirmar. Jobs
+  // longos (console/desligamento) ganham o timeout do acompanhamento deles.
+  uint32_t timeout = path == "/api/shutdown/jobs" ? 185000
+                     : path == "/api/consoles/jobs" ? 100000
+                                                    : panelfeedback::PENDING_MS;
+  panelfeedback::Rect rect = lastPressedRect;
+  if (rect.w <= 0 || millis() - lastPressedAt > 2000)
+    rect = {SCREEN_W / 2 - 110, H - 168, 220, 48};   // sem botão: selo no rodapé
+  panelfeedback::startPending(pendingMark, rect, millis(), timeout);
+  pendingTab = tab;
+  pendingAwaitData = false;
+  pendingDotsAt = millis();
+  fetchNow = true;
+  return true;
+}
+
+static String piBase() {
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  String ip = cfgS.piIp;
+  xSemaphoreGive(dataMutex);
+  return "http://" + ip + ":8080";
+}
+
+static String resolveHost(const String& host) {
+  if (!host.length()) return "";
+  if (host.endsWith(".local")) {
+    IPAddress ip = MDNS.queryHost(host.substring(0, host.length() - 6), 2000);
+    return ip != IPAddress((uint32_t)0) ? ip.toString() : String("");
+  }
+  IPAddress ip;
+  if (ip.fromString(host)) return host;
+  return WiFi.hostByName(host.c_str(), ip) ? ip.toString() : String("");
+}
+
+// Sonda rápida: só troca de servidor quando o outro realmente responde /api/panel.
+static bool probeServer(const String& ip, uint32_t timeoutMs) {
+  if (!ip.length()) return false;
+  WiFiClient c;
+  if (!c.connect(ip.c_str(), 8080, timeoutMs)) { c.stop(); return false; }
+  c.print(String("GET /api/panel HTTP/1.1\r\nHost: ") + ip + "\r\nConnection: close\r\n\r\n");
+  uint32_t until = millis() + timeoutMs;
+  while (millis() < until && !c.available()) delay(10);
+  String line;
+  if (c.available()) line = c.readStringUntil('\n');
+  c.stop();
+  return line.startsWith("HTTP/1.1 200") || line.startsWith("HTTP/1.0 200");
+}
+
+// Servidor ativo: o primário (Pi) tem prioridade; se não responder, a reserva
+// (mini PC) assume. cfgS.piIp guarda sempre o IP que está no ar, então o painel
+// nunca fica sem servidor enquanto um dos dois estiver ligado.
+static void resolvePi() {
+  const String* hosts[2] = { &cfgS.pi, &cfgS.pi2 };
+  String* last[2] = { &cfgS.piIp, &cfgS.piIp2 };
+  for (int i = 0; i < 2; i++) {
+    String ip = resolveHost(*hosts[i]);
+    if (!ip.length()) ip = *last[i];   // nome não resolveu: tenta o último IP conhecido
+    if (!ip.length() || !probeServer(ip, 1500)) continue;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    *last[i] = ip;
+    cfgS.piIp = ip;
+    xSemaphoreGive(dataMutex);
+    Serial.printf("[REDE] servidor %d ativo: %s\n", i + 1, ip.c_str());
+    return;
+  }
+  Serial.println("[REDE] nenhum servidor respondeu");
+}
+
+static bool httpGet(const String& path, String& out) {
+  HTTPClient http;
+  http.setTimeout(6000);
+  http.setConnectTimeout(3000);
+  if (!http.begin(piBase() + path)) return false;
+  int code = http.GET();
+  if (code == 200) out = http.getString();
+  http.end();
+  return code == 200;
+}
+
+static bool httpPost(const String& path, const String& body) {
+  HTTPClient http;
+  bool jobRequest = path == "/api/consoles/jobs" || path == "/api/shutdown/jobs";
+  http.setTimeout((jobRequest || path == "/api/shutdown/cancel-pc") ? 8000 : 45000);
+  http.setConnectTimeout(3000);
+  if (!http.begin(piBase() + path)) { feedback("Não foi possível contatar o Pi."); return false; }
+  http.addHeader("Content-Type", "application/json");
+  int code = http.POST(body);
+  String reply = code > 0 ? http.getString() : "";
+  http.end();
+  if (code != 200) {
+    if (path == "/api/display/scenes/widgets") {
+      // 409 = o Pi mudou desde a leitura: nada foi sobrescrito. A tela fecha
+      // a edição ao consumir o retorno e recarrega na próxima leitura.
+      customSaveResult = code == 409 ? 2 : 3;
+      feedback(code == 409 ? "A cena mudou no Pi. Edição fechada para recarregar; tente de novo."
+                           : "O Pi recusou os widgets. Nada foi salvo.");
+      return false;
+    }
+    if (path == "/api/pc/monitors" && reply.length()) {
+      JsonDocument failure;
+      if (!deserializeJson(failure,reply) && failure["message"].is<const char*>()) {
+        feedback(failure["message"].as<String>());
+        return false;
+      }
+    }
+    feedback("Resultado não confirmado. Confira o aparelho antes de repetir.");
+    return false;
+  }
+  JsonDocument filter, response;
+  filter["ok"] = true;
+  filter["message"] = true;
+  filter["job_id"] = true;
+  filter["remote_result"]["ok"] = true;
+  filter["remote_result"]["message"] = true;
+  filter["tuya"]["err"] = true;
+  filter["state"]["cob"]["err"] = true;
+  filter["state"]["ws"]["err"] = true;
+  if (deserializeJson(response, reply, DeserializationOption::Filter(filter))) {
+    feedback("A resposta do servidor não pôde ser interpretada.");
+    return false;
+  }
+  bool ok = true;
+  String message = response["message"] | "";
+  if (!response["ok"].isNull()) ok = response["ok"].as<bool>();
+  if (!response["remote_result"].isNull()) {
+    ok = response["remote_result"]["ok"] | false;
+    message = response["remote_result"]["message"] | "";
+  }
+  JsonDocument request;
+  deserializeJson(request, body);
+  String deviceError = response["tuya"]["err"] | "";
+  if (!request["tuya"].isNull() && deviceError.length()) { ok = false; message = deviceError; }
+  if (jobRequest && response["ok"].isNull()) {
+    ok = false; message = "Resposta incompleta: resultado não confirmado.";
+  }
+  if (jobRequest && ok) {
+    String id = response["job_id"] | "";
+    bool valid = id.length() >= 16 && id.length() <= 80;
+    for (size_t i = 0; i < id.length(); i++) if (!isalnum((unsigned char)id[i]) && id[i] != '-' && id[i] != '_') valid = false;
+    if (!valid) { ok = false; message = "O resultado não pôde ser acompanhado."; }
+    else {
+      activeConsoleJob = id; consoleJobStarted = millis(); lastConsoleJobPoll = 0;
+      activeJobStatusPath = path + "/";
+      message = path == "/api/shutdown/jobs" ? "Desligamento em andamento..." : "Pedido enviado. Aguardando o console...";
+    }
+  }
+  if (!ok && !message.length()) message = "O servidor recusou o comando.";
+  if (path == "/api/display/scenes/widgets") customSaveResult = ok ? 1 : 3;
+  if (message.length()) feedback(message);
+  return ok;
+}
+
+static bool httpBytes(const String& path, uint8_t*& buf, size_t& len) {
+  HTTPClient http;
+  http.setTimeout(8000);
+  if (!http.begin(piBase() + path)) return false;
+  bool mosaic=path=="/api/camera/mosaic.jpg";
+  const char* cameraHeaders[]={"X-Camera-Refreshing","X-Camera-Refresh-In","X-Snapshot-At"};
+  if(mosaic)http.collectHeaders(cameraHeaders,3);
+  bool ok = false;
+  int code=http.GET();
+  if(mosaic) {
+    cameraPreparing=http.header("X-Camera-Refreshing")=="1";
+    float seconds=http.header("X-Camera-Refresh-In").toFloat();
+    cameraWaitMs=cameraPreparing?2000:(uint32_t)(constrain(seconds,2.0f,30.0f)*1000);
+    if(!seconds && !cameraPreparing)cameraWaitMs=30000;
+    if(code==200)cameraSnapshotAt=http.header("X-Snapshot-At").toInt();
+  }
+  if (code == 200) {
+    int n = http.getSize();
+    if (n > 0 && n < 400000) {
+      buf = (uint8_t*)heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+      if (buf) {
+        WiFiClient* s = http.getStreamPtr();
+        size_t got = 0;
+        uint32_t t0 = millis();
+        while (got < (size_t)n && millis() - t0 < 8000) {
+          int a = s->available();
+          if (a > 0) got += s->readBytes(buf + got, min((size_t)a, (size_t)n - got));
+          else delay(2);
+        }
+        ok = got == (size_t)n;
+        len = got;
+        if (!ok) { free(buf); buf = nullptr; }
+      }
+    }
+  }
+  http.end();
+  return ok;
+}
+
+// Comandos lentos e suas confirmações têm um único consumidor.
+static void commandTask(void*) {
+  for (;;) {
+    if (panelOta.uploading) { delay(100); continue; }
+    if (WiFi.status() != WL_CONNECTED) {
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      if (!cmdQueue.empty()) {
+        cmdQueue.clear(); commandBusy = activeConsoleJob.length() > 0;
+        commandFeedback = "Conexão perdida: comando pendente descartado.";
+      }
+      xSemaphoreGive(dataMutex);
+      delay(500); continue;
+    }
+    // Atualização da arte pedida no painel: baixa e valida aqui, sem travar
+    // a tela. O cartão só é escrito no próximo boot, antes do Wi-Fi.
+    if (assetUpdateRequested) {
+      assetUpdateRequested = false;
+      assetUpdateDownload();
+      commandBusy = activeConsoleJob.length() > 0;
+      fetchNow = true;
+      continue;
+    }
+    // 1) comandos pendentes
+    Cmd c;
+    bool has = false;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    if (!cmdQueue.empty()) { c = cmdQueue.front(); cmdQueue.erase(cmdQueue.begin()); has = true; }
+    xSemaphoreGive(dataMutex);
+    if (has) {
+      if (millis() - c.queuedAt > 12000) feedback("Comando expirado e descartado.");
+      else httpPost(c.path, c.body);
+      commandBusy = activeConsoleJob.length() > 0;
+      fetchNow = true;
+      continue;
+    }
+
+    // Acompanhamento sem bloquear as leituras: nenhuma repetição do POST.
+    if (activeConsoleJob.length() && millis() - lastConsoleJobPoll > 1000) {
+      lastConsoleJobPoll = millis();
+      String body;
+      if (httpGet(activeJobStatusPath + activeConsoleJob, body)) {
+        JsonDocument result;
+        if (!deserializeJson(result, body) && (result["done"] | false)) {
+          feedback(result["message"] | ((result["ok"] | false) ? "Operação concluída" : "Resultado não confirmado"));
+          activeConsoleJob = ""; commandBusy = false; fetchNow = true;
+        }
+      }
+    }
+    if (activeConsoleJob.length() && millis() - consoleJobStarted > (activeJobStatusPath == "/api/shutdown/jobs/" ? 180000 : 95000)) {
+      feedback("Resultado não confirmado. Confira os aparelhos antes de repetir.");
+      activeConsoleJob = ""; commandBusy = false; fetchNow = true;
+    }
+    delay(50);
+  }
+}
+
+static void netTask(void*) {
+  uint32_t lastFetch = 0, lastResolve = 0;
+  int fails = 0;
+  for (;;) {
+    if(panelOta.uploading) { delay(100); continue; }
+    if (WiFi.status() != WL_CONNECTED) {
+      netOk = false; netErr = "Sem Wi-Fi";
+      delay(500); continue;
+    }
+    if (millis() - lastResolve > 300000 || (fails >= 3 && millis() - lastResolve > 20000)) {
+      lastResolve = millis();
+      resolvePi();
+    }
+    // 2) resumo do Pi a cada 5 s (ou logo depois de um comando)
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    bool monitorFast = D.monitorState=="preview" || D.monitorState=="applying" || D.monitorState=="starting" || D.monitorState=="confirm";
+    xSemaphoreGive(dataMutex);
+    if (fetchNow || millis() - lastFetch > (monitorFast ? 1000 : 5000)) {
+      fetchNow = false;
+      lastFetch = millis();
+      String body;
+      PanelData p;
+      if (httpGet("/api/panel", body) && parsePanel(body, p)) {
+        fails = 0; netFailCount = 0;
+        panelFetchOkCount++; panelFetchLastOkAt = millis();
+        xSemaphoreTake(dataMutex, portMAX_DELAY);
+        incoming = std::move(p);
+        dataVer++;
+        xSemaphoreGive(dataMutex);
+        if (!netOk) {   // guarda o IP que funcionou
+          prefs.begin("painel", false); prefs.putString("piip", cfgS.piIp); prefs.end();
+        }
+        netOk = true;
+      } else {
+        fails++; netFailCount = fails; panelFetchFailCount++;
+        if (fails >= paneloffline::FAILS_TO_OFFLINE) netOk = false;
+        netErr = "Servidor não respondeu (" + cfgS.piIp + ")";
+      }
+    }
+    // 3) uma capa por vez
+    String want;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    if (!imgWanted.empty()) { want = imgWanted.front(); imgWanted.erase(imgWanted.begin()); }
+    xSemaphoreGive(dataMutex);
+    if (want.startsWith("/api/camera/") && (idleClock || tab!=T_CAMERAS)) { cameraPending=false; continue; }
+    if (want.length()) {
+      uint8_t* buf = nullptr;
+      size_t len = 0;
+      bool ok = httpBytes(want, buf, len);
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      imgReady.push_back({want, ok ? buf : nullptr, ok ? len : 0});
+      xSemaphoreGive(dataMutex);
+      continue;
+    }
+    delay(50);
+  }
+}
