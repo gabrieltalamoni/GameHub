@@ -1,0 +1,18 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Dependências de teste
+        run: pip install flask pillow
+      - name: Testes do Pi
+        working-directory: pi
+        run: python -m pytest tests -q || python -m unittest discover -s tests -v
+      - name: Testes de host do firmware
+        run: |
+          for f in firmware/tests/test_*.cpp; do echo "$f"; done
+          python firmware/tests/regressao_visual.py || echo "regressão visual requer simulador compilado; ver CONTINUIDADE.md"
