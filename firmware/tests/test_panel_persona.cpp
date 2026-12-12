@@ -29,11 +29,22 @@ int main() {
   intensityTouch(s, 3, 70, 1000);
   check("preenche junto com o toque", intensityAlpha(s, 1000) == 255 && intensityVisible(s, 3, 1000));
   check("outra luz nao preenche", !intensityVisible(s, 4, 1000));
-  check("segura 0,6 s", intensityAlpha(s, 1600) == 255);
-  check("some em passos", intensityAlpha(s, 1700) < 255 && intensityAlpha(s, 1700) > 0);
-  check("volta ao vazado apos 1,4 s", intensityAlpha(s, 2400) == 0 && !intensityAnimating(s, 2400));
-  intensityTouch(s, 3, 45, 2200);  // toque durante o sumiço reabre
-  check("toque novo reabre na hora", intensityAlpha(s, 2200) == 255 && s.percent == 45);
+  check("segura ~4 s apos o ultimo toque (pedido do dono: 3-5 s)",
+        INTENSITY_HOLD_MS >= 3000 && INTENSITY_HOLD_MS <= 5000 &&
+        intensityAlpha(s, 1000 + INTENSITY_HOLD_MS) == 255);
+  check("some suave em 0,8 s", INTENSITY_FADE_MS == 800 &&
+        intensityAlpha(s, 1000 + INTENSITY_HOLD_MS + 100) < 255 &&
+        intensityAlpha(s, 1000 + INTENSITY_HOLD_MS + 700) > 0);
+  check("volta ao vazado apos permanencia + sumico",
+        intensityAlpha(s, 1000 + INTENSITY_HOLD_MS + INTENSITY_FADE_MS) == 0 &&
+        !intensityAnimating(s, 1000 + INTENSITY_HOLD_MS + INTENSITY_FADE_MS));
+  intensityTouch(s, 3, 60, 3000);  // toque durante a permanencia reinicia
+  check("toque na permanencia reinicia os 4 s",
+        intensityAlpha(s, 3000 + INTENSITY_HOLD_MS) == 255 && s.percent == 60);
+  intensityTouch(s, 3, 45, 3000 + INTENSITY_HOLD_MS + 400);  // durante o sumiço
+  check("toque novo reabre na hora", intensityAlpha(s, 3000 + INTENSITY_HOLD_MS + 400) == 255 &&
+        s.percent == 45 &&
+        intensityAlpha(s, 3000 + INTENSITY_HOLD_MS + 400 + INTENSITY_HOLD_MS) == 255);
   check("proporcao do preenchimento", fillWidth(400, 70) == 280 && fillWidth(400, 20) == 80 &&
         fillWidth(400, 100) == 400 && fillWidth(400, 0) == 0 && fillWidth(400, 140) == 400);
   std::printf("falhas: %d\n", failures);

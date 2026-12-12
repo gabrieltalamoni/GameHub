@@ -30,8 +30,11 @@ inline int navIndexForTab(int tab) {
   return 0;
 }
 
-// Intensidade: preenche junto com o toque, segura 0,6 s depois do último
-// toque e some em 0,8 s. Toque novo reabre na hora. Nada se arrasta.
+// Intensidade: preenche junto com o toque, segura ~4 s depois do último
+// toque (pedido do dono: 3 a 5 s) e some em 0,8 s voltando ao vazado.
+// Toque novo durante a permanência ou o sumiço reabre na hora e reinicia
+// a contagem. Nada se arrasta. Se o comando ainda estiver pendente quando
+// o preenchimento acabar, só o selo discreto de enviando/aguardando fica.
 struct Intensity {
   int key = -1;              // luz ajustada (índice/hash estável de quem chama)
   int percent = 0;
@@ -45,14 +48,16 @@ inline void intensityTouch(Intensity& s, int key, int percent, uint32_t now) {
   s.lastTouchAt = now;
   s.active = true;
 }
+static constexpr uint32_t INTENSITY_HOLD_MS = 4000;  // permanência (dono: 3-5 s)
+static constexpr uint32_t INTENSITY_FADE_MS = 800;   // sumiço suave ao vazado
 // Alfa do preenchimento 0..255 no instante now.
 inline int intensityAlpha(const Intensity& s, uint32_t now) {
   if (!s.active) return 0;
   uint32_t age = now - s.lastTouchAt;
-  if (age <= 600) return 255;
-  if (age >= 1400) return 0;
+  if (age <= INTENSITY_HOLD_MS) return 255;
+  if (age >= INTENSITY_HOLD_MS + INTENSITY_FADE_MS) return 0;
   // 4-5 passos de transparência em 800 ms.
-  uint32_t step = (age - 600) / 160;          // 0..4
+  uint32_t step = (age - INTENSITY_HOLD_MS) / 200;          // 0..3, some aos 800 ms
   int alpha = 255 - (int)(step + 1) * 51;
   return alpha < 0 ? 0 : alpha;
 }
@@ -60,7 +65,7 @@ inline bool intensityVisible(const Intensity& s, int key, uint32_t now) {
   return s.active && s.key == key && intensityAlpha(s, now) > 0;
 }
 inline bool intensityAnimating(const Intensity& s, uint32_t now) {
-  return s.active && (now - s.lastTouchAt) < 1400;
+  return s.active && (now - s.lastTouchAt) < INTENSITY_HOLD_MS + INTENSITY_FADE_MS;
 }
 // Largura preenchida dentro de um bloco de largura w.
 inline int fillWidth(int w, int percent) {
