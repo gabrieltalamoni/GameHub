@@ -783,3 +783,19 @@ do dono: aprovar as prévias, OTA com código da tela preservando o slot
 de retorno e confirmar fisicamente lateral (CONFIGURAÇÕES), relógio,
 porcentagem de intensidade e legibilidade; só depois, exigência do
 token no Pi.
+
+### CI corrigida (12/12/2026)
+
+Primeira execução da CI no PR 9 falhou: o workflow instalava só
+`flask` e `pillow` (pytest nem estava instalado, caía no unittest) e
+16 testes quebravam no import — `requests` (6 módulos), `ps5_remoteplay`
+(9 testes de consoles) e `xbox` (1). Correção só no workflow: instalar
+as dependências reais `pi/requirements.txt`,
+`pi/requirements-consoles.txt` e `pi/requirements-pixel.txt`, rodar
+`unittest discover` direto, compilar e executar os testes de host do
+firmware (exceto `test_panel_home_v2.cpp`, incompatibilidade
+pré-existente documentada) e rodar a regressão visual sem fallback que
+esconda falha. Validação em venv limpo Python 3.12 com exatamente esses
+comandos: 323 testes do Pi OK, 15 testes de host OK e regressão visual
+com 42 imagens idênticas. Sem push nesta etapa; o dono importa o bundle
+e faz o push da correção.

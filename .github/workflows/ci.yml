@@ -7,12 +7,32 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
+      # Dependências reais importadas pelos testes do Pi: servidor
+      # (flask/requests/Pillow/bleak/websocket), consoles
+      # (ps5-remoteplay/xbox-webapi) e Pixel Display (pypixelcolor).
+      # Sem elas, 16 testes quebram no import (requests, ps5_remoteplay, xbox).
       - name: Dependências de teste
-        run: pip install flask pillow
+        run: >-
+          pip install
+          -r pi/requirements.txt
+          -r pi/requirements-consoles.txt
+          -r pi/requirements-pixel.txt
       - name: Testes do Pi
         working-directory: pi
-        run: python -m pytest tests -q || python -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -v
+      # Testes de host do firmware compilados e executados de verdade.
+      # test_panel_home_v2.cpp fica fora: depende de ModelForHost.h gerado
+      # por test_host.py e hoje não compila neste Linux (incompatibilidade
+      # pré-existente do mock, ver CONTINUIDADE.md).
       - name: Testes de host do firmware
         run: |
-          for f in firmware/tests/test_*.cpp; do echo "$f"; done
-          python firmware/tests/regressao_visual.py || echo "regressão visual requer simulador compilado; ver CONTINUIDADE.md"
+          for f in firmware/tests/test_*.cpp; do
+            case "$f" in *test_panel_home_v2.cpp) echo "pulado: $f"; continue;; esac
+            echo "== $f"
+            g++ -std=c++17 -I firmware/Painel "$f" -o /tmp/teste-host
+            /tmp/teste-host
+          done
+      # A regressão visual compila o simulador de host com g++ e compara os
+      # PNGs com as referências versionadas; falha de verdade reprova a CI.
+      - name: Regressão visual da Guition
+        run: python firmware/tests/regressao_visual.py
