@@ -588,90 +588,6 @@ static void drawEquipMenu26() {
   g6MenuTile(5, "Controle Universal", "LEDs e comandos IR/RF permitidos", gh26icon::ceiling_34, G6_CYAN, []() { g2Go(T_LEDS); });
 }
 
-// ---- Tela de descanso 2.6 ------------------------------------------------------
-
-static void drawIdleClock26() {
-  cv->fillScreen(G6_BG);
-  g26ResetClip();
-  const long now = nowPi();
-  const bool hasTime = now > 1700000000;
-  time_t value = now; struct tm local = {}; localtime_r(&value, &local);
-  const char* weekdays[] = {"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"};
-  const char* months[] = {"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"};
-  bool fresh = g2Fresh();
-
-  g26Icon(gh26icon::logo_46, 60, 48, G6_LIME);
-  g26Text("GameHub", 96, 48, F26_B28, G6_TEXT, 200, middle_left);
-  g26Circle(1136, 48, 7, fresh ? G6_LIME : G6_RED);
-  g26Text(fresh ? "Online" : "Offline", 1152, 48, F26_B28, fresh ? G6_LIME : G6_RED, 120, middle_left);
-  g6Sep(40, 92, 1200, 1);
-
-  const int cx = 420;
-  g26Text(hasTime ? hhmm(now) : String("--:--"), cx, 300, F26_CLOCK, G6_TEXT, 760, middle_center);
-  String date = hasTime ? String(weekdays[local.tm_wday]) + ", " + String(local.tm_mday) + " de " + months[local.tm_mon]
-                        : String("Sincronizando o horário...");
-  g26Text(date, cx, 432, F26_R28, G6_DIM, 760, middle_center);
-  g26Round(cx - 50, 470, 100, 4, 2, G6_LIME);
-  g26Text("Toque para voltar ao painel", cx, 508, F26_R18, G6_GRAY, 700, middle_center);
-  // Atalhos do descanso: segurar (toque longo) abre direto, só navegando.
-  // Toque simples continua só acordando para o painel.
-  auto idleChip = [&](const panelidlealert::Rect& r, const gh26icon::Icon& icon, const char* name) {
-    g26Round(r.x, r.y, r.w, r.h, 10, G6_SURF2);
-    g26Stroke(r.x, r.y, r.w, r.h, 10, 1, G6_OFF);
-    g26Icon(icon, r.x + 30, r.y + r.h / 2, G6_DIM);
-    g26Text(String("Segure: ") + name, r.x + 56, r.y + r.h / 2, F26_M18, G6_DIM, r.w - 66, middle_left);
-  };
-  idleChip(panelidlealert::LIGHTS_CHIP, gh26icon::ceiling_34, "Iluminação");
-  idleChip(panelidlealert::CAMERAS_CHIP, gh26icon::camera_34, "Câmeras");
-
-  // Clima da internet
-  const int wx = 846, wy = 140, ww = 394, wh = 400, wcx = wx + ww / 2;
-  g26Round(wx, wy, ww, wh, 12, G6_SURF2);
-  g26Text(D.city.length() ? D.city : String("Clima da sua cidade"), wcx, wy + 40, F26_M22, G6_DIM, ww - 40, middle_center);
-  bool weather = g2WeatherFresh();
-  if (weather) {
-    g26Icon(g6WeatherIcon(D.wText), wcx, wy + 112, G6_TEXT);
-    g26Text(num(D.wTemp, 0) + "°", wcx, wy + 196, F26_B46, G6_TEXT, ww - 40, middle_center);
-    g26Text(D.wText, wcx, wy + 250, F26_R28, G6_TEXT, ww - 40, middle_center);
-    g6Sep(wx + 40, wy + 290, ww - 80, 1);
-    if (!D.days.empty() && isfinite(D.days[0].min) && isfinite(D.days[0].max)) {
-      g26Text("Mín. " + num(D.days[0].min, 0) + "°", wcx - 16, wy + 326, F26_M22, G6_CYAN, 160, middle_right);
-      g26Text("Máx. " + num(D.days[0].max, 0) + "°", wcx + 16, wy + 326, F26_M22, G6_YEL, 160, middle_left);
-    }
-    g26Text("Atualizado " + ago(D.wAt), wcx, wy + 364, F26_R16, G6_GRAY, ww - 40, middle_center);
-  } else {
-    g26Text("Clima indisponível", wcx, wy + 190, F26_M22, G6_DIM, ww - 40, middle_center);
-    g26Text("Aguardando atualização do Pi", wcx, wy + 226, F26_R18, G6_GRAY, ww - 40, middle_center);
-  }
-
-  // Faixa: sensores identificados por id, luzes e consumo.
-  const Temp *outside, *room;
-  g2Sensors(outside, room);
-  const int cy = 596, ch = 150, cw = 284;
-  const int cx0[4] = {40, 344, 648, 952};
-  auto chip = [&](int i, const gh26icon::Icon& icon, const String& name, const String& val, uint32_t accent) {
-    int x = cx0[i];
-    g26Round(x, cy, cw, ch, 12, G6_SURF2);
-    g26Icon(icon, x + 36, cy + 40, accent);
-    g26Text(name, x + 68, cy + 40, F26_M18, G6_DIM, cw - 84, middle_left);
-    g26Text(val, x + 24, cy + 102, F26_B46, accent, cw - 40, middle_left);
-  };
-  auto temp = [&](const Temp* t) {
-    return fresh && D.homeFresh && t && t->online && isfinite(t->temp) ? num(t->temp, 1) + "°" : String("--");
-  };
-  chip(0, gh26icon::thermo_40, outside && outside->name.length() ? outside->name : String("Cima fora"), temp(outside), G6_YEL);
-  chip(1, gh26icon::thermo_40, room && room->name.length() ? room->name : String("Sala de jogos"), temp(room), G6_CYAN);
-  int lit = 0;
-  if (fresh && D.cobOk && D.cobOn) lit++;
-  if (fresh && D.wsOk && D.wsOn) lit++;
-  if (fresh && D.ceilingConfigured && D.ceilingOk && D.ceilingOn) lit++;
-  chip(2, gh26icon::ceiling_34, "Luzes", !fresh ? String("--") : lit == 0 ? String("Apagadas") : lit == 1 ? String("1 acesa") : String(lit) + " acesas",
-       lit ? G6_LIME : G6_DIM);
-  float watts = 0; int valid = 0;
-  if (fresh && D.homeFresh) for (const auto& p : D.plugs) if (p.online && isfinite(p.w) && p.w >= 0) { watts += p.w; valid++; }
-  chip(3, gh26icon::bolt_40, "Consumo", valid ? num(watts, 0) + " W" : String("-- W"), G6_YEL);
-}
-
 // ---- Configurações: estado dos recursos ----------------------------------------
 
 static void drawAssetStatus26(int x, int y, int w) {
@@ -689,3 +605,7 @@ static void drawAssetStatus26(int x, int y, int w) {
     g26RestartRequested = true;
   });
 }
+
+// Telas de descanso 2.6 escolhíveis (Grade/Noite/Fusão) e o seletor das
+// Configurações: desenho em PanelIdle26.h, lógica pura em PanelIdleStyle.h.
+#include "PanelIdle26.h"

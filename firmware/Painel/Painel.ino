@@ -47,6 +47,7 @@
 #include <esp_system.h>  // esp_reset_reason() p/ telemetria
 #include <time.h>
 #include <sys/time.h>
+#include <algorithm>
 #include <functional>
 #include <vector>
 
@@ -727,7 +728,7 @@ static void render() {
   sceneTitleOverride = "";
   if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;
   if (!cfgS.ui26) { render25(); return; }
-  if (idleClock) { drawIdleClock26(); if (!apMode) paneloffline::drawBadge26(offlineTracker, millis()); present(); dirty = false; return; }
+  if (idleClock) { drawIdleClock26(panelidle::normalize(cfgS.idleStyle)); if (!apMode) paneloffline::drawBadge26(offlineTracker, millis()); present(); dirty = false; return; }
   cv->fillScreen(G6_BG);
   const bool full = tab == T_HOME || tab == T_JOGOS || tab == T_CASA_MENU || tab == T_EQUIP_MENU;
   if (apMode) {
@@ -792,6 +793,18 @@ static void render() {
   if (!apMode && tab == T_PANEL) {
     g26Fill(G6_PAGE_X + 1, 640, SCREEN_W - G6_PAGE_X - 1, 76, G6_BG);
     drawAssetStatus26(98, 646, 830);
+    // Seletor do descanso 2.6 em blocos grandes, sobre o botão antigo de
+    // relógio da página legada (removido da lista para não sombrear o toque).
+    buttons.erase(std::remove_if(buttons.begin(), buttons.end(),
+                                 [](const Button& b) { return b.y >= 716; }),
+                  buttons.end());
+    g26Fill(G6_PAGE_X + 1, 716, SCREEN_W - G6_PAGE_X - 1, 84, G6_BG);
+    drawIdleStyleSelector26(98, 724, 1158, panelidle::normalize(cfgS.idleStyle),
+        [](panelidle::Style style) {
+          cfgS.idleStyle = (int)style; saveSettings(); dirty = true;
+          toast(String("Descanso: ") + panelidle::label(style));
+        },
+        []() { showIdleClock(); });
     bool asking = confirmKey == "ui25" && millis() - confirmAt < 5000;
     g26Round(944, 656, 312, 44, 8, asking ? G6_YEL : G6_SURF);
     g26Text(asking ? "Toque de novo" : "Voltar à interface 2.5", 1100, 678, F26_M18, asking ? G6_BG : G6_TEXT, 296, middle_center);
@@ -925,10 +938,10 @@ void loop() {
       panelhealth::noteTouchDown(health);
       touching=true; sx=ev.x; sy=ev.y; pressAt=ev.at; lastInteractionAt=millis();
       consumeTouch=idleClock;
-      if(idleClock) {
-        // Descanso: não acorda já no encostar. Toque simples acorda ao
-        // soltar (consumido); toque longo sobre um cartão de atalho abre
-        // Iluminação/Câmeras direto, só navegando. Ver PanelIdleAlert.h.
+      if(idleClock && !cfgS.ui26) {
+        // Descanso 2.5: toque longo sobre um cartão de atalho abre
+        // Iluminação/Câmeras direto. Na 2.6 não há atalhos: qualquer
+        // toque acorda ao soltar, consumido.
         panelidlealert::gestureDown(idleGesture, sx, sy, ev.at);
       }
       else if (!apMode) {
@@ -950,7 +963,7 @@ void loop() {
         consumeTouch=false; panelhealth::noteTouchIgnored(health);
         // Toque simples no descanso: acorda para o painel e é consumido.
         // Se o atalho já navegou, a soltura não faz mais nada.
-        if (idleClock && panelidlealert::gestureUp(idleGesture)) {
+        if (idleClock && (cfgS.ui26 || panelidlealert::gestureUp(idleGesture))) {
           idleClock=false; confirmKey=""; dirty=true;
         } else {
           panelidlealert::gestureUp(idleGesture);
@@ -979,7 +992,7 @@ void loop() {
       }
     }
   }
-  if (idleClock && touching) {
+  if (idleClock && touching && !cfgS.ui26) {
     // Dedo ainda na tela do descanso: completa o toque longo do atalho.
     auto detail = Board.Touch.getDetail();
     panelidlealert::Shortcut shortcut =

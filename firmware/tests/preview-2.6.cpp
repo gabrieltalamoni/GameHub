@@ -29,6 +29,7 @@ public:
   void remove(size_t i){if(i<s.size())s.erase(i);}
   void reserve(size_t n){s.reserve(n);}
   void toLowerCase(){for(char &x:s)x=std::tolower(static_cast<unsigned char>(x));}
+  void toUpperCase(){for(char &x:s)x=std::toupper(static_cast<unsigned char>(x));}
   void trim(){auto a=s.find_first_not_of(" \t\r\n");if(a==std::string::npos){s.clear();return;}s=s.substr(a,s.find_last_not_of(" \t\r\n")-a+1);}
   int indexOf(const char* x)const{auto a=s.find(x);return a==std::string::npos?-1:(int)a;}
   int indexOf(const String& x)const{return indexOf(x.c_str());}
@@ -174,7 +175,7 @@ static constexpr uint32_t C_BG=0x090B0Cu,C_PANEL=0x1C1E20u,C_PANEL2=0x2A2C2Fu,C_
   C_OPEN=0x7FE3D0u,C_ALERT=0xFF5D5Du,C_GOLD=0xFFCC00u,C_ORANGE=0xFF9A3Cu;
 static const int PAD=24,TOP_H=76;
 static const uint32_t IDLE_CLOCK_MS=900000;
-bool idleClock=false;uint32_t lastInteractionAt=0;
+bool idleClock=false;uint32_t lastInteractionAt=0;int idleStyleSim=0;
 uint32_t mix(uint32_t a,uint32_t,float){return a;}
 void bigNum(const String& s,int x,int y,const lgfx::IFont* f,uint32_t c,bool=false){text(s,x,y,f,c);}
 void card(int x,int y,int w,int h,const char* label=nullptr,uint32_t border=C_LINE){
@@ -279,7 +280,7 @@ static int checkGeometry(const char* name){
 static void render(){
   updateDoorIndicator();
   buttons.clear();g26Use(frameMap);
-  if(idleClock){drawIdleClock26();paneloffline::drawBadge26(offlineTracker,millis());return;}
+  if(idleClock){drawIdleClock26(panelidle::normalize(idleStyleSim));paneloffline::drawBadge26(offlineTracker,millis());return;}
   cv->fillScreen(G6_BG);
   bool full=tab==T_HOME||tab==T_CASA_MENU||tab==T_EQUIP_MENU;
   if(!D.ok){g26Text("Conectando ao Raspberry Pi...",670,H/2,F26_R28,G6_DIM,1100,middle_center);}
@@ -293,6 +294,11 @@ static void render(){
   }
   drawSidebar26();drawHeader26();
   if(D.ok&&tab==T_PANEL){g26Fill(G6_PAGE_X+1,640,SCREEN_W-G6_PAGE_X-1,76,G6_BG);drawAssetStatus26(98,646,830);
+    buttons.erase(std::remove_if(buttons.begin(),buttons.end(),[](const Button& b){return b.y>=716;}),buttons.end());
+    g26Fill(G6_PAGE_X+1,716,SCREEN_W-G6_PAGE_X-1,84,G6_BG);
+    drawIdleStyleSelector26(98,724,1158,panelidle::normalize(idleStyleSim),
+      [](panelidle::Style st){idleStyleSim=(int)st;dirty=true;toast(String("Descanso: ")+panelidle::label(st));},
+      [](){idleClock=true;dirty=true;});
     g26Round(944,656,312,44,8,G6_SURF);g26Text("Voltar à interface 2.5",1100,678,F26_M18,G6_TEXT,296,middle_center);addButton(944,656,312,44,[](){});}
   paneloffline::drawBadge26(offlineTracker,millis());
   if(toastMsg.length()){int tw=min(760,max(360,g26Width(F26_M22,toastMsg)+60)),tx=(W-tw)/2,ty=H-92;
@@ -330,7 +336,7 @@ static void baseData(){
   lightPage=0;lightDetailId="";
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
-  tab=T_HOME;idleClock=false;confirmKey="";toastMsg="";
+  tab=T_HOME;idleClock=false;idleStyleSim=0;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";
 }
 
 int main(int argc,char** argv){
@@ -388,6 +394,13 @@ int main(int argc,char** argv){
     panelasset::markWaitingBoot(assetUpdate);
   }
   else if(scene=="descanso")idleClock=true;
+  else if(scene=="descanso-noite"){idleClock=true;idleStyleSim=1;}
+  else if(scene=="descanso-fusao"){idleClock=true;idleStyleSim=2;}
+  else if(scene=="descanso-aberto"){idleClock=true;D.doors[3].open=true;D.doors[1].open=true;}
+  else if(scene=="descanso-offline"){idleClock=true;idleStyleSim=1;D.gotAt=millis()-7*60000;netOk=false;
+    paneloffline::noteSuccess(offlineTracker,D.gotAt);
+    paneloffline::observe(offlineTracker,millis()-60000,true,1);
+    paneloffline::observe(offlineTracker,millis(),true,2);}
   else if(scene=="cabecalho-aberto"){D.doors[3].open=true;D.doors[1].open=true;}
   else if(scene=="cabecalho-cache"){
     // Portão aberto na última leitura; Pi caiu: indicador em cache + selo.
@@ -500,11 +513,21 @@ int main(int argc,char** argv){
     if(!opened||tab!=T_CASA){std::cerr<<"pilula nao abriu Casa\n";bad++;}
     if(!sent.empty()){std::cerr<<"indicador gerou comando (deveria ser so leitura)\n";bad++;}
   }
-  if(scene=="descanso"){
-    // Cartões de atalho desenhados; gesto é toque longo, sem botão/comando.
-    if(panelidlealert::zoneAt(panelidlealert::LIGHTS_CHIP.x+10,panelidlealert::LIGHTS_CHIP.y+10)!=panelidlealert::Shortcut::Lights){std::cerr<<"zona Iluminacao errada\n";bad++;}
-    if(panelidlealert::zoneAt(panelidlealert::CAMERAS_CHIP.x+10,panelidlealert::CAMERAS_CHIP.y+10)!=panelidlealert::Shortcut::Cameras){std::cerr<<"zona Cameras errada\n";bad++;}
+  if(scene.rfind("descanso",0)==0){
+    // Descanso 2.6 novo: sem botoes nem atalhos; qualquer toque acorda.
     if(!buttons.empty()){std::cerr<<"descanso nao deveria registrar botoes\n";bad++;}
+    if(!sent.empty()){std::cerr<<"descanso gerou comando\n";bad++;}
+  }
+  if(scene=="configuracoes"){
+    // Seletor do descanso: tres blocos grandes + Ver descanso, sem o
+    // botao antigo de relogio sombreando o toque na faixa inferior.
+    int selector=0;for(auto& b:buttons)if(b.y==724&&b.h==60)selector++;
+    if(selector!=4){std::cerr<<"seletor do descanso deveria ter 4 blocos, tem "<<selector<<"\n";bad++;}
+    for(auto& b:buttons)if(b.x==98+292&&b.y==724)b.fn();  // Descanso: Noite
+    if(idleStyleSim!=1){std::cerr<<"seletor nao trocou para Noite\n";bad++;}
+    render();
+    for(auto& b:buttons)if(b.x==98+3*292&&b.y==724)b.fn();  // Ver descanso
+    if(!idleClock){std::cerr<<"Ver descanso nao entrou no descanso\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;
