@@ -17,7 +17,11 @@ async function drawServer() {
       ["Temperatura", h.temperature == null ? "Sem leitura" : h.temperature.toLocaleString("pt-BR") + " °C"],
       ["Memória disponível", h.ram_available == null || !h.ram_total ? "Sem leitura" : gib(h.ram_available) + " de " + gib(h.ram_total)],
       ["Disco livre", gib(h.disk_free) + " de " + gib(h.disk_total)],
-      ["Alimentação", energy]
+      ["Alimentação", energy],
+      ["Carga (1/5/15 min)", h.load ? h.load.join(" · ") : "Sem leitura"],
+      ["Backup", h.backup && h.backup.known ? "há " + h.backup.age_hours + " h" : "Ainda sem registro"],
+      ["Integrações com erro", (h.integrations || []).filter(i => i.configured && !i.ok).map(i => i.platform).join(", ") || "Nenhuma"],
+      ["Alertas", (h.alerts || []).map(a => a.text).join(" ") || "Nenhum"]
     ];
     serverNode("health").replaceChildren(...fields.flatMap(([key,value]) => {
       const dt = document.createElement("dt"), dd = document.createElement("dd");
@@ -55,3 +59,22 @@ serverNode("read").onclick = drawServer;
 serverNode("sync").onclick = () => serverAction(false);
 serverNode("reboot").onclick = () => serverAction(true);
 setInterval(() => { if (!document.hidden && tab === "servidor") drawServer(); }, 30000);
+
+async function drawReport() {
+  try {
+    const r = await fetch("/api/report", {cache:"no-store", signal:AbortSignal.timeout(8000)});
+    if (!r.ok) throw Error();
+    const d = await r.json(), e = d.energy || {};
+    const fields = [
+      ["Consumo hoje", e.today_kwh == null ? "Sem leitura" : e.today_kwh + " kWh"],
+      ["Consumo 7 dias", e.kwh_7d + " kWh"],
+      ["Consumo 15 dias", e.kwh_15d + " kWh"],
+      ...(d.temperatures || []).map(t => [t.name, "mín " + t.min_15d + "° · máx " + t.max_15d + "° (15 dias)"])
+    ];
+    serverNode("report").replaceChildren(...fields.flatMap(([k,v]) => {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = k; dd.textContent = v; return [dt,dd];
+    }));
+  } catch { serverNode("report").textContent = "Relatório indisponível."; }
+}
+serverNode("report-read").onclick = drawReport;

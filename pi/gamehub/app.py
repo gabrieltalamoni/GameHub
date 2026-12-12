@@ -35,6 +35,11 @@ import camera
 import pixel_display
 import pixel_events
 import panel_assets
+import server_health
+import backup as backup_mod
+import home_report
+import events as events_mod
+import command_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -44,6 +49,8 @@ app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_pat
 
 app.register_blueprint(pixel_display.bp)
 app.register_blueprint(panel_assets.bp)   # arte 2.6 da Guition, somente leitura
+app.register_blueprint(events_mod.bp)     # SSE de mudanças; /api/panel segue igual
+app.before_request(command_token.check)   # token opcional, desligado por padrão
 
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
@@ -105,6 +112,7 @@ def fetch_all():
     except Exception as e:
         log.warning("histórico: %s", e)
     fetching["on"] = False
+    events_mod.bump()
 
 
 def fetch_loop():
@@ -645,6 +653,12 @@ def api_panel():
     })
 
 
+@app.route("/api/report")
+def api_report():
+    return jsonify(home_report.build(tuya.state["devices"], cfg.get("tarifa", 0),
+                                     cfg.get("tv_home") or []))
+
+
 @app.route("/api/energy")
 def api_energy():
     return jsonify(energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)))
@@ -705,7 +719,13 @@ def api_console_job_status(job_id):
 
 @app.get("/api/system/health")
 def api_system_health():
-    response = jsonify(system_control.health())
+    integrations = [{"platform": pf, "ok": bool(p.get("ok")), "error": p.get("error") or "",
+                     "configured": bool(p.get("configured"))}
+                    for pf, p in state.get("profiles", {}).items()]
+    response = jsonify({**system_control.status(),
+                        **server_health.collect(integrations, backup_mod.status()),
+                        "command_token_enabled": command_token.enabled(),
+                        "events_version": events_mod.version()})
     response.headers["Cache-Control"] = "no-store"
     return response
 
