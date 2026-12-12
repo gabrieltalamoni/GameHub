@@ -23,9 +23,9 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QGridLayout, QHB
                                QVBoxLayout, QWidget)
 
 try:
-    from .api import Api
+    from .api import Api, command_token
 except ImportError:                      # rodando como script solto
-    from api import Api
+    from api import Api, command_token
 
 try:
     from . import partylight
@@ -1201,6 +1201,23 @@ class Main(QMainWindow):
         b.clicked.connect(self.save_host)
         r.addWidget(b)
         lay.addLayout(r)
+        # Token de comando: guardado no QSettings deste PC, nunca exibido.
+        # A variável de ambiente GAMEHUB_COMMAND_TOKEN, se existir, vence.
+        lay.addWidget(lbl("Token de comando (só quando o Pi passar a exigir; o salvo nunca é exibido):", dim=True))
+        r = QHBoxLayout()
+        self.cmdtoken = QLineEdit()
+        self.cmdtoken.setEchoMode(QLineEdit.Password)
+        r.addWidget(self.cmdtoken)
+        b = QPushButton("Salvar token")
+        b.clicked.connect(self.save_cmdtoken)
+        r.addWidget(b)
+        b = QPushButton("Remover")
+        b.clicked.connect(self.remove_cmdtoken)
+        r.addWidget(b)
+        lay.addLayout(r)
+        self.cmdtoken_status = lbl("", dim=True, wrap=True)
+        lay.addWidget(self.cmdtoken_status)
+        self.draw_cmdtoken()
         server_button = QPushButton("Abrir painel do servidor")
         server_button.clicked.connect(self.open_server_panel)
         lay.addWidget(server_button)
@@ -1248,6 +1265,31 @@ class Main(QMainWindow):
         self.api.host = ""
         self.kick()
 
+    def draw_cmdtoken(self):
+        saved = bool(QSettings(APP, APP).value("command_token", ""))
+        self.cmdtoken.setPlaceholderText(
+            "Token salvo neste PC (valor oculto)" if saved
+            else "Cole o token para salvar neste PC")
+        self.cmdtoken_status.setText(
+            "Token salvo neste PC (valor oculto)." if saved
+            else "Nenhum token salvo: os comandos vão sem token, como hoje.")
+
+    def save_cmdtoken(self):
+        value = self.cmdtoken.text().strip()
+        if not value:
+            self.cmdtoken_status.setText("Cole o token antes de salvar.")
+            return
+        QSettings(APP, APP).setValue("command_token", value)
+        self.api.token = command_token(saved=value)   # ambiente continua vencendo
+        self.cmdtoken.clear()
+        self.draw_cmdtoken()
+
+    def remove_cmdtoken(self):
+        QSettings(APP, APP).remove("command_token")
+        self.api.token = command_token(saved="")
+        self.cmdtoken.clear()
+        self.draw_cmdtoken()
+
     def want(self, key):
         return self.notif[key].isChecked()
 
@@ -1270,7 +1312,7 @@ class App(QObject):
     def __init__(self, qapp, start_hidden):
         super().__init__()
         self.qapp = qapp
-        self.api = Api()
+        self.api = Api(token=QSettings(APP, APP).value("command_token", ""))
         self.tray = QSystemTrayIcon(make_icon())
         self.tray.setToolTip("GameHub")
         self.win = Main(self.api, self.tray)
