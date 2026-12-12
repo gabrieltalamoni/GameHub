@@ -19,6 +19,7 @@ import fetchers
 import lights
 import store
 import display_scenes
+import scene_events
 import pc
 import consoles
 import shutdown_all
@@ -45,6 +46,10 @@ app.register_blueprint(pixel_display.bp)
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
 scenes_doc = display_scenes.load()
+# Evento confirmado (jogar/filme) com histerese; avança a cada /api/panel,
+# que a Guition consulta a cada poucos segundos. Só apresentação.
+scene_event_tracker = scene_events.EventTracker()
+scene_event_lock = threading.Lock()
 fail_streak = {pf: 0 for pf in store.PLATFORMS}
 refresh_now = threading.Event()
 fetching = {"on": False}
@@ -316,13 +321,13 @@ def api_display_scenes_widgets():
             data.get("widgets"), data.get("base_revision"))
         if status == "conflict":
             return jsonify(ok=False, error=error, revision=scenes_doc["revision"],
-                           display=display_scenes.panel_block(scenes_doc, target)), 409
+                           display=scene_block(target)), 409
         if status != "ok":
             return jsonify(ok=False, error=error), 400
         scenes_doc = updated
         display_scenes.save(scenes_doc)
     return jsonify(ok=True, message="Widgets salvos.", revision=scenes_doc["revision"],
-                   display=display_scenes.panel_block(scenes_doc, target))
+                   display=scene_block(target))
 
 
 @app.route("/api/display/select", methods=["POST"])
@@ -351,7 +356,7 @@ def api_display_select():
     except Exception:
         log.exception("Pixel Display: modo de exibição")
     return jsonify(ok=True, scene=scene, revision=scenes_doc["revision"],
-                   display=display_scenes.panel_block(scenes_doc, target))
+                   display=scene_block(target))
 
 
 @app.route("/api/display/mode", methods=["POST"])
@@ -366,7 +371,14 @@ def api_display_mode():
         scenes_doc = updated
         display_scenes.save(scenes_doc)
     return jsonify(ok=True, revision=scenes_doc["revision"],
-                   display=display_scenes.panel_block(scenes_doc, data.get("target", "guition")))
+                   display=scene_block(data.get("target", "guition")))
+
+
+def scene_block(target="guition"):
+    """Bloco de cenas com a cena efetiva; o evento confirmado só vale para a
+    Guition (o HDMI não tem as telas Gaming/Cinema)."""
+    event = scene_event_tracker.current if target == "guition" else None
+    return display_scenes.panel_block(scenes_doc, target, event=event)
 
 
 def lights_on():
@@ -585,6 +597,17 @@ def api_panel():
                        power_total=sum(not r.get("missing") for r in power_results),
                        power_ok=sum(bool(r.get("ok")) for r in power_results),
                        power_missing=sum(r.get("missing", 0) for r in power_results))
+    pc_status, tv_status, consoles_status = pc.status(cfg), tv.status(), consoles.status()
+    # Gatilho de cena (jogar/filme) só com sinais já coletados acima; a
+    # histerese evita trocar a cena da Guition a cada oscilação de estado.
+    raw_event = scene_events.detect({
+        "playing": bool(playing),
+        "console_on": any(item.get("power") == "on" for item in consoles_status.values()),
+        "tv_on": tv_status.get("on") is True,
+        "tv_app": tv_status.get("app", ""), "tv_app_name": tv_status.get("app_name", ""),
+    })
+    with scene_event_lock:
+        scene_event = scene_event_tracker.update(raw_event, time.time())
     return jsonify({
         "t": int(time.time()),
         "system": system_control.status(),
@@ -603,18 +626,18 @@ def api_panel():
                    "partylight": party_panel},
         "colors": lights.COLORS, "scenes": list(lights.SCENES),
         "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
-        "pc": pc.status(cfg), "tv": tv.status(), "playing": playing, "recent": recent,
+        "pc": pc_status, "tv": tv_status, "playing": playing, "recent": recent,
         "console_controls_version": 1,
         "shutdown_controls_version": 1,
         "shutdown": shutdown_all.status(cfg),
         "consoles": {key: {"at": int(item.get("at") or 0), **{field: value for field, value in item.items()
                            if field in ("name", "power", "available", "can_wake", "can_sleep", "paired", "authenticated", "err", "busy")}}
-                     for key, item in consoles.status().items()},
+                     for key, item in consoles_status.items()},
         "remotes": [{"hub": d["hub_id"], "id": d["id"], "name": d["name"], "online": d["online"],
                      "keys": [{"id": k["id"], "name": k["name"].strip()} for k in d["keys"]]}
                     for d in tuya.remotes_status(cfg).get("devices", [])],
         "preset": (cfg.get("display") or {}).get("preset", ""),
-        "display_scenes": display_scenes.panel_block(scenes_doc, "guition"),
+        "display_scenes": display_scenes.panel_block(scenes_doc, "guition", event=scene_event),
     })
 
 

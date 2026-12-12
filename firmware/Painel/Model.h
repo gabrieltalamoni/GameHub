@@ -94,6 +94,7 @@ struct PanelData {
   bool scenesOk = false;
   uint32_t scenesRev = 0;
   String sceneCurrent, sceneDefault, sceneMode;
+  String sceneEvent, sceneSource;  // evento confirmado no Pi e origem da cena
   std::vector<SceneItem> scenes;
   bool monitorReady = false, piRebootReady = false, piRebootPending = false;
   String monitorChange, monitorState, monitorMessage, piToken, piError;

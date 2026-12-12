@@ -8,6 +8,7 @@
 
 #include "PanelGfx26.h"
 #include "PanelAssets26.h"
+#include "PanelSceneEvent.h"
 
 // Paleta aprovada (layout-2.6.json), com tons auxiliares para superfícies.
 static constexpr uint32_t G6_BG = 0x090B0Cu, G6_SURF = 0x242628u, G6_SURF2 = 0x17191Au;
@@ -110,6 +111,14 @@ static void drawHeader26() {
     tx = 134;
   }
   g26Text(g6Title(tab), tx, 40, F26_B46, G6_TEXT, 940 - tx, middle_left);
+  // Selo discreto quando a cena veio de um evento do Pi (jogar/filme).
+  // Só desenho: nenhuma área de toque nova nem mudança de layout.
+  const char* badge = panelsceneevent::badgeLabel(D.sceneSource.c_str(), D.sceneEvent.c_str());
+  if (badge[0]) {
+    g26Round(752, 22, 180, 36, 18, G6_SURF);
+    g26Stroke(752, 22, 180, 36, 18, 2, G6_LIME);
+    g26Text(badge, 842, 40, F26_M18, G6_LIME, 164, middle_center);
+  }
   g6Sep(946, 14, 2, 52);
   long now = nowPi();
   g26Text(now > 1700000000 ? hhmm(now) : String("--:--"), 1038, 40, F26_B46, G6_TEXT, 156, middle_center);

@@ -16,6 +16,7 @@
 #include "PanelDirty.h"
 #include "PanelFeedback.h"
 #include "PanelBrightness.h"
+#include "PanelSceneEvent.h"
 #include "PanelCustomEdit.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
@@ -345,6 +346,7 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.scenesRev = scenes["revision"] | 0u;
   p.sceneCurrent = scenes["current"] | ""; p.sceneDefault = scenes["default"] | "";
   p.sceneMode = scenes["mode"] | "auto";
+  p.sceneEvent = scenes["event"] | ""; p.sceneSource = scenes["source"] | "";
   for (JsonObject item : scenes["scenes"].as<JsonArray>()) {
     SceneItem scene{item["id"] | "", item["name"] | "", item["layout"] | "", item["enabled"] | false,
                     item["brightness"].isNull() ? -1 : (item["brightness"] | -1), {}};

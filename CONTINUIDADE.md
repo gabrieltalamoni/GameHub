@@ -265,6 +265,21 @@ Implementação da especificação de oito layouts, sobre o código real e sem t
   indisponível no ambiente de desenvolvimento, compilação do firmware e
   toque físico pendentes.
 - Brilho de cena é configurável no documento, mas o firmware ainda não aplica backlight por cena.
+- Gatilhos de evento jogar/filme (item 5 das melhorias, branch
+  `tonim/guition-redesenho-parcial`, sem OTA nem confirmação física):
+  `pi/gamehub/scene_events.py` detecta o evento só com sinais já coletados
+  para o `/api/panel` — "jogando agora" das plataformas ou console ligado
+  vira `jogar`; TV ligada com app de vídeo em primeiro plano vira `filme`
+  (a TV não informa reprodução, só o app aberto). Histerese de 20 s para
+  entrar e 90 s de ausência para sair; jogar vence filme. O bloco
+  `display_scenes` publica a cena efetiva resolvida, `event` e `source`
+  (`manual`/`evento`/`auto`); seleção manual vigente continua vencendo e o
+  botão do seletor virou "Voltar ao automático" para liberar os gatilhos.
+  A placa mostra selo "Evento · Jogar/Filme" no cabeçalho. Trocar de cena
+  continua só apresentação. Validado por testes do Pi (detecção, histerese,
+  manual, retorno ao padrão), teste de host do selo e simulador 2.6 sem
+  falhas; arduino-cli indisponível, compilação e confirmação física
+  pendentes.
 
 ---
 
@@ -343,7 +358,7 @@ Para as outras três fitas, basta preencher `ws_devices` com os MACs; nenhum có
 3. **Três fitas WS2811 restantes**: preencher `ws_devices` com os MACs.
 4. **Teto** segue `ok=false` ("LED do teto não respondeu na rede"), sem relação com o Bluetooth.
 5. **Widgets do Personalizado** e **brilho por cena** continuam pendentes (§10).
-- Gatilhos de evento (jogar/filme) existem no Pi; o firmware ainda não envia o evento.
+- Gatilhos de evento (jogar/filme) implementados no Pi e na placa (item 5, §10); falta OTA e confirmação física.
 
 ## 12. PartyLight: desligamento do grupo (06/12/2026)
 

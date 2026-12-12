@@ -1,5 +1,6 @@
 #pragma once
 #include "PanelCustomEdit.h"
+#include "PanelSceneEvent.h"
 // GameHub Guition 2.6 — cenas de exibição no visual aprovado.
 // Spatial e Ambient usam a Home 2.6 (sala ilustrada). As demais telas seguem
 // os modelos aprovados: Command Deck, Gaming, Cinema, Security, Energy e
@@ -780,8 +781,9 @@ static void drawScenePicker() {
   g26Text("Configurar cena", 836, 105, F26_B28, G6_TEXT, 400);
   String cur = D.sceneCurrent;
   String layout = sceneLayoutOf(cur);
-  g26Text(D.sceneMode == "manual" ? "Modo manual" : "Modo automático", 836, 145, F26_R18,
-          D.sceneMode == "manual" ? G6_YEL : G6_LIME, 400);
+  g26Text(panelsceneevent::modeLabel(D.sceneMode.c_str(), D.sceneSource.c_str(),
+                                     D.sceneEvent.c_str()),
+          836, 145, F26_R18, D.sceneMode == "manual" ? G6_YEL : G6_LIME, 400);
   struct Field { const char* label; String value; };
   Field fields[5] = {
     {"Exibição", layout.length() ? layout : String("--")},
@@ -799,8 +801,16 @@ static void drawScenePicker() {
   s26Button(836, 486, 396, 42, "Testar na Guition", G6_SURF, G6_TEXT, D.scenesOk && cur.length(), [cur]() {
     sceneSelect(cur);
   });
-  s26Button(836, 534, 396, 42, "Voltar ao padrão", G6_SURF, G6_TEXT, D.scenesOk && D.sceneDefault.length(), []() {
-    sceneSelect(D.sceneDefault);
+  // Voltar ao automático libera os gatilhos de evento; selecionar a padrão
+  // manualmente travaria o modo manual e o evento nunca trocaria a cena.
+  s26Button(836, 534, 396, 42, "Voltar ao automático", G6_SURF, G6_TEXT,
+            D.scenesOk && D.sceneMode == "manual", []() {
+    if (!g2Ready()) { toast("Aguarde a atualização do Pi."); return; }
+    if (sendCommand("/api/display/mode", "{\"target\":\"guition\",\"mode\":\"auto\"}")) {
+      scenePicker = false;
+      dirty = true;
+      toast("Modo automático");
+    }
   });
   s26Button(836, 582, 396, 42, "Fechar", G6_SURF, G6_TEXT, true, []() { scenePicker = false; dirty = true; });
   g26Text("A cena muda só a tela.", 836, 632, F26_R16, G6_GRAY, 396);
