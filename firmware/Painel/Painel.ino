@@ -673,6 +673,7 @@ static void g26FreeMem(uint8_t* p) { heap_caps_free(p); }
 static size_t g26FreeMemBytes() { return heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM); }
 #include "PanelHome26.h"
 #include "PanelScenes26.h"
+#include "PanelPersona.h"
 #include "PanelAssetUpdateIo.h"
 
 // Páginas internas existentes (2.5), compartilhadas pelas duas interfaces.
@@ -736,6 +737,42 @@ static void render25() {
   dirty = false;
 }
 
+static void drawLegacyScaledPersona() {
+  if (!pageReady) { drawLegacyPage(); return; }
+  pageCanvas.fillScreen(G6_BG);
+  cv = &pageCanvas; W = PAGE_W; g26Use(pageMap);
+  size_t first = buttons.size();
+  drawLegacyPage();
+  cv = &frame; W = SCREEN_W; g26Use(frameMap);
+  const float scale = 936.0f / PAGE_W;
+  pageCanvas.setPivot(PAGE_W / 2, H / 2);
+  pageCanvas.pushRotateZoom(&frame, 768, 84 + H * scale / 2, 0, scale, scale);
+  for (size_t i = first; i < buttons.size(); i++) {
+    buttons[i].x = 300 + (int)(buttons[i].x * scale);
+    buttons[i].y = 84 + (int)(buttons[i].y * scale);
+    buttons[i].w = max(24, (int)(buttons[i].w * scale));
+    buttons[i].h = max(24, (int)(buttons[i].h * scale));
+    buttons[i].ox = 300;
+  }
+}
+static void syncPersona() {
+  persona::uiStyle = cfgS.uiStyle;
+  persona::night = cfgS.personaNight;
+  persona::idleStyle = cfgS.idleStyle;
+  persona::persist = []() {
+    cfgS.uiStyle = persona::uiStyle;
+    cfgS.personaNight = persona::night;
+    cfgS.idleStyle = persona::idleStyle;
+    saveSettings();
+  };
+  persona::previewIdle = []() { showIdleClock(); };
+  persona::backTo25 = []() {
+    if (!confirmed("ui25")) return;
+    setUi26(false);
+  };
+  persona::drawLegacyScaled = []() { drawLegacyScaledPersona(); };
+}
+
 static void render() {
   panelfeedback::clearPress(pressMark);   // quadro completo apaga o destaque do toque
   buttons.clear();
@@ -744,7 +781,20 @@ static void render() {
   sceneTitleOverride = "";
   if (tab != T_HOME && tab != T_JOGOS) scenePicker = false;
   if (!cfgS.ui26) { render25(); return; }
-  if (idleClock) { drawIdleClock26(panelidle::normalize(cfgS.idleStyle)); if (!apMode) paneloffline::drawBadge26(offlineTracker, millis()); present(); dirty = false; return; }
+  syncPersona();
+  if (idleClock) {
+    if (panelidle::normalize(cfgS.idleStyle) == panelidle::Style::Persona) persona::idle();
+    else drawIdleClock26(panelidle::normalize(cfgS.idleStyle));
+    if (!apMode) paneloffline::drawBadge26(offlineTracker, millis());
+    present(); dirty = false; return;
+  }
+  if (!apMode && persona::active()) {
+    persona::render();
+    if (!apMode) paneloffline::drawBadge26(offlineTracker, millis());
+    drawToast();
+    if (!apMode) drawFeedbackOverlay();
+    present(); dirty = false; return;
+  }
   cv->fillScreen(G6_BG);
   const bool full = tab == T_HOME || tab == T_JOGOS || tab == T_CASA_MENU || tab == T_EQUIP_MENU;
   if (apMode) {
@@ -822,9 +872,14 @@ static void render() {
         },
         []() { showIdleClock(); });
     bool asking = confirmKey == "ui25" && millis() - confirmAt < 5000;
-    g26Round(944, 656, 312, 44, 8, asking ? G6_YEL : G6_SURF);
-    g26Text(asking ? "Toque de novo" : "Voltar à interface 2.5", 1100, 678, F26_M18, asking ? G6_BG : G6_TEXT, 296, middle_center);
-    addButton(944, 656, 312, 44, [](){
+    g26Round(944, 656, 150, 44, 8, G6_SURF);
+    g26Text("Estilo Persona", 1019, 678, F26_M18, G6_TEXT, 140, middle_center);
+    addButton(944, 656, 150, 44, [](){
+      cfgS.uiStyle = 1; saveSettings(); dirty = true; toast("Estilo Persona");
+    });
+    g26Round(1106, 656, 150, 44, 8, asking ? G6_YEL : G6_SURF);
+    g26Text(asking ? "Toque de novo" : "Voltar à 2.5", 1181, 678, F26_M18, asking ? G6_BG : G6_TEXT, 140, middle_center);
+    addButton(1106, 656, 150, 44, [](){
       if (!confirmed("ui25")) return;
       setUi26(false);
     });
@@ -1170,6 +1225,8 @@ void loop() {
   // (antes o descanso redesenhava a tela inteira a cada segundo).
   static long lastMinuteBucket = -1;
   if (panelMinuteChanged(nowPi(), lastMinuteBucket)) dirty = true;
+  if (cfgS.ui26 && persona::active() &&
+      panelpersona::intensityAnimating(persona::intensity, millis())) dirty = true;
   if (toastMsg.length() && millis() - toastAt > 4000) { toastMsg = ""; dirty = true; }
   if (confirmKey.length() && millis() - confirmAt > 5000) { confirmKey = ""; dirty = true; }
   // Telemetria: Wi-Fi a cada volta (custo mínimo), memória a cada 5 s e

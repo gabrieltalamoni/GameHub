@@ -285,16 +285,16 @@ static void drawIdleClock26(panelidle::Style style) {
   }
 }
 
-// Seletor das Configurações: três blocos grandes touch-first mais o
+// Seletor das Configurações: quatro blocos grandes touch-first mais o
 // "Ver descanso". Quem chama persiste a escolha e entra no descanso.
 static void drawIdleStyleSelector26(int x, int y, int w, panelidle::Style current,
                                     const std::function<void(panelidle::Style)>& onPick,
                                     const std::function<void()>& onPreview) {
   const int gap = 12, h = 60;
-  const int bw = (w - gap * 3) / 4;
-  const panelidle::Style styles[3] = {panelidle::Style::Grid, panelidle::Style::Night,
-                                      panelidle::Style::Fusion};
-  for (int i = 0; i < 3; i++) {
+  const int bw = (w - gap * 4) / 5;
+  const panelidle::Style styles[4] = {panelidle::Style::Grid, panelidle::Style::Night,
+                                      panelidle::Style::Fusion, panelidle::Style::Persona};
+  for (int i = 0; i < 4; i++) {
     int bx = x + i * (bw + gap);
     bool on = styles[i] == current;
     g26Round(bx, y, bw, h, 12, on ? idle26::COBALT : G6_SURF);
@@ -304,9 +304,9 @@ static void drawIdleStyleSelector26(int x, int y, int w, panelidle::Style curren
     panelidle::Style s = styles[i];
     addButton(bx, y, bw, h, [onPick, s]() { onPick(s); });
   }
-  int bx = x + 3 * (bw + gap);
-  g26Round(bx, y, w - 3 * (bw + gap), h, 12, G6_SURF);
-  g26Text("Ver descanso", bx + (w - 3 * (bw + gap)) / 2, y + h / 2, F26_M18, G6_TEXT,
-          w - 3 * (bw + gap) - 16, middle_center);
-  addButton(bx, y, w - 3 * (bw + gap), h, onPreview);
+  int bx = x + 4 * (bw + gap);
+  g26Round(bx, y, w - 4 * (bw + gap), h, 12, G6_SURF);
+  g26Text("Ver descanso", bx + (w - 4 * (bw + gap)) / 2, y + h / 2, F26_M18, G6_TEXT,
+          w - 4 * (bw + gap) - 16, middle_center);
+  addButton(bx, y, w - 4 * (bw + gap), h, onPreview);
 }
