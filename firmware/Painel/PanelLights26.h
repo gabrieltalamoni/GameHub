@@ -15,7 +15,7 @@ struct Callbacks {
   std::function<void(const LightItem&)> onToggle;   // interruptor do bloco/detalhe
   std::function<void(const LightItem&)> onOpen;     // corpo do bloco: abre detalhe
   std::function<void(const LightItem&, int)> onBri;
-  std::function<void(const LightItem&, const String&)> onColor;
+  std::function<void(const LightItem&, const String&, int, int, int)> onColor;
   std::function<void()> onBack;
   std::function<void(int)> onPage;                  // -1 / +1
   std::function<void()> onEffects;                  // PartyLight: página completa existente
@@ -25,28 +25,32 @@ inline panellightgrid::Caps capsOf(const LightItem& it) {
   return {it.canPower, it.canBri, it.canColor, it.canEffects};
 }
 inline bool knownOf(const LightItem& it) {
-  // Sem leitura fresca do Pi (offline), o estado em cache é desconhecido:
-  // interruptor vira "?" e nada é comandado.
-  return panellightgrid::known(it.configured, it.ok) && dataCurrentNow();
+  // Conhecido = leitura fresca ou cache recente (stale do Pi/retido na
+  // placa) com o Pi atual. Sem leitura de verdade ou Pi offline, o
+  // interruptor vira "?" e nada é comandado (PanelLightCmd.h).
+  return lightKnown(it);
 }
 
-// Corpo do comando existente em /api/lights para esta luz. Fita WS2811 vai
-// com dev=ws + ws_id (o Pi já aceita); as demais usam o próprio id em dev.
+// Corpo do comando existente em /api/lights (PanelLightState.h).
 inline String commandBody(const LightItem& it, const String& fields) {
-  if (it.kind == "ws")
-    return "{\"dev\":\"ws\",\"ws_id\":" + jsonStr(it.id) + "," + fields + "}";
-  return "{\"dev\":" + jsonStr(it.id) + "," + fields + "}";
+  return lightCommandBody(it.id, it.kind, fields);
 }
 
 inline String statusText(const LightItem& it) {
+  // Selo discreto do comando otimista: pretendido já aparece no bloco,
+  // mas só vira estado confirmado quando o Pi confirma.
+  String base = !it.on ? String("Apagada")
+                : it.bri >= 0 ? "Acesa · " + String(it.bri) + "%" : String("Acesa");
+  if (it.pendingPhase == 1) return base + " · enviando…";
+  if (it.pendingPhase == 2) return base + " · aguardando…";
   if (it.busy) return "Enviando...";
   if (!knownOf(it)) return "Sem resposta";
-  if (!it.on) return "Apagada";
-  return it.bri >= 0 ? "Acesa · " + String(it.bri) + "%" : String("Acesa");
+  if (it.stale) return base + " · cache";
+  return base;
 }
 
 inline void drawSwitch(Rect r, const LightItem& it) {
-  bool known = knownOf(it);
+  bool known = knownOf(it) || it.pendingPhase > 0;
   int x = r.x + (r.w - 84) / 2, y = r.y + (r.h - 44) / 2;
   if (!known) {
     cv->fillRoundRect(x, y, 84, 44, 22, C_PANEL2);
@@ -57,7 +61,8 @@ inline void drawSwitch(Rect r, const LightItem& it) {
   cv->fillCircle(it.on ? x + 62 : x + 22, y + 22, 17, 0xFFFFFFu);
 }
 
-inline void drawBlock(Rect b, const LightItem& it, const Callbacks& cb) {
+inline void drawBlock(Rect b, const LightItem& raw, const Callbacks& cb) {
+  LightItem it = lightDisplay(raw, millis());
   bool known = knownOf(it);
   uint32_t glow = ((uint32_t)it.r << 16) | ((uint32_t)it.g << 8) | (uint32_t)it.b;
   card(b.x, b.y, b.w, b.h, nullptr, known && it.on ? mix(C_LINE, glow, 0.7f) : C_LINE);
@@ -125,8 +130,9 @@ inline void drawGrid(Rect area, const std::vector<LightItem>& items, int page,
 // Detalhe de uma luz: só as seções que a capacidade dela permite. Luz sem cor
 // não mostra cores; efeitos só onde existem (PartyLight abre a página
 // completa já existente). Estado desconhecido mostra o aviso e não comanda.
-inline void drawDetail(Rect area, const LightItem& it, const std::vector<Color>& colors,
+inline void drawDetail(Rect area, const LightItem& raw, const std::vector<Color>& colors,
                        const Callbacks& cb) {
+  LightItem it = lightDisplay(raw, millis());
   bool known = knownOf(it);
   auto detail = panellightgrid::detailFor(capsOf(it), known);
   uint32_t glow = ((uint32_t)it.r << 16) | ((uint32_t)it.g << 8) | (uint32_t)it.b;
@@ -169,9 +175,10 @@ inline void drawDetail(Rect area, const LightItem& it, const std::vector<Color>&
       cv->fillCircle(cx, y + 70, r, ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b);
       if (sel) for (int k = r + 4; k <= r + 6; k++) cv->drawCircle(cx, y + 70, k, C_TEXT);
       String key = c.key;
+      int cr = c.r, cg = c.g, cbl = c.b;
       int hw = max(pitch, 2 * r + 8);
-      addButton(cx - hw / 2, y + 40, hw, 60, [it, cb, key]() {
-        if (cb.onColor) cb.onColor(it, key);
+      addButton(cx - hw / 2, y + 40, hw, 60, [it, cb, key, cr, cg, cbl]() {
+        if (cb.onColor) cb.onColor(it, key, cr, cg, cbl);
       });
       cx += pitch;
     }

@@ -135,11 +135,20 @@ static bool parsePanel(const String& body, PanelData& p) {
     LightItem item;
     item.id = li["id"] | ""; item.kind = li["kind"] | ""; item.name = li["name"] | "";
     item.configured = li["configured"] | true; item.ok = li["ok"] | false;
-    item.on = li["on"] | false; item.busy = li["busy"] | false;
+    item.on = li["on"] | false;
+    item.busy = (li["busy"] | false) || (li["pending"] | false);
     item.bri = li["bri"].isNull() ? -1 : (li["bri"] | 0);
     item.r = li["rgb"][0] | 0; item.g = li["rgb"][1] | 0; item.b = li["rgb"][2] | 0;
     item.canPower = li["caps"]["power"] | true; item.canBri = li["caps"]["bri"] | false;
     item.canColor = li["caps"]["color"] | false; item.canEffects = li["caps"]["effects"] | false;
+    // Servidor novo: último estado conhecido vem stale/cache em vez de
+    // ok=false imediato; pending = comando em andamento no Pi. Pi antigo
+    // não manda nada disso e a placa retém o cache por conta própria
+    // (PanelLightState.h).
+    item.stale = (li["stale"] | false) || (li["cache"] | false) || (li["cached"] | false);
+    item.fails = li["fails"] | 0;
+    long at = li["at"] | 0L;
+    if (item.stale && at > 0 && p.piTime >= at) item.staleAgeS = (int)(p.piTime - at);
     if (item.id.length()) p.lights.push_back(item);
   }
   if (p.lights.empty()) {   // Pi antigo, sem lights.list: monta dos campos fixos
@@ -153,6 +162,18 @@ static bool parsePanel(const String& body, PanelData& p) {
     if (p.partyConfigured)
       p.lights.push_back({"partylight", "partylight", "PartyLight", true, p.partyOk, p.partyOn, p.partyBusy,
                           p.partyBri, p.partyR, p.partyG, p.partyB, true, true, true, true});
+    // Campos fixos também podem vir stale/pending no servidor novo.
+    JsonObject fixed[4] = {cob, ws, ceiling, party};
+    const char* fixedIds[4] = {"cob", "ws", "ceiling", "partylight"};
+    for (int i = 0; i < 4; i++)
+      for (auto& item : p.lights)
+        if (item.id == fixedIds[i]) {
+          item.stale = (fixed[i]["stale"] | false) || (fixed[i]["cache"] | false);
+          item.busy = item.busy || (fixed[i]["pending"] | false);
+          item.fails = fixed[i]["fails"] | 0;
+          long at = fixed[i]["at"] | 0L;
+          if (item.stale && at > 0 && p.piTime >= at) item.staleAgeS = (int)(p.piTime - at);
+        }
   }
   for (JsonPair kv : doc["colors"].as<JsonObject>())
     p.colors.push_back({kv.key().c_str(), kv.value()[0] | 0, kv.value()[1] | 0, kv.value()[2] | 0});

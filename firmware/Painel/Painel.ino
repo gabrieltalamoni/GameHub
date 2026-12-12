@@ -161,6 +161,7 @@ static String netErr = "Conectando ao Raspberry Pi...";
 // Indicador de portão/janela: resume D.doors (somente leitura) com a
 // anti-oscilação de PanelIdleAlert.h. Dado fresco exige Pi respondendo E
 // home_status recente; senão congela como cache.
+#include "PanelLightState.h"
 #include "PanelParse.h"
 #include "PanelNet.h"
 // ---------------------------------------------------------------------------
@@ -939,6 +940,11 @@ void setup() {
                 (unsigned)(ESP.getFreePsram() / 1024));
 
   dataMutex = xSemaphoreCreateMutex();
+  // Comando de luz otimista: rede pela fila de comandos, aviso por toast.
+  lightDispatch = [](const String& body, const String& id, uint32_t seq) {
+    return sendLightQueued(body, id, seq);
+  };
+  lightNotify = [](const String& message) { toast(message); };
   startWifi();
   lastInteractionAt=millis();
   panelOta.setup(web,[](){return !commandBusy && !panelasset::busy(assetUpdate);},[](){dirty=true; if(panelOta.uploading)render();});
@@ -1100,6 +1106,15 @@ void loop() {
     if (!commandBusy) panelfeedback::finishPending(pendingMark);
     toast(message);
   }
+  // Luzes otimistas: resultados da rede, despacho após a coalescência,
+  // timeouts com reversão e troca do selo enviando -> aguardando.
+  {
+    std::vector<LightResult> results;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    results.swap(lightResults);
+    xSemaphoreGive(dataMutex);
+    if (lightTick(millis(), results)) dirty = true;
+  }
   // Selo pendente: encerra quando o estado seguinte do Pi chega depois do
   // fim do comando; sem confirmação, expira no timeout e volta ao normal.
   if (pendingMark.active) {
@@ -1197,6 +1212,8 @@ void loop() {
     xSemaphoreGive(dataMutex);
     // Sem NTP ainda: acerta o relógio pela hora do Pi
     if (time(nullptr) < 1700000000 && D.piTime) { timeval tv = {D.piTime, 0}; settimeofday(&tv, nullptr); }
+    // Cache retido/confirmação de luz aceita pelo estado seguinte.
+    if (lightObserve(D.lights, millis())) dirty = true;
     if (changed) dirty = true;
     else panelhealth::noteFrameSkipped(health);
   }
@@ -1225,8 +1242,17 @@ void loop() {
   // (antes o descanso redesenhava a tela inteira a cada segundo).
   static long lastMinuteBucket = -1;
   if (panelMinuteChanged(nowPi(), lastMinuteBucket)) dirty = true;
-  if (cfgS.ui26 && persona::active() &&
-      panelpersona::intensityAnimating(persona::intensity, millis())) dirty = true;
+  if (cfgS.ui26 && persona::active()) {
+    static int lastIntensityAlpha = -1, lastIntensityKey = -2, lastIntensityPct = -1;
+    int alpha = panelpersona::intensityAlpha(persona::intensity, millis());
+    if (alpha != lastIntensityAlpha || persona::intensity.key != lastIntensityKey ||
+        persona::intensity.percent != lastIntensityPct) {
+      lastIntensityAlpha = alpha;
+      lastIntensityKey = persona::intensity.key;
+      lastIntensityPct = persona::intensity.percent;
+      if (alpha > 0 || lastIntensityAlpha == 0) dirty = true;
+    }
+  }
   if (toastMsg.length() && millis() - toastAt > 4000) { toastMsg = ""; dirty = true; }
   if (confirmKey.length() && millis() - confirmAt > 5000) { confirmKey = ""; dirty = true; }
   // Telemetria: Wi-Fi a cada volta (custo mínimo), memória a cada 5 s e

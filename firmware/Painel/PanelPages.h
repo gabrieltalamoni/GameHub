@@ -278,21 +278,30 @@ static const LightItem* findLight(const String& id) {
 static panellights::Callbacks lightCallbacks() {
   panellights::Callbacks cb;
   cb.onToggle = [](const LightItem& it) {
-    if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
-    if (it.kind == "partylight") { partyPost(String("\"on\":") + (it.on ? "false" : "true")); return; }
-    sendCommand("/api/lights", panellights::commandBody(it, String("\"on\":") + (it.on ? "false" : "true")));
+    if (it.kind == "partylight") {
+      if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+      LightItem shown = lightDisplay(it, millis());
+      partyPost(String("\"on\":") + (shown.on ? "false" : "true"));
+      return;
+    }
+    lightToggle(it, millis());   // otimista + coalescido (PanelLightState.h)
   };
   cb.onOpen = [](const LightItem& it) { lightDetailId = it.id; dirty = true; };
   cb.onBri = [](const LightItem& it, int v) {
-    if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
-    if (it.kind == "partylight") { partyPost(String("\"bri\":") + String(v) + ",\"on\":true"); return; }
-    if (sendCommand("/api/lights", panellights::commandBody(it, "\"bri\":" + String(v) + ",\"on\":true")))
-      toast("Brilho " + String(v) + "%");
+    if (it.kind == "partylight") {
+      if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+      partyPost(String("\"bri\":") + String(v) + ",\"on\":true");
+      return;
+    }
+    lightBri(it, v, millis());
   };
-  cb.onColor = [](const LightItem& it, const String& key) {
-    if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
-    if (it.kind == "partylight") { partyPost("\"color\":" + jsonStr(key) + ",\"on\":true"); return; }
-    sendCommand("/api/lights", panellights::commandBody(it, "\"color\":" + jsonStr(key) + ",\"on\":true"));
+  cb.onColor = [](const LightItem& it, const String& key, int r, int g, int b) {
+    if (it.kind == "partylight") {
+      if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+      partyPost("\"color\":" + jsonStr(key) + ",\"on\":true");
+      return;
+    }
+    lightColor(it, key, r, g, b, millis());
   };
   cb.onBack = []() { lightDetailId = ""; dirty = true; };
   cb.onPage = [](int delta) {

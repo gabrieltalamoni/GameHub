@@ -144,7 +144,7 @@ String num(float f,int n=1){char buf[64];std::snprintf(buf,sizeof(buf),"%.*f",n,
 String metric(float f,const String& u,bool fresh){return fresh&&isfinite(f)?num(f,0)+u:String("--");}
 String consolePower(const Console& c){return c.power=="on"?"Ligado":c.power=="standby"?"Em repouso":c.power=="off"?"Desligado":"Estado desconhecido";}
 bool consoleFresh(const Console& c){return dataCurrentNow()&&c.at>0&&nowPi()-c.at<=120;}
-String jsonStr(const String& s){return String("\"")+s+"\"";}
+static String jsonStr(const String& s){return String("\"")+s+"\"";}
 String toastMsg;uint32_t toastAt=0;
 void toast(const String& m){toastMsg=m;dirty=true;}
 void weatherIcon(const String&,int,int,bool,uint32_t=0){}
@@ -208,6 +208,8 @@ void xSemaphoreTake(...){}void xSemaphoreGive(...){}
 struct IpMock{String toString()const{return "192.168.3.108";}};
 struct WifiMock{IpMock localIP()const{return IpMock();}}wifiMock;
 #define WiFi wifiMock
+#include "PanelLightGrid.h"
+#include "PanelLightState.h"
 #include "PanelAssetUpdate.h"
 static panelasset::Machine assetUpdate;
 static volatile bool assetUpdateRequested=false;
@@ -230,7 +232,6 @@ static void g26FsEnd(){}
 static uint8_t* g26AllocMem(size_t n){return (uint8_t*)malloc(n);}
 static void g26FreeMem(uint8_t* p){free(p);}
 static size_t g26FreeMemBytes(){return 24u*1024u*1024u;}
-#include "PanelLightGrid.h"
 #include "PanelLights26.h"
 #include "PanelHome26.h"
 #include "PanelScenes26.h"
@@ -249,13 +250,21 @@ static const LightItem* findLight(const String& id){
 static panellights::Callbacks simLightCallbacks(){
   panellights::Callbacks cb;
   cb.onToggle=[](const LightItem& it){
-    if(!panellights::knownOf(it)){toast("Sem leitura desta luz. Nada foi comandado.");return;}
-    sendCommand("/api/lights",panellights::commandBody(it,String("\"on\":")+(it.on?"false":"true")));};
+    if(it.kind=="partylight"){
+      if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,String("\"on\":")+(it.on?"false":"true")));
+      return;}
+    lightToggle(it,millis());};
   cb.onOpen=[](const LightItem& it){lightDetailId=it.id;};
   cb.onBri=[](const LightItem& it,int v){
-    if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,"\"bri\":"+String(v)+",\"on\":true"));};
-  cb.onColor=[](const LightItem& it,const String& key){
-    if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,"\"color\":"+jsonStr(key)+",\"on\":true"));};
+    if(it.kind=="partylight"){
+      if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,"\"bri\":"+String(v)+",\"on\":true"));
+      return;}
+    lightBri(it,v,millis());};
+  cb.onColor=[](const LightItem& it,const String& key,int r,int g,int b){
+    if(it.kind=="partylight"){
+      if(panellights::knownOf(it))sendCommand("/api/lights",panellights::commandBody(it,"\"color\":"+jsonStr(key)+",\"on\":true"));
+      return;}
+    lightColor(it,key,r,g,b,millis());};
   cb.onBack=[]{lightDetailId="";};
   cb.onPage=[](int d){lightPage=panellightgrid::clampPage(lightPage+d,(int)D.lights.size());};
   cb.onEffects=[](){};
@@ -371,6 +380,10 @@ static void baseData(){
     {"ceiling","ceiling","LED do teto",true,true,false,false,35,255,224,160,true,true,false,false},
     {"partylight","partylight","PartyLight",true,true,true,false,70,255,90,0,true,true,true,true}};
   lightPage=0;lightDetailId="";
+  lightPendings.clear();lightLastKnown.clear();lightSeqCounter=0;sent.clear();
+  lightDispatch=[](const String& body,const String&,uint32_t){
+    sent.push_back({"/api/lights",body});return true;};
+  lightNotify=[](const String& m){toast(m);};
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
   tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
@@ -477,6 +490,47 @@ int main(int argc,char** argv){
     else if(scene=="persona-jogos"){tab=T_JOGOS;Game g;g.title="Elden Ring";g.pf="ps5";g.sub="Explorando";D.playing={g};D.recent={g};}
     else if(scene=="persona-configuracoes")tab=T_PANEL;
     else if(scene=="persona-descanso"){idleClock=true;idleStyleSim=3;}
+    else if(scene=="persona-luz-lenta"||scene=="persona-luz-aguardando"||
+            scene=="persona-luz-falha"||scene=="persona-luz-cache"){
+      // Comando de luz lento/falho/cache com o registro otimista real.
+      if(scene=="persona-luz-cache"){
+        tab=T_LUZES;
+        D.lights[1].stale=true;D.lights[1].staleAgeS=30;   // ws em cache recente
+        if(!lightCanCommand(D.lights[1])){std::cerr<<"cache recente deveria comandar\n";return 2;}
+        if(lightCanCommand(D.lights[3])){std::cerr<<"sem leitura nao deveria comandar\n";return 2;}
+      }else{
+        tab=T_HOME;
+        if(scene=="persona-luz-falha"){
+          lightToggle(D.lights[0],millis());               // cob: pretende apagar
+          if(lightDisplay(D.lights[0],millis()).on){std::cerr<<"pretendido nao apareceu\n";return 2;}
+          mockMillis+=500;lightTick(millis(),{});
+          uint32_t seq=lightPendings[0].p.seq;
+          lightTick(millis(),{{seq,"cob",3,"Sem resposta do controlador."}});
+          if(!lightDisplay(D.lights[0],millis()).on){std::cerr<<"falha nao reverteu\n";return 2;}
+          if(toastMsg.indexOf("controlador")<0){std::cerr<<"falha sem aviso: "<<toastMsg<<"\n";return 2;}
+        }else{
+          // +/+/+ rapidos coalescem num comando final so (75%).
+          lightBri(D.lights[1],55,millis());
+          mockMillis+=150;lightBri(D.lights[1],65,millis());
+          mockMillis+=150;lightBri(D.lights[1],75,millis());
+          panelpersona::intensityTouch(persona::intensity,1,75,millis());
+          mockMillis+=500;lightTick(millis(),{});
+          if(sent.size()!=1||sent[0].body.indexOf("\"bri\":75")<0){
+            std::cerr<<"coalescencia falhou: "<<sent.size()<<" comandos\n";return 2;}
+          if(scene=="persona-luz-aguardando"){
+            uint32_t seq=lightPendings[0].p.seq;
+            lightTick(millis(),{{seq,"ws",1,""}});         // aceito, sem confirmar
+            mockMillis+=6000;                              // intensidade ja sumiu
+            D.gotAt=millis();eventsAliveAt=eventsLastOkAt=millis();
+            lightTick(millis(),{});
+            if(lightDisplay(D.lights[1],millis()).pendingPhase!=2){
+              std::cerr<<"selo deveria ser aguardando\n";return 2;}
+            if(panelpersona::intensityAlpha(persona::intensity,millis())!=0){
+              std::cerr<<"intensidade deveria ter sumido\n";return 2;}
+          }
+        }
+      }
+    }
     else if(scene=="persona-offline"){tab=T_HOME;D.gotAt=millis()-7*60000;netOk=false;eventsHealthy=false;eventsAliveAt=eventsLastOkAt=D.gotAt;
       paneloffline::noteSuccess(offlineTracker,D.gotAt);
       paneloffline::observe(offlineTracker,millis()-60000,true,1);
@@ -527,6 +581,8 @@ int main(int argc,char** argv){
     panellightgrid::Rect b0=panellightgrid::blockRect(area,0);
     panellightgrid::Rect sw0=panellightgrid::switchRect(b0);
     for(auto& b:buttons)if(b.x==sw0.x&&b.y==sw0.y)b.fn();
+    if(!sent.empty()){std::cerr<<"comando saiu antes da coalescencia\n";bad++;}
+    mockMillis+=500;lightTick(millis(),{});
     if(sent.size()!=1||sent[0].body.indexOf("\"dev\":\"cob\"")<0||sent[0].body.indexOf("\"on\":false")<0){
       std::cerr<<"interruptor do cob nao enviou o comando esperado\n";bad++;}
     // Luz desconhecida (Quarto, sem leitura): interruptor nao comanda nada.
@@ -534,6 +590,7 @@ int main(int argc,char** argv){
     panellightgrid::Rect sw3=panellightgrid::switchRect(b3);
     sent.clear();
     for(auto& b:buttons)if(b.x==sw3.x&&b.y==sw3.y)b.fn();
+    mockMillis+=500;lightTick(millis(),{});
     if(!sent.empty()){std::cerr<<"luz desconhecida gerou comando\n";bad++;}
     // Corpo do bloco da Sala abre o detalhe com cores; voltar fecha.
     panellightgrid::Rect b2=panellightgrid::blockRect(area,2);

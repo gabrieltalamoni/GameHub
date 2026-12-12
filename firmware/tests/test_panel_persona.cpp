@@ -47,6 +47,24 @@ int main() {
         intensityAlpha(s, 3000 + INTENSITY_HOLD_MS + 400 + INTENSITY_HOLD_MS) == 255);
   check("proporcao do preenchimento", fillWidth(400, 70) == 280 && fillWidth(400, 20) == 80 &&
         fillWidth(400, 100) == 400 && fillWidth(400, 0) == 0 && fillWidth(400, 140) == 400);
+
+  // Símbolo de power (pedido do dono): alvo grande, sem sobrepor −/+ nem
+  // o corpo, nos três tamanhos de bloco (Home, grade de 7 e detalhe).
+  const int blocks[3][2] = {{459, 158}, {300, 154}, {936, 250}};
+  bool geomOk = true;
+  for (auto& b : blocks) {
+    LightGeom g = lightGeom(b[0], b[1]);
+    geomOk = geomOk && g.powerW >= 88 && g.powerH >= 72 && g.powerR >= 22;
+    geomOk = geomOk && !rectsOverlap(g.powerX, g.powerY, g.powerW, g.powerH,
+                                     g.minusX, g.btnY, g.btnW, g.btnH);
+    geomOk = geomOk && !rectsOverlap(g.powerX, g.powerY, g.powerW, g.powerH,
+                                     g.plusX, g.btnY, g.btnW, g.btnH);
+    geomOk = geomOk && !rectsOverlap(g.powerX, g.powerY, g.powerW, g.powerH,
+                                     0, 0, g.bodyW, g.bodyH);
+    geomOk = geomOk && g.powerX + g.powerW <= b[0] && g.powerY + g.powerH < g.btnY;
+    geomOk = geomOk && g.bodyW > 120 && g.bodyH > 60;
+  }
+  check("power grande sem sobrepor -/+ nem corpo", geomOk);
   std::printf("falhas: %d\n", failures);
   return failures ? 1 : 0;
 }

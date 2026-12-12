@@ -73,4 +73,34 @@ inline int fillWidth(int w, int percent) {
   return w * clampPercent(percent) / 100;
 }
 
+// Símbolo de power minimalista do bloco de luz (pedido do dono): só o
+// símbolo on/off, grande para toque impreciso, no canto superior direito,
+// com folga dos botões −/+ (rodapé direito) e do corpo do bloco (que
+// mantém o comportamento atual à esquerda). Coordenadas relativas ao bloco.
+struct LightGeom {
+  int powerCx, powerCy, powerR;                 // centro/raio do símbolo
+  int powerX, powerY, powerW, powerH;           // alvo de toque do símbolo
+  int minusX, plusX, btnY, btnW, btnH;         // − e +
+  int bodyW, bodyH;                             // corpo (detalhe/comando)
+};
+inline LightGeom lightGeom(int w, int h) {
+  LightGeom g;
+  g.btnW = 118; g.btnH = 52; g.btnY = h - g.btnH - 12;
+  g.minusX = w - g.btnW * 2 - 28;
+  g.plusX = w - g.btnW - 14;
+  g.powerW = 96; g.powerH = 80;
+  g.powerX = w - g.powerW - 8;
+  g.powerY = 2;
+  g.powerCx = g.powerX + g.powerW / 2;
+  g.powerCy = g.powerY + g.powerH / 2;
+  g.powerR = 24;
+  g.bodyW = g.powerX - 8;                       // folga de 8 px do símbolo
+  g.bodyH = h - g.btnH - 18;
+  return g;
+}
+inline bool rectsOverlap(int ax, int ay, int aw, int ah,
+                         int bx, int by, int bw, int bh) {
+  return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+}
+
 }  // namespace panelpersona

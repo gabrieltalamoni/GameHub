@@ -98,20 +98,66 @@ static void feedback(const String& message) {
   xSemaphoreGive(dataMutex);
 }
 
-static bool sendCommand(const String& path, const String& body) {
+static bool commandsAllowedNow() {
   // Offline gracioso: estado em cache não comanda nada; o comando não é
   // guardado para depois (a casa pode ter mudado quando o Pi voltar).
   // Frescor: /api/panel recente OU long-polling provando que nada mudou
   // desde a última leitura (reserva de 45 s não bloqueia comando à toa).
-  if (!paneloffline::commandsAllowed(offlineTracker, WiFi.status() == WL_CONNECTED,
-                                     serverAliveNow(), dataCurrentNow())) {
-    feedback(offlineTracker.cause == paneloffline::Cause::Wifi
-                 ? "Sem Wi-Fi. O comando não foi guardado."
-                 : "Sem conexão atual com o Pi. O comando não foi guardado.");
+  if (paneloffline::commandsAllowed(offlineTracker, WiFi.status() == WL_CONNECTED,
+                                    serverAliveNow(), dataCurrentNow()))
+    return true;
+  feedback(offlineTracker.cause == paneloffline::Cause::Wifi
+               ? "Sem Wi-Fi. O comando não foi guardado."
+               : "Sem conexão atual com o Pi. O comando não foi guardado.");
+  return false;
+}
+
+// Resultado de comando de luz para a tarefa da tela (PanelLightState.h).
+static void pushLightResult(uint32_t seq, const String& id, int outcome,
+                            const String& message = "") {
+  if (!id.length()) return;
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  lightResults.push_back({seq, id, outcome, message});
+  xSemaphoreGive(dataMutex);
+}
+
+// Comando de uma luz específica: entra na fila mesmo com outra luz lenta
+// em andamento (antes o segundo toque era recusado com "aguarde"), e um
+// comando novo para a mesma luz substitui o pendente ainda não enviado.
+// O retorno otimista/selo é do registro em PanelLightState.h, sem o selo
+// global de comando pendente.
+static bool sendLightQueued(const String& body, const String& id, uint32_t seq) {
+  if (!commandsAllowedNow()) return false;
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  for (auto& queued : cmdQueue) {
+    if (queued.lightId == id) {   // coalesce na fila: só o valor final sai
+      queued.body = body;
+      queued.seq = seq;
+      queued.queuedAt = millis();
+      commandBusy = true;
+      xSemaphoreGive(dataMutex);
+      return true;
+    }
+  }
+  if (cmdQueue.size() >= 8) {
+    xSemaphoreGive(dataMutex);
+    feedback("Muitos comandos de luz na fila. Aguarde um instante.");
     return false;
   }
+  commandBusy = true;
+  cmdQueue.push_back({"/api/lights", body, millis(), seq, id});
+  xSemaphoreGive(dataMutex);
+  return true;
+}
+
+static bool sendCommand(const String& path, const String& body) {
+  if (!commandsAllowedNow()) return false;
   xSemaphoreTake(dataMutex, portMAX_DELAY);
-  if (!cmdQueue.empty() || (commandBusy && path != "/api/shutdown/cancel-pc")) {
+  // Luzes (cena/tudo) também enfileiram atrás de uma luz lenta; os demais
+  // comandos continuam um por vez, como sempre.
+  bool queueable = path == "/api/lights" && cmdQueue.size() < 8;
+  if ((!cmdQueue.empty() || commandBusy) && !queueable &&
+      path != "/api/shutdown/cancel-pc") {
     xSemaphoreGive(dataMutex);
     feedback("Aguarde a operação em andamento.");
     return false;
@@ -127,10 +173,14 @@ static bool sendCommand(const String& path, const String& body) {
   panelfeedback::Rect rect = lastPressedRect;
   if (rect.w <= 0 || millis() - lastPressedAt > 2000)
     rect = {SCREEN_W / 2 - 110, H - 168, 220, 48};   // sem botão: selo no rodapé
-  panelfeedback::startPending(pendingMark, rect, millis(), timeout);
-  pendingTab = tab;
-  pendingAwaitData = false;
-  pendingDotsAt = millis();
+  // Comando enfileirado atrás de outro não rouba o selo do que já está
+  // em andamento; o dele aparece no estado/toast quando sair.
+  if (!pendingMark.active) {
+    panelfeedback::startPending(pendingMark, rect, millis(), timeout);
+    pendingTab = tab;
+    pendingAwaitData = false;
+    pendingDotsAt = millis();
+  }
   fetchNow = true;
   return true;
 }
@@ -198,12 +248,25 @@ static bool httpGet(const String& path, String& out) {
   return code == 200;
 }
 
-static bool httpPost(const String& path, const String& body) {
+// Devolve 0 falha, 1 confirmado/final ok, 2 aceito aguardando confirmação
+// (servidor novo: accepted sem confirmed; o BLE segue no Pi e quem
+// confirma é o estado seguinte). Comando de luz (lightId) não usa o
+// feedback genérico: sucesso é silencioso e falha vira reversão com toast
+// no registro otimista (PanelLightState.h).
+static int httpPost(const String& path, const String& body,
+                    const String& lightId = "", String* outMessage = nullptr) {
   HTTPClient http;
   bool jobRequest = path == "/api/consoles/jobs" || path == "/api/shutdown/jobs";
-  http.setTimeout((jobRequest || path == "/api/shutdown/cancel-pc") ? 8000 : 45000);
+  // Luz: servidor novo responde aceito na hora; servidor antigo pode
+  // segurar no BLE, mas 28 s limita a fila (o timeout do pendente é 30 s).
+  http.setTimeout((jobRequest || path == "/api/shutdown/cancel-pc") ? 8000
+                  : lightId.length() ? 28000 : 45000);
   http.setConnectTimeout(3000);
-  if (!http.begin(piBase() + path)) { feedback("Não foi possível contatar o Pi."); return false; }
+  if (!http.begin(piBase() + path)) {
+    if (outMessage) *outMessage = "Não foi possível contatar o Pi.";
+    if (!lightId.length()) feedback("Não foi possível contatar o Pi.");
+    return 0;
+  }
   http.addHeader("Content-Type", "application/json");
   if (panelevents::shouldSendToken(GAMEHUB_COMMAND_TOKEN))
     http.addHeader(panelevents::TOKEN_HEADER, GAMEHUB_COMMAND_TOKEN);
@@ -217,20 +280,25 @@ static bool httpPost(const String& path, const String& body) {
       customSaveResult = code == 409 ? 2 : 3;
       feedback(code == 409 ? "A cena mudou no Pi. Edição fechada para recarregar; tente de novo."
                            : "O Pi recusou os widgets. Nada foi salvo.");
-      return false;
+      return 0;
     }
     if (path == "/api/pc/monitors" && reply.length()) {
       JsonDocument failure;
       if (!deserializeJson(failure,reply) && failure["message"].is<const char*>()) {
         feedback(failure["message"].as<String>());
-        return false;
+        return 0;
       }
     }
-    feedback("Resultado não confirmado. Confira o aparelho antes de repetir.");
-    return false;
+    if (outMessage) *outMessage = "Resultado não confirmado.";
+    if (!lightId.length())
+      feedback("Resultado não confirmado. Confira o aparelho antes de repetir.");
+    return 0;
   }
   JsonDocument filter, response;
   filter["ok"] = true;
+  filter["accepted"] = true;
+  filter["confirmed"] = true;
+  filter["status"] = true;
   filter["message"] = true;
   filter["job_id"] = true;
   filter["remote_result"]["ok"] = true;
@@ -239,8 +307,9 @@ static bool httpPost(const String& path, const String& body) {
   filter["state"]["cob"]["err"] = true;
   filter["state"]["ws"]["err"] = true;
   if (deserializeJson(response, reply, DeserializationOption::Filter(filter))) {
-    feedback("A resposta do servidor não pôde ser interpretada.");
-    return false;
+    if (outMessage) *outMessage = "Resposta do servidor ilegível.";
+    if (!lightId.length()) feedback("A resposta do servidor não pôde ser interpretada.");
+    return 0;
   }
   bool ok = true;
   String message = response["message"] | "";
@@ -269,8 +338,21 @@ static bool httpPost(const String& path, const String& body) {
   }
   if (!ok && !message.length()) message = "O servidor recusou o comando.";
   if (path == "/api/display/scenes/widgets") customSaveResult = ok ? 1 : 3;
-  if (message.length()) feedback(message);
-  return ok;
+  // Aceite rápido do servidor novo (accepted/confirmed; status como
+  // sinônimo defensivo). Servidor antigo não manda os campos: ok final.
+  bool accepted = response["accepted"] | false;
+  bool confirmed = response["confirmed"] | false;
+  String status = response["status"] | "";
+  if (status == "accepted" || status == "pending") accepted = true;
+  if (status == "confirmed" || status == "done") confirmed = true;
+  if (outMessage) *outMessage = message;
+  if (accepted && !confirmed) {
+    if (!lightId.length() && message.length()) feedback(message);
+    return 2;
+  }
+  if (confirmed) ok = true;
+  if (!lightId.length() && message.length()) feedback(message);
+  return ok ? 1 : 0;
 }
 
 static bool httpBytes(const String& path, uint8_t*& buf, size_t& len) {
@@ -319,6 +401,10 @@ static void commandTask(void*) {
     if (WiFi.status() != WL_CONNECTED) {
       xSemaphoreTake(dataMutex, portMAX_DELAY);
       if (!cmdQueue.empty()) {
+        for (const auto& queued : cmdQueue)
+          if (queued.lightId.length())
+            lightResults.push_back({queued.seq, queued.lightId, 3,
+                                    "Conexão perdida; comando descartado."});
         cmdQueue.clear(); commandBusy = activeConsoleJob.length() > 0;
         commandFeedback = "Conexão perdida: comando pendente descartado.";
       }
@@ -330,20 +416,38 @@ static void commandTask(void*) {
     if (assetUpdateRequested) {
       assetUpdateRequested = false;
       assetUpdateDownload();
-      commandBusy = activeConsoleJob.length() > 0;
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      commandBusy = !cmdQueue.empty() || activeConsoleJob.length() > 0;
+      xSemaphoreGive(dataMutex);
       fetchNow = true;
       continue;
     }
-    // 1) comandos pendentes
+    // 1) comandos pendentes (fila: várias luzes podem esperar uma lenta)
     Cmd c;
     bool has = false;
     xSemaphoreTake(dataMutex, portMAX_DELAY);
     if (!cmdQueue.empty()) { c = cmdQueue.front(); cmdQueue.erase(cmdQueue.begin()); has = true; }
     xSemaphoreGive(dataMutex);
     if (has) {
-      if (millis() - c.queuedAt > 12000) feedback("Comando expirado e descartado.");
-      else httpPost(c.path, c.body);
-      commandBusy = activeConsoleJob.length() > 0;
+      // Luz enfileirada atrás de outra lenta não expira em 12 s: o limite
+      // dela é o timeout do pendente (reversão com aviso na tela).
+      uint32_t expiry = c.lightId.length() ? 60000 : 12000;
+      if (millis() - c.queuedAt > expiry) {
+        if (c.lightId.length())
+          pushLightResult(c.seq, c.lightId, 3, "Comando expirado na fila.");
+        else
+          feedback("Comando expirado e descartado.");
+      } else {
+        pushLightResult(c.seq, c.lightId, 0);   // começou: relógio da resposta
+        String message;
+        int outcome = httpPost(c.path, c.body, c.lightId, &message);
+        if (c.lightId.length())
+          pushLightResult(c.seq, c.lightId,
+                          outcome == 2 ? 1 : outcome == 1 ? 2 : 3, message);
+      }
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      commandBusy = !cmdQueue.empty() || activeConsoleJob.length() > 0;
+      xSemaphoreGive(dataMutex);
       fetchNow = true;
       continue;
     }
@@ -356,13 +460,21 @@ static void commandTask(void*) {
         JsonDocument result;
         if (!deserializeJson(result, body) && (result["done"] | false)) {
           feedback(result["message"] | ((result["ok"] | false) ? "Operação concluída" : "Resultado não confirmado"));
-          activeConsoleJob = ""; commandBusy = false; fetchNow = true;
+          activeConsoleJob = "";
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+          commandBusy = !cmdQueue.empty();
+          xSemaphoreGive(dataMutex);
+          fetchNow = true;
         }
       }
     }
     if (activeConsoleJob.length() && millis() - consoleJobStarted > (activeJobStatusPath == "/api/shutdown/jobs/" ? 180000 : 95000)) {
       feedback("Resultado não confirmado. Confira os aparelhos antes de repetir.");
-      activeConsoleJob = ""; commandBusy = false; fetchNow = true;
+      activeConsoleJob = "";
+      xSemaphoreTake(dataMutex, portMAX_DELAY);
+      commandBusy = !cmdQueue.empty();
+      xSemaphoreGive(dataMutex);
+      fetchNow = true;
     }
     delay(50);
   }

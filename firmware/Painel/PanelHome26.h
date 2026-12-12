@@ -259,7 +259,12 @@ static void drawRoom26() {
 
 static void g6LightRow(const int* row, const int* slider, const int* colorHit, const char* name, const char* dev,
                        const gh26icon::Icon& icon, bool configured, bool ok, bool on, int bri, uint32_t color) {
-  bool known = g2Fresh() && configured && ok;
+  // Item da lista (stale/cache + pretendido otimista) quando existe.
+  LightItem item; bool hasItem = false;
+  for (const auto& li : D.lights) if (li.id == dev) { item = lightDisplay(li, millis()); hasItem = true; }
+  if (hasItem) { configured = item.configured; on = item.on; bri = item.bri; }
+  bool known = hasItem ? (lightKnown(item) || item.pendingPhase > 0)
+                       : (g2Fresh() && configured && ok);
   bool lit = known && on;
   int v = lit ? constrain(bri, 0, 100) : 0;
   int y = row[1];
@@ -267,7 +272,11 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   const bool compact = row[3] < 50;   // LED teto: linha de 45 px
   const G26Font rowFont = compact ? F26_M18 : F26_M22;
   g26Text(name, 984, y + (compact ? 0 : 2), rowFont, G6_TEXT, 150);
-  g26Text(!configured ? String("--") : !known ? String("--") : String(v) + "%", 1196, y + (compact ? 0 : 2), rowFont,
+  g26Text(!configured ? String("--") : !known ? String("--")
+          : item.pendingPhase == 1 ? String("enviando…")
+          : item.pendingPhase == 2 ? String("aguardando…")
+          : item.stale ? String(v) + "% cache" : String(v) + "%",
+          1196, y + (compact ? 0 : 2), rowFont,
           lit ? G6_TEXT : G6_DIM, 80, top_right);
   int ty = row[1] + row[3] - (compact ? 8 : 12), tx0 = 990, tx1 = 1196;   // trilho abaixo do nome, sem encostar
   g26Round(tx0, ty - 4, tx1 - tx0, 8, 4, G6_OFF);
@@ -278,17 +287,19 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   g26Circle(ccx, ccy, 15, lit ? color : 0x6A6C6Eu);
   String d = dev;
   bool canToggle = known;
-  auto toggle = [d, canToggle, on]() {
-    if (!canToggle || !g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
-    sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"on\":" + String(on ? "false" : "true") + "}");
+  auto toggle = [d, canToggle, on, item, hasItem]() {
+    if (!canToggle) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+    if (hasItem) lightToggle(item, millis());
+    else sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"on\":" + String(on ? "false" : "true") + "}");
   };
   addButton(row[0], row[1], slider[0] - row[0], row[3], toggle);
   addButton(slider[0], row[1], slider[2], slider[1] - row[1], toggle);
   int sx = tx0, swd = tx1 - tx0;
-  addButton(slider[0], slider[1], slider[2], slider[3], [d, sx, swd, configured]() {
-    if (!configured || !g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
+  addButton(slider[0], slider[1], slider[2], slider[3], [d, sx, swd, configured, item, hasItem, known]() {
+    if (!configured || !known) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
     int val = constrain((tapX - sx) * 100 / max(1, swd), 5, 100);
-    if (sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"bri\":" + String(val) + ",\"on\":true}"))
+    if (hasItem) lightBri(item, val, millis());
+    else if (sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"bri\":" + String(val) + ",\"on\":true}"))
       toast("Brilho " + String(val) + "%");
   });
   addButton(colorHit[0], colorHit[1], colorHit[2], colorHit[3], []() { g2Go(T_LUZES); });
@@ -493,7 +504,7 @@ static void drawScenes26() {
   const int rects[6][4] = {{89, 674, 185, 109}, {278, 674, 181, 109}, {463, 674, 181, 109},
                            {648, 674, 180, 109}, {832, 674, 204, 109}, {1040, 674, 224, 109}};
   auto scene = [](const char* id, const char* msg) {
-    if (!g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
+    if (!dataCurrentNow()) { toast("Controle indisponível. Aguarde a atualização."); return; }
     if (sendCommand("/api/lights", String("{\"scene\":\"") + id + "\"}")) toast(msg);
   };
   g6Scene(0, rects[0], gh26icon::wrench_34, "Setup", [scene]() { scene("jogar", "Cena Setup..."); });

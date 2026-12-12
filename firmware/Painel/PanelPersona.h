@@ -129,7 +129,7 @@ inline void scenes() {
     addButton(x, y, w, h, [i, id]() {
       sceneFlash = i; sceneFlashAt = millis();
       if (i == 4) { g2Go(T_PC, true); return; }
-      if (!g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
+      if (!dataCurrentNow()) { toast("Controle indisponível. Aguarde a atualização."); return; }
       if (sendCommand("/api/lights", String("{\"scene\":\"") + id + "\"}"))
         toast("Cena " + String(id) + "...");
     });
@@ -140,18 +140,42 @@ inline uint32_t lightColor(const LightItem& it) {
   uint32_t c = ((uint32_t)it.r << 16) | ((uint32_t)it.g << 8) | (uint32_t)it.b;
   return c ? c : CYAN;
 }
-inline void adjustLight(const LightItem& it, int delta, int key) {
-  if (!panellights::knownOf(it)) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+inline void adjustLight(const LightItem& raw, int delta, int key) {
+  LightItem it = lightDisplay(raw, millis());
+  if (!lightCanCommand(raw) && !it.pendingPhase) {
+    toast("Sem leitura desta luz. Nada foi comandado.");
+    return;
+  }
   int base = it.bri < 0 ? 50 : it.bri;
   int v = constrain(base + delta, 5, 100);
+  // Preenchimento imediato (~4 s + sumiço de 0,8 s); o comando coalesce
+  // na placa e o selo discreto fica no status até confirmar.
   panelpersona::intensityTouch(intensity, key, v, millis());
   auto cb = lightCallbacks();
-  if (cb.onBri) cb.onBri(it, v);
+  if (cb.onBri) cb.onBri(raw, v);
   dirty = true;
 }
-inline void lightBlock(int x, int y, int w, int h, const LightItem& it, int key, bool detail = false) {
-  bool known = panellights::knownOf(it);
+// Símbolo de power minimalista: arco aberto no topo + haste vertical.
+// Desenhado por cima do preenchimento de intensidade para não sumir nele.
+inline void powerSymbol(int cx, int cy, int r, uint32_t color) {
+  const float kPi = 3.14159265f;
+  float prevX = 0, prevY = 0;
+  bool first = true;
+  for (int deg = -50; deg <= 230; deg += 10) {   // abertura no topo
+    float a = deg * kPi / 180.0f;
+    float px = cx + r * cosf(a), py = cy + r * sinf(a);
+    if (!first) g26Line(prevX, prevY, px, py, 5, color);
+    prevX = px; prevY = py; first = false;
+  }
+  g26Line(cx, cy - r - 6, cx, cy - 2, 5, color);
+}
+inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key,
+                       bool detail = false) {
+  LightItem it = lightDisplay(raw, millis());
+  bool known = panellights::knownOf(it) || it.pendingPhase > 0;
+  bool canCmd = lightCanCommand(raw) || it.pendingPhase > 0;
   uint32_t col = lightColor(it);
+  panelpersona::LightGeom g = panelpersona::lightGeom(w, h);
   para(x, y, w, h, 14, SURF);
   int alpha = panelpersona::intensityVisible(intensity, key, millis())
                   ? panelpersona::intensityAlpha(intensity, millis()) : 0;
@@ -162,27 +186,51 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& it, int key,
       int off = 14 * row / max(1, h - 1);
       g26Fill(x + off, y + row, fw, 1, col, (uint8_t)alpha);
     }
-    g26Text(String(intensity.percent) + "%", x + w / 2, y + h / 2 - 18,
+    g26Text(String(intensity.percent) + "%", x + g.bodyW / 2, y + h / 2 - 4,
             F26_B46, TEXT, 220, middle_center);
   }
   paraStroke(x, y, w, h, 14, known && it.on ? col : BORDER, known && it.on ? 3 : 2);
-  g26Text(it.name, x + 24, y + 30, F26_B28, TEXT, w - 48, middle_left);
-  String status = panellights::statusText(it);
-  g26Text(status, x + 24, y + 64, F26_R18, known ? DIM : AMBER, w - 48, middle_left);
-  int bw = 118, bh = 52, by = y + h - bh - 12;
-  int minusX = x + w - bw * 2 - 28, plusX = x + w - bw - 14;
-  bool canAdjust = known && it.canBri;
+  // Nome menor na grade estreita para não truncar atrás do power.
+  g26Text(it.name, x + 24, y + 26, w < 400 ? F26_B22 : F26_B28, TEXT,
+          g.powerX - 32, middle_left);
+  // Durante o preenchimento a porcentagem grande substitui o status
+  // (sem sobreposição); o selo volta após o sumiço se ainda pendente.
+  if (alpha == 0) {
+    String status = panellights::statusText(it);
+    g26Text(status, x + 24, y + 64, F26_R18,
+            known ? (it.stale && !it.pendingPhase ? AMBER : DIM) : AMBER,
+            w - 118, middle_left);
+  }
+  // Power: ligado na cor da luz, desligado esmaecido, sem leitura bem
+  // esmaecido e sem ação de comando (só o aviso).
+  uint32_t powerColor = !known ? FAINT : it.on ? col : DIM;
+  powerSymbol(x + g.powerCx, y + g.powerCy, g.powerR, powerColor);
+  int bw = g.btnW, bh = g.btnH, by = y + g.btnY;
+  int minusX = x + g.minusX, plusX = x + g.plusX;
+  bool canAdjust = canCmd && it.canBri;
   block(minusX, by, bw, bh, canAdjust ? BG : SURF, canAdjust ? col : BORDER);
   g26Text("-", minusX + bw / 2 + 7, by + bh / 2, F26_B30, canAdjust ? TEXT : FAINT, 60, middle_center);
   block(plusX, by, bw, bh, canAdjust ? BG : SURF, canAdjust ? col : BORDER);
   g26Text("+", plusX + bw / 2 + 7, by + bh / 2, F26_B30, canAdjust ? TEXT : FAINT, 60, middle_center);
-  addButton(minusX, by, bw, bh, [it, key]() { adjustLight(it, -10, key); });
-  addButton(plusX, by, bw, bh, [it, key]() { adjustLight(it, 10, key); });
-  // Corpo acima dos botões: liga/desliga na Home; abre detalhe na grade.
-  addButton(x, y, w, h - bh - 18, [it, detail]() {
+  addButton(minusX, by, bw, bh, [raw, key]() { adjustLight(raw, -10, key); });
+  addButton(plusX, by, bw, bh, [raw, key]() { adjustLight(raw, 10, key); });
+  addButton(x + g.powerX, y + g.powerY, g.powerW, g.powerH, [raw, key]() {
+    LightItem shown = lightDisplay(raw, millis());
+    if (!lightCanCommand(raw) && !shown.pendingPhase) {
+      toast("Sem leitura desta luz. Nada foi comandado.");
+      return;
+    }
+    if (!shown.on && shown.bri > 0)
+      panelpersona::intensityTouch(intensity, key, shown.bri, millis());
     auto cb = lightCallbacks();
-    if (detail) { if (cb.onOpen) cb.onOpen(it); }
-    else if (cb.onToggle) cb.onToggle(it);
+    if (cb.onToggle) cb.onToggle(raw);
+    dirty = true;
+  });
+  // Corpo à esquerda do power: liga/desliga na Home; abre detalhe na grade.
+  addButton(x, y, g.bodyW, g.bodyH, [raw, detail]() {
+    auto cb = lightCallbacks();
+    if (detail) { if (cb.onOpen) cb.onOpen(raw); }
+    else if (cb.onToggle) cb.onToggle(raw);
   });
 }
 
@@ -272,9 +320,14 @@ inline void lightsPage() {
           uint32_t col = ((uint32_t)c.r << 16) | ((uint32_t)c.g << 8) | (uint32_t)c.b;
           block(x, y, w, h, col, TEXT);
           String ckey = c.key; LightItem item = *it;
-          addButton(x, y, w, h, [item, ckey]() {
+          int cr = c.r, cg = c.g, cbl = c.b;
+          addButton(x, y, w, h, [item, ckey, cr, cg, cbl, key]() {
+            LightItem shown = lightDisplay(item, millis());
+            if (shown.bri > 0)
+              panelpersona::intensityTouch(intensity, key, shown.bri, millis());
             auto cb = lightCallbacks();
-            if (cb.onColor) cb.onColor(item, ckey);
+            if (cb.onColor) cb.onColor(item, ckey, cr, cg, cbl);
+            dirty = true;
           });
         }
       }

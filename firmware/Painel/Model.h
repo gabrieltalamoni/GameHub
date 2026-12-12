@@ -22,6 +22,12 @@ struct LightItem {
   bool configured = true, ok = false, on = false, busy = false;
   int bri = -1, r = 0, g = 0, b = 0;
   bool canPower = true, canBri = false, canColor = false, canEffects = false;
+  // Último estado conhecido publicado como cache (stale/cache do Pi, ou
+  // retido na placa): mostra marcado "cache" e, se recente, ainda comanda.
+  bool stale = false;
+  int staleAgeS = -1;   // idade do cache em s (-1 = Pi não declarou)
+  int fails = 0;        // falhas seguidas declaradas pelo Pi
+  int pendingPhase = 0; // só na cópia de exibição: 1 enviando, 2 aguardando
 };
 struct RKey   { String id, name; };
 struct Remote { String hub, id, name; bool online; std::vector<RKey> keys; };
@@ -115,7 +121,7 @@ struct PanelData {
   std::vector<Game> playing, recent;
 };
 
-struct Cmd { String path, body; uint32_t queuedAt; };
+struct Cmd { String path, body; uint32_t queuedAt; uint32_t seq = 0; String lightId; };
 
 struct ImgBytes { String path; uint8_t* buf; size_t len; };
 
