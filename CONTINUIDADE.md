@@ -683,3 +683,44 @@ Validação: novo `pi/tests/test_lights_fast.py` (17 testes com mocks);
 suíte do Pi local 292 testes, 26 erros pré-existentes de dependência
 ausente neste ambiente (flask/ps5/xbox), igual à base. Publicação no Pi
 pendente de integração, com backup/rollback dos dois arquivos.
+
+## Luz rápida: otimista, coalescência, cache e power Persona — 12/12/2026
+
+Após a OTA Persona, o dono relatou "enviando" com retorno longo e luz
+caindo para "sem leitura". Causa: BLE/rede das luzes com timeouts
+anteriores ao Persona (LED do teto timed out, WS2811 não encontrado na
+tentativa 1, PartyLight sem anúncio; Pi com subtensão e fonte nova a
+caminho) somados a software que bloqueava a rota no BLE (até 40 s),
+recusava comando com outro em andamento, só mudava o bloco na
+confirmação e derrubava `ok=false` para sem leitura na primeira falha.
+
+Servidor publicado no Pi em 12/12/2026 (backup
+`/opt/gamehub-backup-luz-rapida-20261212-161952`, rollback restaurando
+`lights.py`/`app.py` e reiniciando o serviço; `/api/panel` e saúde
+conferidos, telemetria `lights_telemetry` presente, token continua
+desligado): último estado conhecido com `stale`/`fails`/`pending`,
+sem leitura só após 3 falhas ou cache de 10 min, aceite rápido
+`accepted`/`confirmed`, coalescência de 350 ms por luz, BLE com
+2 tentativas e timeouts menores, poll cedendo ao comando.
+
+Firmware pronto, aguardando OTA com código da tela: retorno otimista
+honesto por luz com reversão e toast em falha, coalescência de
++/− em 400 ms, fila por luz sem travar outras, selo enviando que vira
+aguardando aos 4 s, cache recente comandável marcado `· cache` e sem
+leitura de verdade bloqueando. Pedidos do dono nesta rodada:
+preenchimento de intensidade e porcentagem grande por cerca de
+4 segundos (3–5 s pedidos) antes de voltar ao vazado, e símbolo de
+power minimalista só on/off em todos os blocos de luz Persona
+(Home, grade de 7/futuras e detalhe), esmaecido e sem ação sem
+leitura. Binário fora do Git em
+`~/workspace/gamehub/build-guition-luz-rapida/Painel.ino.bin`,
+SHA-256 `c61d367fc9ee324a52c5842040c4b4203b587d2aeeaacd9d042ce3fcead76f16`,
+MD5 `13978abbc10cbe1b6e0ece2291b9deb0`, 76% da partição.
+Validação automática: 17 testes novos do servidor com mocks e suíte
+do Pi sem falha nova; 14/14 testes de host do firmware; simulador com
+cenários de luz lenta/aguardando/falha/cache e regressão visual com
+42 imagens idênticas. Confirmação física pendente: aprovar prévias do
+power, OTA preservando slot de retorno, toque rápido virando um
+comando, luz lenta sem travar outra, falha revertendo, cache
+comandando. Só depois, exigência do token no Pi. A fonte nova segue
+importante para a causa física dos timeouts.
