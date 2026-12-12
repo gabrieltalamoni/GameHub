@@ -402,8 +402,8 @@ static void g2LightTile(int x,int y,int w,int h,const String& name,const String&
                         const gh25::AlphaImage& mask) {
   LightItem item; bool hasItem=false;
   for(const auto& li:D.lights) if(li.id==dev){item=lightDisplay(li,millis());hasItem=true;}
-  if(hasItem){configured=item.configured;on=item.on;bri=item.bri;}
-  bool known=hasItem?(lightKnown(item)||item.pendingPhase>0):(g2Fresh()&&configured&&ok);
+  if(hasItem&&item.pendingPhase>0){on=item.on;bri=item.bri;}
+  bool known=configured&&(hasItem?(lightKnown(item)||item.pendingPhase>0):(g2Fresh()&&ok));
   bool active=known&&on;
   g2Tile(x,y,w,h,active?0x203044u:G2_TILE);
   uint32_t badge=active?accent:G2_SOFT;

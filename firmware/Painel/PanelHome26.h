@@ -262,9 +262,11 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   // Item da lista (stale/cache + pretendido otimista) quando existe.
   LightItem item; bool hasItem = false;
   for (const auto& li : D.lights) if (li.id == dev) { item = lightDisplay(li, millis()); hasItem = true; }
-  if (hasItem) { configured = item.configured; on = item.on; bri = item.bri; }
-  bool known = hasItem ? (lightKnown(item) || item.pendingPhase > 0)
-                       : (g2Fresh() && configured && ok);
+  // Sem pendente, valem os campos fixos de sempre; com pendente, o
+  // pretendido otimista aparece na linha na hora.
+  if (hasItem && item.pendingPhase > 0) { on = item.on; bri = item.bri; }
+  bool known = configured && (hasItem ? (lightKnown(item) || item.pendingPhase > 0)
+                                      : (g2Fresh() && ok));
   bool lit = known && on;
   int v = lit ? constrain(bri, 0, 100) : 0;
   int y = row[1];
@@ -286,10 +288,10 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   int ccx = colorHit[0] + colorHit[2] / 2, ccy = colorHit[1] + colorHit[3] / 2;
   g26Circle(ccx, ccy, 15, lit ? color : 0x6A6C6Eu);
   String d = dev;
-  bool canToggle = known;
+  bool canToggle = known && configured;
   auto toggle = [d, canToggle, on, item, hasItem]() {
     if (!canToggle) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
-    if (hasItem) lightToggle(item, millis());
+    if (hasItem && d != "partylight") lightToggle(item, millis());
     else sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"on\":" + String(on ? "false" : "true") + "}");
   };
   addButton(row[0], row[1], slider[0] - row[0], row[3], toggle);
@@ -298,7 +300,7 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   addButton(slider[0], slider[1], slider[2], slider[3], [d, sx, swd, configured, item, hasItem, known]() {
     if (!configured || !known) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
     int val = constrain((tapX - sx) * 100 / max(1, swd), 5, 100);
-    if (hasItem) lightBri(item, val, millis());
+    if (hasItem && d != "partylight") lightBri(item, val, millis());
     else if (sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"bri\":" + String(val) + ",\"on\":true}"))
       toast("Brilho " + String(val) + "%");
   });
