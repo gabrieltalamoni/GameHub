@@ -49,8 +49,19 @@ app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_pat
 
 app.register_blueprint(pixel_display.bp)
 app.register_blueprint(panel_assets.bp)   # arte 2.6 da Guition, somente leitura
-app.register_blueprint(events_mod.bp)     # SSE de mudanças; /api/panel segue igual
+app.register_blueprint(events_mod.bp)     # eventos SSE/long-poll; /api/panel segue igual
 app.before_request(command_token.check)   # token opcional, desligado por padrão
+
+@app.after_request
+def _events_bump_on_command(response):
+    # Comando aceito muda o estado: avisa quem espera em /api/events(/wait)
+    # para buscar /api/panel já, sem esperar a consulta de reserva.
+    # /api/pc/hello é batimento do app do Windows, não comando: não avisa.
+    if (request.method == "POST" and response.status_code < 400
+            and request.path not in command_token.EXEMPT
+            and request.path.startswith(command_token.COMMAND_PREFIXES)):
+        events_mod.bump()
+    return response
 
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})

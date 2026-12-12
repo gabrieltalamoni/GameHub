@@ -1,22 +1,56 @@
-"""Canal de eventos SSE: avisa quando a versão do estado muda.
+"""Canal de eventos: avisa quando a versão do estado muda.
 
-Compatível: /api/panel continua igual; a Guition atual não usa isto.
-Clientes futuros (site/placa após validação e OTA) assinam /api/events e
-buscam o estado só quando receberem um evento, em vez de consultar sempre.
+Dois transportes sobre a mesma versão:
+- SSE em /api/events (site/navegador, conexão longa com ping);
+- long-polling em /api/events/wait?since=N&timeout=S (Guition/ESP32:
+  pedido curto e limitado, sem conexão infinita para detectar meia-aberta;
+  responde na hora se a versão já passou de `since`, senão espera até o
+  timeout — teto de 25 s — e devolve changed=false).
+
+Compatível: /api/panel continua igual e é a fonte dos dados; o evento só
+diz "busque de novo". A versão avança na busca de perfis (fetch_all) e em
+POST de comando aceito (app.py); mudanças só percebidas por ciclos de
+leitura (Tuya etc.) continuam cobertas pela consulta periódica de reserva
+dos clientes.
 """
 import json, threading, time
-from flask import Blueprint, Response
+from flask import Blueprint, Response, jsonify, request
 
 bp = Blueprint("events", __name__)
-_lock = threading.Lock(); _version = 0; _changed = threading.Event()
+_cond = threading.Condition()
+_version = 0
+MAX_WAIT = 25.0
 
 def bump():
     global _version
-    with _lock: _version += 1
-    _changed.set()
+    with _cond:
+        _version += 1
+        _cond.notify_all()
 
 def version():
-    with _lock: return _version
+    with _cond:
+        return _version
+
+def wait_for_change(since, timeout):
+    """Espera a versão passar de `since`; devolve (versão, mudou)."""
+    deadline = time.monotonic() + max(0.0, min(float(timeout), MAX_WAIT))
+    with _cond:
+        while _version <= since:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            _cond.wait(remaining)
+        return _version, _version > since
+
+@bp.get("/api/events/wait")
+def wait():
+    try:
+        since = int(request.args.get("since", "-1"))
+        timeout = float(request.args.get("timeout", "20"))
+    except ValueError:
+        return jsonify(ok=False, message="since/timeout inválidos."), 400
+    v, changed = wait_for_change(since, timeout)
+    return jsonify(version=v, changed=changed, t=int(time.time()))
 
 @bp.get("/api/events")
 def stream():
@@ -24,11 +58,11 @@ def stream():
         seen = -1
         yield "retry: 5000\n\n"
         while True:
-            v = version()
+            v, _ = wait_for_change(seen, 25)
             if v != seen:
                 seen = v
                 yield f"event: state\ndata: {json.dumps({'version': v, 't': int(time.time())})}\n\n"
-            _changed.wait(25); _changed.clear()
-            yield ": ping\n\n"
+            else:
+                yield ": ping\n\n"
     return Response(gen(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
