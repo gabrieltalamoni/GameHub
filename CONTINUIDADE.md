@@ -382,3 +382,9 @@ Bluetooth e site: Pixel, SP110E e JBL usam fila FIFO por adaptador. Com um rádi
 Modo Ambiente do Pixel Display: sete panoramas de 64 × 16. Intervalo de 1 a 60 minutos contado após o envio; padrão de 5 minutos e brilho de 20%. Desligar suspende a rotação. A fila BLE e as notificações existentes também atendem esse modo.
 
 Pixel Display aceita GIFs do usuário em Meus GIFs, com prévia, ajuste proporcional para 64 × 16, reprodução fixa e inclusão opcional no Ambiente. Upload e seleção preservam o estado desligado.
+
+## Guition: redesenho parcial — 12/12/2026 (não instalado)
+
+Branch local `tonim/guition-redesenho-parcial`, sem OTA e sem confirmação física. Novo `firmware/Painel/PanelDirty.h`: assinatura FNV-1a do corpo de `/api/panel` ignorando campos voláteis (`t` da raiz, `at`, `sampled_at`, `token`). Resposta do Pi com a mesma assinatura não pede quadro novo (contador `skipped_renders` em `/api/status`); os dados e o frescor continuam atualizando. O relógio passou a pedir um quadro por minuto (antes o descanso redesenhava a tela inteira a cada segundo, mostrando só HH:MM); a contagem regressiva do OTA sem servidor continua a cada segundo. Comportamento visual e áreas de toque inalterados.
+
+Validação automática no host: 15 testes novos em `firmware/tests/test_panel_dirty.cpp` passaram; simulador 2.6 compilado com stub local de ArduinoJson (biblioteca ausente no ambiente) gerou as 11 cenas com BMPs idênticos aos de antes da mudança e o carregador do cartão válido passou. `arduino-cli` não está disponível neste ambiente: o firmware não foi compilado para a placa nem gravado. Pendente do dono: autorizar compilação/OTA e confirmar na placa toque, relógio do descanso e `skipped_renders` crescendo com a casa parada.

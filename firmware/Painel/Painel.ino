@@ -13,6 +13,7 @@
 #include "board_hal.h"
 #include "Model.h"
 #include "PanelOta.h"
+#include "PanelDirty.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -215,6 +216,7 @@ static bool parsePanel(const String& body, PanelData& p) {
   if (deserializeJson(doc, body)) return false;
   p = PanelData();
   p.ok = true;
+  p.signature = panelDataSignature(body.c_str(), body.length());
   p.piTime = doc["t"] | 0L;
   p.gotAt = millis();
   long homeAt=doc["home_status"]["at"]|0L;
@@ -720,6 +722,7 @@ static M5Canvas frame(&display);
 static M5Canvas* cv = &frame;
 static bool dirty = true;
 static uint32_t lastRenderMs = 0;
+static uint32_t skippedRenders = 0;   // respostas do Pi sem mudança visível
 static M5Canvas pageCanvas(&display);   // páginas antigas na 2.6 (1206x800)
 static bool pageReady = false;
 
@@ -2285,7 +2288,7 @@ void setup() {
              ",\"assets_ms\":" + String(g26Sd.loadMs) + ",\"room_compose_ms\":" + String(g26ComposeMs) +
              ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
-             ",\"render_ms\":" + String(lastRenderMs) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
+             ",\"render_ms\":" + String(lastRenderMs) + ",\"skipped_renders\":" + String(skippedRenders) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
              ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") +
              ",\"server\":" + jsonStr(cfgS.piIp) + ",\"server_primary\":" + jsonStr(cfgS.pi) + ",\"server_backup\":" + jsonStr(cfgS.pi2) +
              ",\"touch_ready\":" + String(Board.touchReady() ? "true" : "false") +
@@ -2322,7 +2325,7 @@ void loop() {
   static bool touching = false;
   static int sx = 0, sy = 0;
   static uint32_t pressAt = 0;
-  static uint32_t lastMinute = 0, lastStatus = 0;
+  static uint32_t lastStatus = 0;
   static bool consumeTouch = false;
 
   Board.update();
@@ -2357,7 +2360,8 @@ void loop() {
   // Início e Configurações só redesenham a cada segundo enquanto há comando em andamento;
   // fora disso os dados novos já pedem o quadro. Cada quadro bloqueia a leitura do toque.
   bool tickTab = tab == T_CONSOLES || tab == T_SHUTDOWN || tab == T_PC || tab == T_CAMERAS ||
-                 ((tab == T_HOME || tab == T_PANEL) && (commandBusy || panelOta.active()));
+                 ((tab == T_HOME || tab == T_PANEL) && (commandBusy || panelOta.active())) ||
+                 (panelOta.active() && !D.ok);   // contagem regressiva do OTA na tela de erro
   if (tickTab && millis() - lastConsoleTick > 1000) {
     lastConsoleTick = millis(); dirty = true;
   }
@@ -2418,15 +2422,23 @@ void loop() {
   static uint32_t seenVer = 0;
   if (dataVer != seenVer) {
     xSemaphoreTake(dataMutex, portMAX_DELAY);
+    // Redesenho parcial: resposta igual à anterior (só relógio/carimbos
+    // mudaram) não pede quadro novo; os botões da tela continuam valendo.
+    // D é atualizado mesmo assim, para frescor e hora do Pi não envelhecerem.
+    bool changed = !D.ok || incoming.signature != D.signature;
     D = incoming;
     seenVer = dataVer;
     xSemaphoreGive(dataMutex);
     // Sem NTP ainda: acerta o relógio pela hora do Pi
     if (time(nullptr) < 1700000000 && D.piTime) { timeval tv = {D.piTime, 0}; settimeofday(&tv, nullptr); }
-    dirty = true;
+    if (changed) dirty = true;
+    else skippedRenders++;
   }
   processImages();
-  if (millis() - lastMinute > (idleClock ? 1000 : 30000)) { lastMinute = millis(); dirty = true; }   // relógio e "há X min"
+  // Relógio HH:MM e "há X min" só mudam no minuto: um quadro por minuto
+  // (antes o descanso redesenhava a tela inteira a cada segundo).
+  static long lastMinuteBucket = -1;
+  if (panelMinuteChanged(nowPi(), lastMinuteBucket)) dirty = true;
   if (toastMsg.length() && millis() - toastAt > 4000) { toastMsg = ""; dirty = true; }
   if (confirmKey.length() && millis() - confirmAt > 5000) { confirmKey = ""; dirty = true; }
   if (millis() - lastStatus > 30000) {

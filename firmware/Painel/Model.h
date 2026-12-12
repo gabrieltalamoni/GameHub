@@ -47,6 +47,7 @@ struct EnergyDevice { String id, name; bool online = false, present = false, has
 struct PanelData {
   bool homeFresh = false, motionOnline = false, tvPowerKnown = false;
   bool ok = false;
+  uint32_t signature = 0;   // assinatura dos dados visíveis (PanelDirty.h)
   long piTime = 0;
   uint32_t gotAt = 0;
   bool cameraConfigured = false; std::vector<int> cameraChannels;
