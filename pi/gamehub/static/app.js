@@ -527,6 +527,48 @@ function tvHTML(T) {
       ${body}<small id="tvmsg" class="dim"></small></div>`;
 }
 
+
+// Grade de luzes orientada pela lista do Pi (lights_list): luz nova cadastrada
+// entra sozinha, com as capacidades do tipo dela. Sem a lista (Pi antigo),
+// monta dos campos fixos. Estado desconhecido não comanda nada.
+function lightsList() {
+  if (Array.isArray(L.lights_list) && L.lights_list.length) return L.lights_list;
+  const c = L.state.cob, w = L.state.ws, ceiling = L.state.ceiling, party = L.partylight;
+  const item = (id, kind, name, d, caps, rgb) => ({ id, kind, name, configured: true,
+    ok: !!d.ok, on: !!d.on, bri: d.bri ?? null, rgb, busy: !!d.busy, caps });
+  const out = [item("cob", "cob", "Mesa · consoles", c, { power: true, bri: true }, [255, 170, 90]),
+               item("ws", "ws", "Mesa · PC", w, { power: true, bri: true, color: true }, w.rgb)];
+  if (ceiling?.configured)
+    out.push(item("ceiling", "ceiling", "LED do teto", ceiling, { power: true, bri: true }, [255, 224, 160]));
+  if (party?.configured)
+    out.push(item("partylight", "partylight", "PartyLight", party,
+                  { power: true, bri: true, color: true, effects: true }, party.rgb));
+  return out;
+}
+
+function lightCommand(it, fields) {
+  return it.kind === "ws" ? { dev: "ws", ws_id: it.id, ...fields } : { dev: it.id, ...fields };
+}
+
+function lightCardHTML(it) {
+  const known = it.configured !== false && it.ok;
+  const rgb = (it.rgb || [255, 200, 120]).join(",");
+  const st = it.busy ? "Enviando..." : !known ? `<span style="color:var(--err)">Sem resposta</span>`
+    : it.on ? `Acesa${it.bri != null ? " · " + it.bri + "%" : ""}` : "Apagada";
+  const dis = known ? "" : " disabled";
+  return `<div class="lamp light-card${known && it.on ? " lit" : ""}" style="--glow:${rgb}">
+    <div class="lhead"><i class="bulb"></i><div><b>${esc(it.name)}</b><small>${st}</small></div>
+      <button class="sw${it.on ? " on" : ""}" data-lpower="${esc(it.id)}" aria-label="ligar ${esc(it.name)}"${dis}></button></div>
+    <details class="ldetail"><summary>Detalhes</summary>
+      ${it.caps?.bri ? `<input type="range" min="3" max="100" value="${it.bri || 50}" data-lbri="${esc(it.id)}" aria-label="Brilho de ${esc(it.name)}"${dis}>` : ""}
+      ${it.caps?.color ? `<div class="swatches">${Object.entries(L.colors).map(([k, v]) =>
+        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-lcolor="${esc(it.id)}|${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"${dis}></button>`).join("")}</div>`
+        : `<small class="dim">${it.kind === "ceiling" ? "Branco" : "Branco quente"}</small>`}
+      ${it.caps?.effects ? `<small class="dim">Efeitos e mais controles no cartão PartyLight abaixo.</small>` : ""}
+      ${known ? "" : `<small class="dim">Sem leitura: nada é comandado até o estado voltar.</small>`}
+    </details></div>`;
+}
+
 async function drawLights(refresh=false) {
   const read = ++lightsRead;
   clearTimeout(partyTimer);
@@ -538,11 +580,6 @@ async function drawLights(refresh=false) {
       L = snapshot;
     } catch (e) { return; }
   }
-  const c = L.state.cob, w = L.state.ws, ceiling = L.state.ceiling;
-  const rgb = w.rgb.join(",");
-  const sw = (dev, on) => `<button class="sw${on ? " on" : ""}" data-power="${dev}" aria-label="ligar ${dev}"></button>`;
-  const status = d => d.ok ? (d.on ? `Acesa · ${d.bri}%` : "Apagada") : `<span style="color:var(--err)">${esc(d.err || "Conectando...")}</span>`;
-  const slider = (dev, d) => `<input type="range" min="3" max="100" value="${d.bri || 50}" data-bri="${dev}"${d.ok ? "" : " disabled"}>`;
   const autoSw = (key, on) => `<button class="sw${on ? " on" : ""}" data-auto="${key}" aria-label="${key}"></button>`;
   $("#lights").innerHTML = `<div class="ctl">
     <div class="allbtns"><button class="big on" data-all="1">Ligar tudo</button><button class="big off" data-all="0">Apagar tudo</button></div>
@@ -553,21 +590,8 @@ async function drawLights(refresh=false) {
     <div class="presets scenes">${Object.entries(SCENE_INFO).map(([k, [ico, n]]) =>
       `<button class="preset" data-scene="${k}"><span class="ico">${ico}</span><b>${n}</b></button>`).join("")}</div>
 
-    <h3>Fitas</h3>
-    <div class="lamp${c.ok && c.on ? " lit" : ""}" style="--glow:255,170,90">
-      <div class="lhead"><i class="bulb"></i><div><b>Mesa · consoles</b><small>COB branco quente · ${status(c)}</small></div>${sw("cob", c.on)}</div>
-      ${slider("cob", c)}
-    </div>
-    ${ceiling?.configured ? `<div class="lamp${ceiling.ok && ceiling.on ? " lit" : ""}" style="--glow:255,230,190">
-      <div class="lhead"><i class="bulb"></i><div><b>LED do teto</b><small>Branco · ${status(ceiling)}</small></div>${sw("ceiling", ceiling.on)}</div>
-      ${slider("ceiling", ceiling)}
-    </div>` : ""}
-    <div class="lamp${w.ok && w.on ? " lit" : ""}" style="--glow:${rgb}">
-      <div class="lhead"><i class="bulb"></i><div><b>Mesa · PC</b><small>WS2811 · ${status(w)}</small></div>${sw("ws", w.on)}</div>
-      ${slider("ws", w)}
-      <div class="swatches">${Object.entries(L.colors).map(([k, v]) =>
-        `<button class="swatch${v.join(",") === rgb ? " on" : ""}" data-color="${k}" style="--c:${v.join(",")}" title="${COLOR_NAMES[k] || k}"${w.ok ? "" : " disabled"}></button>`).join("")}</div>
-    </div>
+    <h3>Luzes</h3>
+    <div class="light-grid">${lightsList().map(lightCardHTML).join("")}</div>
 
     ${partyHTML(L.partylight)}
 
@@ -585,10 +609,14 @@ async function drawLights(refresh=false) {
   const root = $("#lights");
   root.querySelectorAll("[data-all]").forEach(b => b.onclick = () => setLights({ dev: "all", on: b.dataset.all === "1" }, b));
   root.querySelectorAll("[data-scene]").forEach(b => b.onclick = () => setLights({ scene: b.dataset.scene }, b));
-  root.querySelectorAll("[data-power]").forEach(b => b.onclick = () => {
-    const d = b.dataset.power; setLights({ dev: d, on: !L.state[d].on }, b); });
-  root.querySelectorAll("[data-bri]").forEach(s => s.onchange = () => setLights({ dev: s.dataset.bri, bri: +s.value, on: true }));
-  root.querySelectorAll("[data-color]").forEach(b => b.onclick = () => setLights({ dev: "ws", color: b.dataset.color, on: true }, b));
+  const byId = id => lightsList().find(it => it.id === id);
+  root.querySelectorAll("[data-lpower]").forEach(b => b.onclick = () => {
+    const it = byId(b.dataset.lpower); if (it?.ok) setLights(lightCommand(it, { on: !it.on }), b); });
+  root.querySelectorAll("[data-lbri]").forEach(s => s.onchange = () => {
+    const it = byId(s.dataset.lbri); if (it?.ok) setLights(lightCommand(it, { bri: +s.value, on: true })); });
+  root.querySelectorAll("[data-lcolor]").forEach(b => b.onclick = () => {
+    const [id, color] = b.dataset.lcolor.split("|"); const it = byId(id);
+    if (it?.ok) setLights(lightCommand(it, { color, on: true }), b); });
   root.querySelectorAll("[data-auto]").forEach(b => b.onclick = () => setLights({ [b.dataset.auto]: !L.auto[b.dataset.auto] }));
   root.querySelectorAll("[data-tpower]").forEach(b => b.onclick = () => {
     const d = L.tuya.devices.find(x => x.id === b.dataset.tpower); setLights({ tuya: d.id, on: !d.on }, b); });

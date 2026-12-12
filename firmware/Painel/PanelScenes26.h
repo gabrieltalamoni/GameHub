@@ -1,4 +1,6 @@
 #pragma once
+#include "PanelCustomEdit.h"
+#include "PanelSceneEvent.h"
 // GameHub Guition 2.6 — cenas de exibição no visual aprovado.
 // Spatial e Ambient usam a Home 2.6 (sala ilustrada). As demais telas seguem
 // os modelos aprovados: Command Deck, Gaming, Cinema, Security, Energy e
@@ -462,7 +464,7 @@ static void drawEnergy() {
 
 // ---- Personalizado --------------------------------------------------------
 
-static void drawCustom() {
+static void drawCustomFallback() {
   bool fresh = g2Fresh();
   long now = nowPi();
   bool hasTime = now > 1700000000;
@@ -533,6 +535,175 @@ static void drawCustom() {
   g26Text("Escada", 680, 567, F26_M18, G6_DIM, 200);
   bool motion = g2Fresh() && D.homeFresh && D.hasMotion && D.motionOnline && D.lastSeen > 0;
   g26Text(motion ? ago(D.lastSeen) : String("Sem leitura"), 680, 596, F26_B28, motion ? G6_LIME : G6_GRAY, 460);
+}
+
+
+// ---- Personalizado: widgets do documento, editáveis na placa --------------
+//
+// A composição vem do Pi (display_scenes, grade 12×4). Sem widgets
+// publicados (Pi antigo) vale a tela fixa anterior. Editar abre uma cópia
+// local (PanelCustomEdit.h): nada é enviado sem Salvar, Cancelar descarta e
+// conflito de revisão fecha a edição para recarregar. Só apresentação:
+// nenhum widget comanda aparelho; portões nem são widget.
+
+static panelcustom::State customEdit;
+
+static const SceneItem* customSceneItem() {
+  for (const auto& s : D.scenes) if (s.layout == "custom") return &s;
+  return nullptr;
+}
+
+static String customWidgetValue(const String& kind) {
+  const Temp *outside, *room;
+  g2Sensors(outside, room);
+  bool fresh = g2Fresh();
+  if (kind == "clock") {
+    long now = nowPi();
+    return now > 1700000000 ? hhmm(now) : String("--:--");
+  }
+  if (kind == "weather")
+    return g2WeatherFresh() ? num(D.wTemp, 1) + "°C · " + D.wText : String("Sem leitura");
+  if (kind == "climate_indoor")
+    return room ? num(room->temp, 1) + "°C · " + num(room->hum, 0) + "%" : String("Sem leitura");
+  if (kind == "climate_outdoor")
+    return outside ? num(outside->temp, 1) + "°C · " + num(outside->hum, 0) + "%" : String("Sem leitura");
+  if (kind == "power_now") return s26Watts() + " W";
+  if (kind == "energy_today")
+    return fresh && D.energyTodayHasData && isfinite(D.energyToday)
+               ? num(D.energyToday, 2) + " kWh" : String("Sem registro");
+  if (kind == "windows") {
+    int known = 0, open = 0;
+    if (fresh && D.homeFresh)
+      for (const auto& d : D.doors) if (!d.gate && d.online) { known++; if (d.open) open++; }
+    return !known ? String("Sem leitura")
+           : open ? String(open) + (open == 1 ? " aberta" : " abertas")
+                  : String(known) + " fechadas";
+  }
+  if (kind == "motion")
+    return fresh && D.homeFresh && D.hasMotion && D.motionOnline && D.lastSeen > 0
+               ? ago(D.lastSeen) : String("Sem leitura");
+  if (kind == "device_pc")
+    return fresh ? (D.pcOnline ? String("Ligado") : D.pcWaking ? String("Ligando...") : String("Sem conexão"))
+                 : String("Sem leitura");
+  if (kind == "device_tv") return s26TvState();
+  if (kind == "device_ps5" || kind == "device_xbox") {
+    String id = kind == "device_ps5" ? "ps5" : "xbox";
+    for (const auto& c : D.consoles)
+      if (c.id == id) return D.consoleApi && consoleFresh(c) ? consolePower(c) : String("Sem leitura");
+    return "Sem leitura";
+  }
+  if (kind == "light_desk" || kind == "light_consoles" || kind == "light_ceiling") {
+    bool configured = kind == "light_ceiling" ? D.ceilingConfigured : true;
+    bool ok = kind == "light_desk" ? D.wsOk : kind == "light_consoles" ? D.cobOk : D.ceilingOk;
+    bool on = kind == "light_desk" ? D.wsOn : kind == "light_consoles" ? D.cobOn : D.ceilingOn;
+    int bri = kind == "light_desk" ? D.wsBri : kind == "light_consoles" ? D.cobBri : D.ceilingBri;
+    if (!configured) return "Indisponível";
+    return fresh && ok ? (on ? String(constrain(bri, 0, 100)) + "% · Acesa" : String("Apagada"))
+                       : String("Sem leitura");
+  }
+  if (kind == "room_spatial") return "Sala de jogos";
+  if (kind == "camera_preview")
+    return D.cameraConfigured && !D.cameraChannels.empty() ? String("Toque em Câmeras no menu")
+                                                           : String("Sem DVR configurado");
+  return "--";
+}
+
+// Grade 12×4 na área de conteúdo (96,89)–(1256,656).
+static void customCellRect(int col, int row, int w, int h, int& x, int& y, int& cw, int& ch) {
+  x = 96 + col * 1160 / panelcustom::COLS;
+  y = 89 + row * 567 / panelcustom::ROWS;
+  cw = (col + w) * 1160 / panelcustom::COLS - col * 1160 / panelcustom::COLS;
+  ch = (row + h) * 567 / panelcustom::ROWS - row * 567 / panelcustom::ROWS;
+}
+
+static void drawCustomWidgets(const SceneItem& scene) {
+  for (const auto& w : scene.widgets) {
+    int x, y, cw, ch;
+    customCellRect(w.col, w.row, w.w, w.h, x, y, cw, ch);
+    s26Panel(x + 6, y + 6, cw - 12, ch - 12);
+    g26Text(panelcustom::kindLabel(w.kind.c_str()), x + 24, y + 22, F26_M18, G6_DIM, cw - 48);
+    g26Text(customWidgetValue(w.kind), x + 24, y + 58, cw >= 300 ? F26_B30 : F26_B28, G6_TEXT, cw - 48);
+  }
+  // Entrada explícita da edição, longe dos controles dos widgets.
+  s26Button(1096, 97, 152, 44, "Editar", G6_SURF, G6_TEXT, g2Ready(), []() {
+    const SceneItem* item = customSceneItem();
+    if (!item || item->widgets.empty()) { toast("O Pi não publicou os widgets."); return; }
+    panelcustom::Box boxes[panelcustom::MAX_WIDGETS];
+    int count = 0;
+    for (const auto& w : item->widgets) {
+      if (count >= panelcustom::MAX_WIDGETS) break;
+      panelcustom::Box& b = boxes[count++];
+      snprintf(b.id, sizeof(b.id), "%s", w.id.c_str());
+      snprintf(b.kind, sizeof(b.kind), "%s", w.kind.c_str());
+      b.col = w.col; b.row = w.row; b.w = w.w; b.h = w.h;
+    }
+    if (panelcustom::begin(customEdit, item->id.c_str(), D.scenesRev, boxes, count)) dirty = true;
+    else toast("Composição inválida no Pi. Nada foi alterado.");
+  });
+}
+
+static void drawCustomEditor() {
+  using namespace panelcustom;
+  // Grade reduzida no topo; controles embaixo, sem rodapé de cenas.
+  const int gx = 96, gy = 89, gw = 1160, gh = 400;
+  for (int c = 0; c <= COLS; c++) g26Line(gx + c * gw / COLS, gy, gx + c * gw / COLS, gy + gh, 1, G6_SURF, 140);
+  for (int r = 0; r <= ROWS; r++) g26Line(gx, gy + r * gh / ROWS, gx + gw, gy + r * gh / ROWS, 1, G6_SURF, 140);
+  for (int i = 0; i < customEdit.count; i++) {
+    const Box& b = customEdit.boxes[i];
+    int x = gx + b.col * gw / COLS, y = gy + b.row * gh / ROWS;
+    int cw = (b.col + b.w) * gw / COLS - b.col * gw / COLS;
+    int ch = (b.row + b.h) * gh / ROWS - b.row * gh / ROWS;
+    bool sel = i == customEdit.selected;
+    g26Round(x + 5, y + 5, cw - 10, ch - 10, 10, sel ? 0x2A2E14u : 0x1E2022u);
+    g26Stroke(x + 5, y + 5, cw - 10, ch - 10, 10, sel ? 3 : 1, sel ? G6_LIME : G6_SURF);
+    g26Text(kindLabel(b.kind), x + cw / 2, y + ch / 2 - 14, F26_B22, sel ? G6_LIME : G6_TEXT, cw - 24, middle_center);
+    g26Text(String(b.w) + "×" + String(b.h), x + cw / 2, y + ch / 2 + 16, F26_R16, G6_DIM, cw - 24, middle_center);
+    addButton(x + 5, y + 5, cw - 10, ch - 10, [i]() { select(customEdit, i); dirty = true; });
+  }
+
+  const Box* sel = customEdit.selected >= 0 ? &customEdit.boxes[customEdit.selected] : nullptr;
+  g26Text(sel ? String("Selecionado: ") + kindLabel(sel->kind) : String("Toque num widget"),
+          96, 502, F26_M22, G6_TEXT, 560);
+  g26Text(customEdit.changed ? "Alterações não salvas" : "Sem alterações", 1256, 502, F26_R18,
+          customEdit.changed ? G6_YEL : G6_DIM, 400, top_right);
+
+  auto act = [](bool ok, const char* recusado) {
+    if (ok) dirty = true;
+    else toast(recusado);
+  };
+  // Linha 1: mover, trocar tipo, adicionar/remover.
+  s26Button(96, 536, 84, 52, "Esq.", G6_SURF, G6_TEXT, true, [act]() { act(moveSelected(customEdit, -1, 0), "Sem espaço para mover."); });
+  s26Button(188, 536, 84, 52, "Dir.", G6_SURF, G6_TEXT, true, [act]() { act(moveSelected(customEdit, 1, 0), "Sem espaço para mover."); });
+  s26Button(280, 536, 84, 52, "Cima", G6_SURF, G6_TEXT, true, [act]() { act(moveSelected(customEdit, 0, -1), "Sem espaço para mover."); });
+  s26Button(372, 536, 84, 52, "Baixo", G6_SURF, G6_TEXT, true, [act]() { act(moveSelected(customEdit, 0, 1), "Sem espaço para mover."); });
+  s26Button(472, 536, 150, 52, "< Tipo", G6_SURF, G6_TEXT, true, [act]() { act(cycleKind(customEdit, -1), "Selecione um widget."); });
+  s26Button(630, 536, 150, 52, "Tipo >", G6_SURF, G6_TEXT, true, [act]() { act(cycleKind(customEdit, 1), "Selecione um widget."); });
+  s26Button(796, 536, 210, 52, "Adicionar", G6_SURF, G6_TEXT, true, [act]() { act(addWidget(customEdit), "Sem espaço livre na grade."); });
+  s26Button(1014, 536, 242, 52, "Remover", G6_SURF, G6_TEXT, true, [act]() { act(removeSelected(customEdit), "A cena precisa de ao menos um widget."); });
+  // Linha 2: tamanho, cancelar e salvar (só Salvar fala com o Pi).
+  s26Button(96, 600, 150, 56, "Largura -", G6_SURF, G6_TEXT, true, [act]() { act(resizeSelected(customEdit, -1, 0), "Não dá para encolher."); });
+  s26Button(254, 600, 150, 56, "Largura +", G6_SURF, G6_TEXT, true, [act]() { act(resizeSelected(customEdit, 1, 0), "Sem espaço para crescer."); });
+  s26Button(412, 600, 150, 56, "Altura -", G6_SURF, G6_TEXT, true, [act]() { act(resizeSelected(customEdit, 0, -1), "Não dá para encolher."); });
+  s26Button(570, 600, 150, 56, "Altura +", G6_SURF, G6_TEXT, true, [act]() { act(resizeSelected(customEdit, 0, 1), "Sem espaço para crescer."); });
+  s26Button(736, 600, 240, 56, "Cancelar", G6_SURF, G6_TEXT, true, []() {
+    cancel(customEdit);
+    dirty = true;
+    toast("Edição descartada.");
+  });
+  s26Button(992, 600, 264, 56, "Salvar", G6_LIME, G6_BG, customEdit.changed, []() {
+    if (!g2Ready()) { toast("Aguarde a atualização do Pi."); return; }
+    char body[2048];
+    int n = buildSaveBody(customEdit, body, (int)sizeof(body));
+    if (n < 0) { toast("Composição inválida. Nada foi enviado."); return; }
+    if (sendCommand("/api/display/scenes/widgets", String(body))) toast("Salvando widgets...");
+  });
+}
+
+static void drawCustom() {
+  if (customEdit.active) { drawCustomEditor(); return; }
+  const SceneItem* scene = customSceneItem();
+  if (scene && !scene->widgets.empty()) drawCustomWidgets(*scene);
+  else drawCustomFallback();
 }
 
 // ---- Gerenciador de cenas -------------------------------------------------
@@ -610,8 +781,9 @@ static void drawScenePicker() {
   g26Text("Configurar cena", 836, 105, F26_B28, G6_TEXT, 400);
   String cur = D.sceneCurrent;
   String layout = sceneLayoutOf(cur);
-  g26Text(D.sceneMode == "manual" ? "Modo manual" : "Modo automático", 836, 145, F26_R18,
-          D.sceneMode == "manual" ? G6_YEL : G6_LIME, 400);
+  g26Text(panelsceneevent::modeLabel(D.sceneMode.c_str(), D.sceneSource.c_str(),
+                                     D.sceneEvent.c_str()),
+          836, 145, F26_R18, D.sceneMode == "manual" ? G6_YEL : G6_LIME, 400);
   struct Field { const char* label; String value; };
   Field fields[5] = {
     {"Exibição", layout.length() ? layout : String("--")},
@@ -629,8 +801,16 @@ static void drawScenePicker() {
   s26Button(836, 486, 396, 42, "Testar na Guition", G6_SURF, G6_TEXT, D.scenesOk && cur.length(), [cur]() {
     sceneSelect(cur);
   });
-  s26Button(836, 534, 396, 42, "Voltar ao padrão", G6_SURF, G6_TEXT, D.scenesOk && D.sceneDefault.length(), []() {
-    sceneSelect(D.sceneDefault);
+  // Voltar ao automático libera os gatilhos de evento; selecionar a padrão
+  // manualmente travaria o modo manual e o evento nunca trocaria a cena.
+  s26Button(836, 534, 396, 42, "Voltar ao automático", G6_SURF, G6_TEXT,
+            D.scenesOk && D.sceneMode == "manual", []() {
+    if (!g2Ready()) { toast("Aguarde a atualização do Pi."); return; }
+    if (sendCommand("/api/display/mode", "{\"target\":\"guition\",\"mode\":\"auto\"}")) {
+      scenePicker = false;
+      dirty = true;
+      toast("Modo automático");
+    }
   });
   s26Button(836, 582, 396, 42, "Fechar", G6_SURF, G6_TEXT, true, []() { scenePicker = false; dirty = true; });
   g26Text("A cena muda só a tela.", 836, 632, F26_R16, G6_GRAY, 396);

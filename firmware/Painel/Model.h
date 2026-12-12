@@ -14,6 +14,21 @@ struct Day    { String date, text; float max, min; int rain; };
 struct Tuya   { String id, name; bool on, light; String code; };   // code: botão do interruptor (switch_2...)
 struct Game   { String pf, name, title, sub, img; long last; int min; };
 struct Color  { String key; int r, g, b; };
+// Luz do setup publicada pelo Pi (lights.list): a grade 4x2 desenha a partir
+// desta lista, sem conhecer o modelo de cada luz. caps diz o que o detalhe
+// pode mostrar; bri -1 = sem brilho publicado.
+struct LightItem {
+  String id, kind, name;
+  bool configured = true, ok = false, on = false, busy = false;
+  int bri = -1, r = 0, g = 0, b = 0;
+  bool canPower = true, canBri = false, canColor = false, canEffects = false;
+  // Último estado conhecido publicado como cache (stale/cache do Pi, ou
+  // retido na placa): mostra marcado "cache" e, se recente, ainda comanda.
+  bool stale = false;
+  int staleAgeS = -1;   // idade do cache em s (-1 = Pi não declarou)
+  int fails = 0;        // falhas seguidas declaradas pelo Pi
+  int pendingPhase = 0; // só na cópia de exibição: 1 enviando, 2 aguardando
+};
 struct RKey   { String id, name; };
 struct Remote { String hub, id, name; bool online; std::vector<RKey> keys; };
 struct Console {
@@ -41,12 +56,16 @@ struct HomeCharts {
 struct MonitorPreset { String id, name; bool canApply = false, active = false; };
 // Cena de exibição vinda de /api/panel (display_scenes). Só apresentação:
 // escolher cena não aciona luz, TV, PC nem console.
-struct SceneItem { String id, name, layout; bool enabled = false; };struct EnergyDay { String date; float kwh; bool hasData = false; };
+struct SceneWidget { String id, kind; int col = 0, row = 0, w = 4, h = 2; };
+struct SceneItem { String id, name, layout; bool enabled = false; int brightness = -1;  // -1: Pi antigo, sem brilho publicado
+                   std::vector<SceneWidget> widgets; };  // só o Personalizado publica composição
+struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
 struct PanelData {
   bool homeFresh = false, motionOnline = false, tvPowerKnown = false;
   bool ok = false;
+  uint32_t signature = 0;   // assinatura dos dados visíveis (PanelDirty.h)
   long piTime = 0;
   uint32_t gotAt = 0;
   bool cameraConfigured = false; std::vector<int> cameraChannels;
@@ -64,6 +83,7 @@ struct PanelData {
   int partyDetected = 0, partyPowerTotal = 0, partyPowerOk = 0, partyPowerMissing = 0;
   String partyPattern, partyErr;
   std::vector<Color> colors;
+  std::vector<LightItem> lights;   // grade de luzes (lights.list do Pi)
   std::vector<Tuya> tuya;
   bool pcOnline = false, pcWaking = false; String pcName;
   bool pcMetricsFresh = false; long pcMetricsAt = 0; String cpuName, gpuName;
@@ -90,6 +110,7 @@ struct PanelData {
   bool scenesOk = false;
   uint32_t scenesRev = 0;
   String sceneCurrent, sceneDefault, sceneMode;
+  String sceneEvent, sceneSource;  // evento confirmado no Pi e origem da cena
   std::vector<SceneItem> scenes;
   bool monitorReady = false, piRebootReady = false, piRebootPending = false;
   String monitorChange, monitorState, monitorMessage, piToken, piError;
@@ -100,7 +121,7 @@ struct PanelData {
   std::vector<Game> playing, recent;
 };
 
-struct Cmd { String path, body; uint32_t queuedAt; };
+struct Cmd { String path, body; uint32_t queuedAt; uint32_t seq = 0; String lightId; };
 
 struct ImgBytes { String path; uint8_t* buf; size_t len; };
 

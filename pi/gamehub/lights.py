@@ -31,17 +31,146 @@ SCENES = {
     "apagar": {"cob": {"on": False},           "ws": {"on": False}, "pc": {"on": False}, "ceiling": {"on": False}},
 }
 
-state = {"ceiling": {"configured": False, "ok": False, "on": False, "bri": 0, "err": "", "at": 0},
-         "cob": {"ok": False, "on": False, "bri": 0, "err": "", "at": 0},
-         "ws": {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0},
+state = {"ceiling": {"configured": False, "ok": False, "on": False, "bri": 0, "err": "", "at": 0,
+                     "stale": False, "fails": 0, "pending": False},
+         "cob": {"ok": False, "on": False, "bri": 0, "err": "", "at": 0,
+                 "stale": False, "fails": 0, "pending": False},
+         "ws": {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0,
+                "stale": False, "fails": 0, "pending": False},
          "partylight": {"configured": False, "ok": True, "on": False, "bri": 60, "rgb": [255, 140, 40],
-                        "pattern": "freeze", "scene": "", "busy": False, "err": ""}}
+                        "pattern": "freeze", "scene": "", "busy": False, "err": "",
+                        "stale": False, "fails": 0, "pending": False}}
 _cfg = {}
 _party_cfg = {}
+
+# Último estado conhecido: uma falha passageira (ex.: dongle ocupado, subtensão
+# do Pi) não derruba o ok de imediato. Só vira "sem leitura" após FAIL_LIMIT
+# falhas seguidas ou quando a última leitura boa passa de STALE_MAX_AGE.
+FAIL_LIMIT = 3
+STALE_MAX_AGE = 600          # 10 min
+COALESCE_WINDOW = 0.35       # s; comandos rápidos p/ a mesma luz viram um só
+WS_ATTEMPTS = 2              # antes: 3 tentativas com timeout de 20 s
+WS_CONNECT_TIMEOUT = 8       # primeira conexão / sem leitura recente
+WS_CONNECT_TIMEOUT_RECENT = 4  # já conectou há pouco: falhar mais rápido
+WS_REPLY_TIMEOUT = 2
+WS_RETRY_SLEEP = 0.8
+WS_RESULT_TIMEOUT = 30       # teto do caminho síncrono (antes: 40)
+POLL_QUIET_AFTER_COMMAND = 20  # s sem consultar após comando do usuário
+
+_good = {}       # chave da luz -> último estado lido de verdade {on,bri,rgb,at}
+_prev = {}       # chave -> estado anterior ao otimista, para reverter se falhar
+_stats = {}      # tipo -> contadores de duração/resultado (sem dados sensíveis)
+_stats_lock = threading.Lock()
+_last_command_at = 0.0
+_queues = {}     # chave da luz -> fila de comandos coalescidos (ver submit)
+
+
+def _queue_busy(key):
+    q = _queues.get(key)
+    return bool(q and (q["running"] or q["pending"] is not None))
 
 
 def _pct(v):
     return max(0, min(100, int(v)))
+
+
+def _snapshot(st):
+    snap = {"on": bool(st.get("on")), "bri": st.get("bri", 0), "at": st.get("at", 0)}
+    if "rgb" in st:
+        snap["rgb"] = list(st["rgb"])
+    return snap
+
+
+def _mark_ok(key, st, values):
+    """Leitura/confirmação real: atualiza o cache e zera falhas."""
+    st.update(values, ok=True, err="", at=int(time.time()),
+              stale=False, fails=0, pending=False)
+    _good[key] = _snapshot(st)
+    _prev.pop(key, None)
+    return st
+
+
+def _mark_fail(key, st, err):
+    """Falha: mantém o último estado conhecido (ok=True, stale=True) enquanto
+    ele for recente e as falhas forem poucas; senão declara sem leitura."""
+    if key not in _good and st.get("ok") and st.get("at") and not st.get("pending"):
+        _good[key] = _snapshot(st)   # estado bom anterior a este mecanismo
+    fails = int(st.get("fails") or 0) + 1
+    good = _good.get(key)
+    st["fails"] = fails
+    st["pending"] = False
+    st["last_err"] = err
+    if good and fails < FAIL_LIMIT and time.time() - good["at"] <= STALE_MAX_AGE:
+        st.update({k: good[k] for k in ("on", "bri", "rgb") if k in good},
+                  ok=True, err="", at=good["at"], stale=True)
+    else:
+        prev = _prev.get(key)
+        if prev and not good:
+            st.update({k: prev[k] for k in ("on", "bri", "rgb") if k in prev})
+        st.update(ok=False, err=err, stale=False)
+    _prev.pop(key, None)
+    return st
+
+
+def _apply_optimistic(key, st, settings):
+    """Estado pretendido enquanto o comando não confirma: pending/stale,
+    sem inventar leitura (ok continua como estava)."""
+    if key not in _prev:
+        _prev[key] = _snapshot(st)
+    if "on" in settings:
+        st["on"] = bool(settings["on"])
+    if "bri" in settings:
+        st["bri"] = _pct(settings["bri"])
+    color = settings.get("color")
+    if color is not None:
+        rgb = COLORS.get(color) if isinstance(color, str) else color
+        if rgb:
+            st["rgb"] = [max(0, min(255, int(x))) for x in rgb]
+    st["pending"] = True
+    st["stale"] = True
+    return st
+
+
+def _record(kind, started, ok, err=""):
+    ms = (time.monotonic() - started) * 1000
+    with _stats_lock:
+        s = _stats.setdefault(kind, {"count": 0, "ok": 0, "fail": 0, "total_ms": 0.0,
+                                     "max_ms": 0.0, "last_ms": 0.0, "last_err": "",
+                                     "last_at": 0})
+        s["count"] += 1
+        s["ok" if ok else "fail"] += 1
+        s["total_ms"] += ms
+        s["max_ms"] = max(s["max_ms"], ms)
+        s["last_ms"] = round(ms, 1)
+        s["last_at"] = int(time.time())
+        if err:
+            s["last_err"] = err
+    (log.info if not kind.endswith("_poll") else log.debug)(
+        "luz %s %s em %.0f ms", kind, "ok" if ok else "falhou", ms)
+    return ms
+
+
+def telemetry():
+    """Duração/resultado agregados dos comandos de luz (sem MAC/IP)."""
+    with _stats_lock:
+        return {kind: {"count": s["count"], "ok": s["ok"], "fail": s["fail"],
+                       "avg_ms": round(s["total_ms"] / s["count"], 1) if s["count"] else 0,
+                       "max_ms": round(s["max_ms"], 1), "last_ms": s["last_ms"],
+                       "last_err": s["last_err"], "last_at": s["last_at"]}
+                for kind, s in sorted(_stats.items())}
+
+
+def note_command():
+    global _last_command_at
+    _last_command_at = time.time()
+
+
+def _poll_due():
+    """O laço de fundo não disputa com o usuário: espera o silêncio após um
+    comando e não enfileira atrás de comando em andamento."""
+    if time.time() - _last_command_at < POLL_QUIET_AFTER_COMMAND:
+        return False
+    return not any(_queue_busy(key) for key in list(_queues))
 
 
 # ---------------------------------------------------------------------------
@@ -85,15 +214,24 @@ def _cob_status(s, expected_model=None):
     raise OSError("sem resposta")
 
 
-def _magic(dev, address_key, lock, label, on=None, bri=None):
-    """Driver comum das duas fitas brancas. Nunca reaproveita o estado de outra."""
+def _magic(dev, address_key, lock, label, on=None, bri=None, poll=False):
+    """Driver comum das duas fitas brancas. Nunca reaproveita o estado de outra.
+    poll=True (laço de fundo) não enfileira atrás de um comando do usuário."""
     st = state[dev]
-    with lock:
+    if poll and not lock.acquire(blocking=False):
+        return st
+    if not poll:
+        lock.acquire()
+    started = time.monotonic()
+    kind = dev + ("_poll" if poll else "")
+    try:
         host = (_cfg.get(address_key) or "").strip()
         if dev == "ceiling":
             st["configured"] = bool(host)
             if not host:
-                st.update(ok=False, on=False, bri=0, err="", at=0)
+                st.update(ok=False, on=False, bri=0, err="", at=0,
+                          stale=False, fails=0, pending=False)
+                _good.pop(dev, None)
                 return st
             if host == (_cfg.get("cob_ip") or "").strip():
                 st.update(ok=False, err="O teto não pode usar o endereço da mesa")
@@ -112,21 +250,26 @@ def _magic(dev, address_key, lock, label, on=None, bri=None):
                 if on is not None:
                     _cob_tx(s, [0x71, 0x23 if on else 0x24, 0x0F])
                     time.sleep(.15)
-                st.update(_cob_status(s, expected_model=0x41 if dev == "ceiling" else None),
-                          ok=True, err="", at=int(time.time()))
+                _mark_ok(dev, st, _cob_status(
+                    s, expected_model=0x41 if dev == "ceiling" else None))
+            _record(kind, started, True)
         except OSError as e:
-            st.update(ok=False, err=label + " não respondeu na rede")
+            err = label + " não respondeu na rede"
+            _mark_fail(dev, st, err)
+            _record(kind, started, False, err)
             log.warning("%s: %s", label, e)
+    finally:
+        lock.release()
     return st
 
 
-def cob(on=None, bri=None):
+def cob(on=None, bri=None, poll=False):
     """Mantém a assinatura usada pelos clientes existentes."""
-    return _magic("cob", "cob_ip", _cob_lock, "Fita da mesa", on, bri)
+    return _magic("cob", "cob_ip", _cob_lock, "Fita da mesa", on, bri, poll=poll)
 
 
-def ceiling(on=None, bri=None):
-    return _magic("ceiling", "ceiling_ip", _ceiling_lock, "LED do teto", on, bri)
+def ceiling(on=None, bri=None, poll=False):
+    return _magic("ceiling", "ceiling_ip", _ceiling_lock, "LED do teto", on, bri, poll=poll)
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +310,8 @@ def _ws_state(dev_id):
         return state["ws"]
     st = _ws_states.get(dev_id)
     if st is None:
-        st = {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0}
+        st = {"ok": False, "on": False, "bri": 0, "rgb": [0, 0, 0], "err": "", "at": 0,
+              "stale": False, "fails": 0, "pending": False}
         _ws_states[dev_id] = st
     return st
 
@@ -176,6 +320,36 @@ def ws_list():
     """Lista das fitas com o estado de cada uma, para o painel e o app."""
     return [{"id": d["id"], "name": d["name"], "mac": d["mac"], **_ws_state(d["id"])}
             for d in _ws_devices()]
+
+
+def panel_list():
+    """Luzes do setup numa lista só, para a grade 4x2 da Guition e do site.
+
+    Orientada pelos dados: cada luz nova cadastrada (ex.: mais uma fita em
+    ws_devices) entra sozinha, com as capacidades do tipo dela. Não publica
+    MAC nem endereço. Luz não configurada não entra; estado sem leitura vai
+    com ok=False e quem desenha não comanda nada nesse caso. As luzes Tuya
+    continuam na seção própria, fora desta grade.
+    """
+    def item(id_, kind, name, st, bri=True, color=False, effects=False, rgb=None):
+        return {"id": id_, "kind": kind, "name": name, "configured": True,
+                "ok": bool(st.get("ok")), "on": bool(st.get("on")),
+                "bri": st.get("bri") if bri else None,
+                "rgb": list(rgb) if rgb else None, "busy": bool(st.get("busy")),
+                "stale": bool(st.get("stale")), "fails": int(st.get("fails") or 0),
+                "pending": bool(st.get("pending")), "at": st.get("at") or 0,
+                "caps": {"power": True, "bri": bri, "color": color, "effects": effects}}
+    out = [item("cob", "cob", "Mesa · consoles", state["cob"], rgb=(255, 170, 90))]
+    for d in ws_list():
+        out.append(item(d["id"], "ws", d["name"], d, color=True, rgb=d.get("rgb") or (0, 0, 0)))
+    ceiling = state["ceiling"]
+    if ceiling.get("configured"):
+        out.append(item("ceiling", "ceiling", "LED do teto", ceiling, rgb=(255, 224, 160)))
+    party = state.get("partylight") or {}
+    if party.get("configured"):
+        out.append(item("partylight", "partylight", "PartyLight", party,
+                        color=True, effects=True, rgb=party.get("rgb") or (255, 140, 40)))
+    return out
 
 
 async def _bluez_prepare(mac, adapter):
@@ -211,6 +385,15 @@ async def _bluez_prepare(mac, adapter):
         bus.disconnect()
 
 
+def _ws_connect_timeout(dev_id):
+    """Já houve leitura boa recente: a fita costuma responder rápido, então
+    um timeout menor falha cedo sem quebrar a reconexão legítima (2 tentativas)."""
+    good = _good.get("ws:" + dev_id)
+    if good and time.time() - good["at"] <= STALE_MAX_AGE:
+        return WS_CONNECT_TIMEOUT_RECENT
+    return WS_CONNECT_TIMEOUT
+
+
 async def _ws_connect(dev, adapter):
     from bleak import BleakClient
     slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
@@ -228,7 +411,7 @@ async def _ws_connect(dev, adapter):
         log.warning("Bluetooth: %s", e)
     # Fica no dongle Realtek: o adaptador extra (PartyLight) pode virar hci0 após reiniciar.
     # O MAC vem do dispositivo (várias fitas), não mais do ws_mac global.
-    c = BleakClient(dev["mac"], timeout=20, adapter=adapter)
+    c = BleakClient(dev["mac"], timeout=_ws_connect_timeout(dev["id"]), adapter=adapter)
     await c.connect()
 
     def on_reply(_, data):
@@ -243,7 +426,7 @@ async def _ws_connect(dev, adapter):
 
 async def _ws_do(dev, cmds, adapter):
     slot = _ws.setdefault(dev["id"], {"client": None, "reply": None, "lock": None})
-    for attempt in range(3):
+    for attempt in range(WS_ATTEMPTS):
         try:
             c = await _ws_connect(dev, adapter)
             while cmds:
@@ -252,7 +435,7 @@ async def _ws_do(dev, cmds, adapter):
                 await asyncio.sleep(.12)       # o controlador ignora rajadas
             slot["reply"] = _loop.create_future()
             await c.write_gatt_char(WS_CH, bytes([0, 0, 0, 0x10]), response=True)
-            r = await asyncio.wait_for(slot["reply"], 3)
+            r = await asyncio.wait_for(slot["reply"], WS_REPLY_TIMEOUT)
             return {"on": r[0] == 1, "bri": round(r[3] * 100 / 255), "rgb": [r[8], r[9], r[10]]}
         except Exception as e:
             log.warning("WS2811 %s tentativa %d: %s", dev["name"], attempt + 1, e or type(e).__name__)
@@ -262,7 +445,8 @@ async def _ws_do(dev, cmds, adapter):
                     await old.disconnect()
                 except Exception:
                     pass
-            await asyncio.sleep(2)
+            if attempt + 1 < WS_ATTEMPTS:
+                await asyncio.sleep(WS_RETRY_SLEEP)
     raise OSError("sem resposta")
 
 
@@ -282,13 +466,16 @@ async def _ws_locked(dev, cmds):
                     await client.disconnect()
 
 
-def ws(on=None, bri=None, color=None, dev=None):
-    """Controla uma fita. Sem dev, usa a primeira configurada."""
+def ws(on=None, bri=None, color=None, dev=None, poll=False):
+    """Controla uma fita. Sem dev, usa a primeira configurada.
+    poll=True cede se já há comando em andamento para a fita."""
     devs = _ws_devices()
     if not devs:
         st = _ws_state("ws")
         st.update(ok=False, err="Nenhuma fita WS2811 configurada")
         return st
+    if poll and _queue_busy("ws:" + (dev or devs[0]["id"])):
+        return _ws_state(dev or devs[0]["id"])
     target = next((d for d in devs if d["id"] == dev), devs[0]) if dev else devs[0]
     st = _ws_state(target["id"])
     cmds = []
@@ -303,16 +490,21 @@ def ws(on=None, bri=None, color=None, dev=None):
         cmds.insert(0, [0, 0, 0, 0xAA])
     elif on is not None:
         cmds.append([0, 0, 0, 0xAB])
+    started = time.monotonic()
+    kind = "ws" + ("_poll" if poll else "")
     try:
         future = asyncio.run_coroutine_threadsafe(_ws_locked(target, cmds), _loop)
         try:
-            r = future.result(40)
+            r = future.result(WS_RESULT_TIMEOUT)
         except TimeoutError:
             future.cancel()
             raise
-        st.update(r, ok=True, err="", at=int(time.time()))
+        _mark_ok("ws:" + target["id"], st, r)
+        _record(kind, started, True)
     except Exception as e:
-        st.update(ok=False, err="%s não respondeu no Bluetooth" % target["name"])
+        err = "%s não respondeu no Bluetooth" % target["name"]
+        _mark_fail("ws:" + target["id"], st, err)
+        _record(kind, started, False, err)
         log.warning("WS2811 %s: %s", target["name"], e or type(e).__name__)
     return st
 
@@ -348,6 +540,100 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=No
 on_scene = None      # o app.py liga aqui o que mais muda junto com a cena (LEDs do PC)
 
 
+# ---------------------------------------------------------------------------
+#  Comandos em segundo plano com coalescência: a rota responde "aceito" na
+#  hora e só o último valor de uma rajada (bri/on/color) vai ao dispositivo.
+# ---------------------------------------------------------------------------
+
+def _flush(key):
+    q = _queues[key]
+    while True:
+        with q["lock"]:
+            settings, q["pending"] = q["pending"], None
+            if settings is None:
+                q["running"] = False
+                q["timer"] = None
+                return
+        try:
+            q["fn"](settings)
+        except Exception:
+            log.exception("luz %s: comando em segundo plano", key)
+
+
+def submit(key, fn, settings, st=None):
+    """Aceita um comando sem bloquear: agrupa rajadas por COALESCE_WINDOW e,
+    se já há um em andamento, substitui o pendente ainda não enviado pelo
+    valor mais novo. Retorna o aceite (confirmed=False até ler de volta)."""
+    note_command()
+    if st is not None:
+        _apply_optimistic(key, st, settings)
+    q = _queues.setdefault(key, {"pending": None, "running": False,
+                                 "timer": None, "lock": threading.Lock(), "fn": fn})
+    with q["lock"]:
+        q["fn"] = fn
+        q["pending"] = {**(q["pending"] or {}), **settings}
+        if not q["running"] and q["timer"] is None:
+            q["running"] = True
+            q["timer"] = threading.Timer(COALESCE_WINDOW, _flush, args=(key,))
+            q["timer"].daemon = True
+            q["timer"].start()
+    return {"accepted": True, "confirmed": False}
+
+
+def submit_magic(dev, settings):
+    return submit(dev, lambda s: _magic(
+        dev, "cob_ip" if dev == "cob" else "ceiling_ip",
+        _cob_lock if dev == "cob" else _ceiling_lock,
+        "Fita da mesa" if dev == "cob" else "LED do teto", **s),
+        settings, st=state[dev])
+
+
+def submit_ws(settings, dev=None):
+    devs = _ws_devices()
+    target = next((d for d in devs if d["id"] == dev), devs[0]) if devs else None
+    if target is None:
+        return {"accepted": False, "confirmed": False}
+    return submit("ws:" + target["id"],
+                  lambda s: ws(dev=target["id"], **s),
+                  settings, st=_ws_state(target["id"]))
+
+
+def apply_async(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=None):
+    """Versão aceito-rápido de apply(): cada luz na sua fila, em paralelo."""
+    accepted = False
+    if cob_set:
+        accepted = submit_magic("cob", cob_set)["accepted"] or accepted
+    if ceiling_set:
+        accepted = submit_magic("ceiling", ceiling_set)["accepted"] or accepted
+    if ws_set:
+        accepted = submit_ws(ws_set, dev=ws_dev)["accepted"] or accepted
+    if party_set:
+        party(**party_set)   # já é assíncrono por dentro (control_async)
+        accepted = True
+    return {"accepted": accepted, "confirmed": False}
+
+
+def scene_async(name):
+    """Cena sem bloquear a rota. None se a cena não existe."""
+    s = SCENES.get(name)
+    if not s:
+        return None
+    if on_scene:
+        try:
+            on_scene(name)
+        except Exception as e:
+            log.warning("cena %s: %s", name, e)
+    accepted = False
+    if s.get("cob"):
+        accepted = submit_magic("cob", s["cob"])["accepted"] or accepted
+    if s.get("ceiling"):
+        accepted = submit_magic("ceiling", s["ceiling"])["accepted"] or accepted
+    if s.get("ws"):
+        for d in _ws_devices():
+            accepted = submit_ws(s["ws"], dev=d["id"])["accepted"] or accepted
+    return {"accepted": accepted, "confirmed": False}
+
+
 def party(on=None, bri=None, color=None, pattern=None, speed=None, rear=None,
           sound=None, auracast=None, refresh=False, cfg=None):
     """Controle do grupo de PartyLight; preserva o contrato da Guition."""
@@ -377,6 +663,13 @@ def party_refresh(cfg=None):
         _party_cfg = cfg
     try:
         state["partylight"].update(partylight.panel(_party_cfg))
+        st = state["partylight"]
+        # Sem anúncio novo, mantém o último estado e marca stale em vez de
+        # derrubar o ok: quem decide "sem leitura" é a falha real do grupo.
+        st["stale"] = bool(st.get("ok") and st.get("at")
+                           and time.time() - st["at"] > STALE_MAX_AGE)
+        st.setdefault("fails", 0)
+        st.setdefault("pending", False)
     except Exception as e:
         log.warning("PartyLight status: %s", e or type(e).__name__)
     return state["partylight"]
@@ -417,20 +710,20 @@ def loop(get_cfg, get_playing, get_rest_hour):
             playing = get_playing()
             if _cfg.get("auto_play") and playing and not was_playing:
                 log.info("luzes: começou a jogar → cena %s", _cfg.get("play_scene"))
-                scene(_cfg.get("play_scene", "jogar"))
+                scene_async(_cfg.get("play_scene", "jogar"))
             was_playing = playing
             hour = get_rest_hour()
             today = time.strftime("%Y-%m-%d")
             if _cfg.get("auto_off") and hour is not None and time.localtime().tm_hour == hour and off_day != today:
                 off_day = today
                 log.info("luzes: horário de descanso → apagar")
-                scene("apagar")
-            if time.time() - last_poll > 60:
+                scene_async("apagar")
+            if time.time() - last_poll > 60 and _poll_due():
                 last_poll = time.time()
-                cob()
-                ceiling()
+                cob(poll=True)
+                ceiling(poll=True)
                 for d in (_ws_devices() or [{"id": "ws"}]):
-                    ws(dev=d["id"])
+                    ws(dev=d["id"], poll=True)
         except Exception:
             log.exception("luzes")
         time.sleep(15)

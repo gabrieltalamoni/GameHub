@@ -4,16 +4,37 @@
 # O Pi continua sendo o "cérebro" (Bluetooth, Tuya, plataformas). Este app só
 # lê o estado e manda comandos pela mesma API que o site do celular usa.
 
+import os
 import socket
 
 import requests
 
 CANDIDATES = ["gamehub.local", "192.168.3.33"]
 
+# Token de comando: quando o Pi passar a exigir (GAMEHUB_COMMAND_TOKEN lá),
+# os POST de comando levam X-GameHub-Token. Fonte, nesta ordem: variável de
+# ambiente GAMEHUB_COMMAND_TOKEN deste PC; senão o valor salvo nos Ajustes
+# (QSettings 'command_token', passado pelo main.py — este módulo não depende
+# de Qt). Sem token, comportamento atual idêntico. /api/pc/hello é isento no
+# servidor e nem recebe o cabeçalho; leituras também não.
+TOKEN_HEADER = "X-GameHub-Token"
+TOKEN_EXEMPT = ("/api/pc/hello",)
+
+
+def command_token(environ=None, saved=""):
+    """Token vigente: ambiente vence o salvo; espaços nas pontas são aparados."""
+    env = (os.environ if environ is None else environ).get("GAMEHUB_COMMAND_TOKEN", "")
+    return (env or saved or "").strip()
+
+
+def post_headers(path, token):
+    return {TOKEN_HEADER: token} if token and path not in TOKEN_EXEMPT else None
+
 
 class Api:
-    def __init__(self, host=""):
+    def __init__(self, host="", token=""):
         self.host = host
+        self.token = command_token(saved=token)
         self.http = requests.Session()
 
     @property
@@ -44,7 +65,8 @@ class Api:
         return r.json()
 
     def post(self, path, data, timeout=60):
-        r = self.http.post(self.base + path, json=data, timeout=timeout)
+        r = self.http.post(self.base + path, json=data, timeout=timeout,
+                           headers=post_headers(path, self.token))
         r.raise_for_status()
         return r.json()
 

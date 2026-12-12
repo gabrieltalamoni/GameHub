@@ -16,6 +16,8 @@ spec.loader.exec_module(lights)
 class CeilingTests(unittest.TestCase):
     def setUp(self):
         lights._cfg.clear()
+        lights._good.clear()
+        lights._prev.clear()
         lights._cfg.update(cob_ip="192.168.3.200", ceiling_ip="192.168.3.253")
         for key in ("cob", "ceiling"):
             lights.state[key].update(ok=False, on=False, bri=0, err="", at=0)

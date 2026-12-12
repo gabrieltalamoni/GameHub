@@ -1,0 +1,9 @@
+[Unit]
+Description=GameHub - backup diario dos dados
+After=gamehub.service
+[Service]
+Type=oneshot
+User=gamehub
+Environment=GAMEHUB_DATA=/var/lib/gamehub
+Environment=GAMEHUB_BACKUP_DIR=/var/backups/gamehub
+ExecStart=/usr/bin/python3 /opt/gamehub/backup.py create

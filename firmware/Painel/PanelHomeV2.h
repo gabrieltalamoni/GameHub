@@ -1,4 +1,5 @@
 #pragma once
+#include "PanelIdleAlert.h"
 // GameHub Guition 2.5 — tela cheia 1280x800, layout de 03-LAYOUT.json.
 // Incluído em Painel.ino depois de PanelScreens.h: reutiliza o canvas,
 // PanelData, navegação, callbacks e comandos existentes. Sem novas chamadas
@@ -33,7 +34,9 @@ static inline uint32_t g2Tint(uint32_t accent,uint8_t a) {
 // das bordas antialiasadas. Cada cartão define antes de escrever.
 static uint16_t g2TextBg = 0x10E5;
 
-static bool g2Fresh() { return D.ok && netOk && millis()-D.gotAt<15000; }
+// Dado atual: /api/panel recente OU eventos provando "sem mudança" desde a
+// última leitura. Idade do painel sozinha não é offline (reserva de 45 s).
+static bool g2Fresh() { return dataCurrentNow(); }
 // Seletor de cenas de exibição (PanelScenes26.h). Fica aqui porque o cabeçalho
 // desenha o botão de acesso antes da inclusão daquele arquivo.
 static bool scenePicker = false;
@@ -168,8 +171,17 @@ static void drawTopV2() {
     g2TextBg=g2C565(G2_HEADER);
     Tab dest=targets[i];addButton(x,y,w,h,[dest](){g2Go(dest);});
   }
-  bool fresh=g2Fresh();cv->fillCircle(878,40,6,fresh?G2_GREEN:G2_RED);
-  g2Text(fresh?"Pi OK":"Pi off",892,40,18,fresh?G2_GREEN:G2_RED,78,middle_left,true);
+  bool alive=serverAliveNow();cv->fillCircle(878,40,6,alive?G2_GREEN:G2_RED);
+  g2Text(alive?(dataCacheNow()?"Pi OK · cache":"Pi OK"):"Pi off",892,40,18,alive?G2_GREEN:G2_RED,78,middle_left,true);
+  // Indicador de portão/janela aberta (somente leitura), compacto para
+  // caber no cabeçalho 2.5 sem redesenhar: ponto âmbar com a contagem;
+  // em cache, cinza. Tocar abre Casa · sensores com os nomes.
+  if(panelidlealert::indicatorVisible(panelidlealert::doorIndicator)){
+    uint32_t accent=panelidlealert::doorIndicator.stale?G2_SOFT:G2_AMBER;
+    cv->fillCircle(992,40,15,accent);
+    g2Text(String(panelidlealert::doorIndicator.shown.openTotal()),992,40,18,G2_BG,30,middle_center,true);
+    addButton(972,20,40,40,[](){g2Go(T_CASA);});
+  }
   long now=nowPi();
   g2Text(now>1700000000?hhmm(now):String("--:--"),1112,40,23,G2_TEXT,96,middle_right,true);
   cv->fillRoundRect(1128,9,62,58,13,0x1A1C1Fu);
@@ -197,8 +209,10 @@ static void g2Sensors(const Temp*& outside,const Temp*& second) {
   if(secondCount!=1)second=nullptr;
 }
 static bool g2WeatherFresh() {
+  // Clima em cache: vale por 1 h do carimbo mesmo com o Pi fora do ar
+  // (o selo offline e o "Atualizado há X" dizem que é cache).
   long now=nowPi();
-  return g2Fresh()&&D.wOk&&D.wAt>0&&now>=D.wAt&&now-D.wAt<3600&&isfinite(D.wTemp);
+  return D.wOk&&D.wAt>0&&now>=D.wAt&&now-D.wAt<3600&&isfinite(D.wTemp);
 }
 static String g2TvSource() {
   if(!g2Fresh()||!D.tvConnected||!D.tvPowerKnown||!D.tvOn)return "Entrada indisponível";
@@ -386,7 +400,10 @@ static void g2MotionTile(int x,int y,int w,int h) {
 static void g2LightTile(int x,int y,int w,int h,const String& name,const String& dev,
                         bool configured,bool ok,bool on,int bri,uint32_t accent,
                         const gh25::AlphaImage& mask) {
-  bool known=g2Fresh()&&configured&&ok;
+  LightItem item; bool hasItem=false;
+  for(const auto& li:D.lights) if(li.id==dev){item=lightDisplay(li,millis());hasItem=true;}
+  if(hasItem&&item.pendingPhase>0){on=item.on;bri=item.bri;}
+  bool known=configured&&(hasItem?(lightKnown(item)||item.pendingPhase>0):(g2Fresh()&&ok));
   bool active=known&&on;
   g2Tile(x,y,w,h,active?0x203044u:G2_TILE);
   uint32_t badge=active?accent:G2_SOFT;
@@ -394,16 +411,20 @@ static void g2LightTile(int x,int y,int w,int h,const String& name,const String&
   cv->fillCircle(x+37,y+63,25,g2Tint(accent,58));
   gh25Alpha(mask,x+37,y+63,g2C565(badge),badgeBg);
   g2Text(name,x+74,y+26,19,G2_TEXT,w-90,top_left,true);
-  String status=!configured?"Indisponível":!known?"Sem leitura":active?String(constrain(bri,0,100))+"% · Acesa":String("0% · Apagada");
+  String status=!configured?"Indisponível":!known?"Sem leitura"
+    :item.pendingPhase==1?String("Enviando…"):item.pendingPhase==2?String("Aguardando…")
+    :active?String(constrain(bri,0,100))+"% · Acesa"+(item.stale?" · cache":""):String("0% · Apagada");
   g2Text(status,x+74,y+62,18,active?G2_GREEN:G2_DIM,w-90,top_left,true);
-  g2Slider(x+220,y+35,168,56,active?constrain(bri,0,100):0,accent,[dev](int v){
-    if(!g2Ready()){toast("Controle indisponível. Aguarde a atualização.");return;}
-    if(sendCommand("/api/lights","{\"dev\":"+jsonStr(dev)+",\"bri\":"+String(v)+",\"on\":true}"))
+  g2Slider(x+220,y+35,168,56,active?constrain(bri,0,100):0,accent,[dev,item,hasItem,known](int v){
+    if(!known){toast("Sem leitura desta luz. Nada foi comandado.");return;}
+    if(hasItem)lightBri(item,v,millis());
+    else if(sendCommand("/api/lights","{\"dev\":"+jsonStr(dev)+",\"bri\":"+String(v)+",\"on\":true}"))
       toast("Brilho "+String(v)+"%");
   });
-  addButton(x,y,204,h,[dev,known,on](){
-    if(!known||!g2Ready()){toast("Controle indisponível. Aguarde a atualização.");return;}
-    sendCommand("/api/lights","{\"dev\":"+jsonStr(dev)+",\"on\":"+String(on?"false":"true")+"}");
+  addButton(x,y,204,h,[dev,known,on,item,hasItem](){
+    if(!known){toast("Sem leitura desta luz. Nada foi comandado.");return;}
+    if(hasItem)lightToggle(item,millis());
+    else sendCommand("/api/lights","{\"dev\":"+jsonStr(dev)+",\"on\":"+String(on?"false":"true")+"}");
   });
 }
 
@@ -525,13 +546,13 @@ static void drawHomeV2() {
   g2Text("Cenas de luz",18,679,18,G2_DIM,300);
   g2Text("Atalhos",634,679,18,G2_DIM,300);
   g2BottomButton(18,707,142,75,"Setup",0x1E3A32u,G2_CYAN,[](){
-    if(g2Ready()&&sendCommand("/api/lights","{\"scene\":\"jogar\"}"))toast("Cena Setup...");});
+    if(dataCurrentNow()&&sendCommand("/api/lights","{\"scene\":\"jogar\"}"))toast("Cena Setup...");});
   g2BottomButton(172,707,142,75,"Filme",0x2E2440u,G2_VIOLET,[](){
-    if(g2Ready()&&sendCommand("/api/lights","{\"scene\":\"filme\"}"))toast("Cena Filme...");});
+    if(dataCurrentNow()&&sendCommand("/api/lights","{\"scene\":\"filme\"}"))toast("Cena Filme...");});
   g2BottomButton(326,707,142,75,"Noite",0x1F3350u,G2_BLUE,[](){
-    if(g2Ready()&&sendCommand("/api/lights","{\"scene\":\"noite\"}"))toast("Cena Noite...");});
+    if(dataCurrentNow()&&sendCommand("/api/lights","{\"scene\":\"noite\"}"))toast("Cena Noite...");});
   g2BottomButton(480,707,142,75,"Apagar",G2_PILL,G2_SOFT,[](){
-    if(g2Ready()&&sendCommand("/api/lights","{\"scene\":\"apagar\"}"))toast("Apagando...");});
+    if(dataCurrentNow()&&sendCommand("/api/lights","{\"scene\":\"apagar\"}"))toast("Apagando...");});
   g2BottomButton(634,707,204,75,"Telas do PC",0x1F3350u,G2_BLUE,[](){g2Go(T_PC,true);},true);
   g2BottomButton(850,707,122,75,"Telas",G2_PILL,G2_SOFT,[](){scenePicker=true;dirty=true;});
   bool ready=g2Ready()&&D.shutdownApi&&D.shutdownCanStart;

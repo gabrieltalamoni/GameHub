@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "assets/GH26Fonts.h"
+#include "assets/GH26PersonaFonts.h"  // Noto condensada itálica (identidade Persona)
 #include "assets/GH26Icons.h"
 
 struct G26Map {
@@ -70,7 +71,7 @@ static G26Map g26Probe(Sprite& spr, int bw, int bh) {
 
 static inline void g26Use(const G26Map& m) { g26M = m; g26ResetClip(); }
 
-static inline uint16_t g26C(uint32_t c) {
+static constexpr uint16_t g26C(uint32_t c) {
   return (uint16_t)((((c >> 16) & 0xF8) << 8) | (((c >> 8) & 0xFC) << 3) | ((c & 0xF8) >> 3));
 }
 static inline uint16_t g26Swap(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }
@@ -237,7 +238,8 @@ static void g26Alpha(const gh25::AlphaImage& img, int cx, int cy, uint32_t color
 // ---- Texto -----------------------------------------------------------------
 
 enum G26Font { F26_R16, F26_R18, F26_R20, F26_R28, F26_R40, F26_M18, F26_M22,
-               F26_B22, F26_B28, F26_B30, F26_B46, F26_CLOCK };
+               F26_B22, F26_B28, F26_B30, F26_B46, F26_CLOCK,
+               F26_P25, F26_P34, F26_P52 };  // Persona: lateral/cenas, títulos, números
 
 static const gh26font::Font& g26Font(G26Font f) {
   switch (f) {
@@ -252,6 +254,9 @@ static const gh26font::Font& g26Font(G26Font f) {
     case F26_B28: return gh26font::b28;
     case F26_B30: return gh26font::b30;
     case F26_B46: return gh26font::b46;
+    case F26_P25: return gh26font::p25;
+    case F26_P34: return gh26font::p34;
+    case F26_P52: return gh26font::p52;
     default: return gh26font::clock;
   }
 }

@@ -1,9 +1,13 @@
 """Contrato da API compacta; executa a função real sem carregar serviços externos."""
 import ast
+import sys
 import types
 import threading
 from pathlib import Path
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gamehub"))
+import scene_events
 
 
 class PanelAPITests(unittest.TestCase):
@@ -36,11 +40,16 @@ class PanelAPITests(unittest.TestCase):
             "cfg": {}, "time": types.SimpleNamespace(time=lambda: 10),
             "lights_on": lambda: [], "jsonify": lambda data: data,
             "home_charts": lambda ids, devices: {"version": 1, "temperatures": {}, "energy_today": {}},
-            "display_scenes": types.SimpleNamespace(panel_block=lambda doc, target: {"ok": True, "revision": 1,
-                                                                                    "target": target, "current": "spatial",
-                                                                                    "default": "spatial", "mode": "auto",
-                                                                                    "scenes": []}),
+            "display_scenes": types.SimpleNamespace(
+                panel_block=lambda doc, target, event=None: {"ok": True, "revision": 1,
+                                                             "target": target, "current": "spatial",
+                                                             "default": "spatial", "mode": "auto",
+                                                             "event": event or "", "source": "auto",
+                                                             "scenes": []}),
             "scenes_doc": {},
+            "scene_events": scene_events,
+            "scene_event_tracker": scene_events.EventTracker(),
+            "scene_event_lock": threading.Lock(),
         }
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), self.namespace)
 
@@ -97,6 +106,13 @@ class PanelAPITests(unittest.TestCase):
         self.assertEqual(result['home_status']['at'],123)
         self.namespace['tuya'].state['ok']=True
         self.assertTrue(self.namespace['api_panel']()['home_status']['ok'])
+
+    def test_evento_jogar_publicado_apos_histerese(self):
+        # PS5 ligado no estado simulado: a primeira leitura só arma o
+        # candidato; o evento confirmado aparece após o tempo de entrada.
+        self.assertEqual(self.namespace['api_panel']()['display_scenes']['event'], '')
+        self.namespace['time'] = types.SimpleNamespace(time=lambda: 100)
+        self.assertEqual(self.namespace['api_panel']()['display_scenes']['event'], 'jogar')
 
 
 if __name__ == "__main__":

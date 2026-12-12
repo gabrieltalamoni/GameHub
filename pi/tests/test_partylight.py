@@ -200,7 +200,8 @@ class ApiTests(unittest.TestCase):
         party, apply = Mock(), Mock()
         namespace = {
             "request": types.SimpleNamespace(get_json=lambda **kw: data),
-            "cfg": config, "lights": types.SimpleNamespace(SCENES={}, party=party, apply=apply),
+            "cfg": config, "lights": types.SimpleNamespace(SCENES={}, party=party, apply=apply,
+                                                          note_command=Mock()),
             "store": types.SimpleNamespace(lock=threading.Lock()), "lights_out": lambda: {},
             "jsonify": lambda d: d,
         }
@@ -217,7 +218,7 @@ class ApiTests(unittest.TestCase):
         fn.decorator_list = []
         config, party = {"lights": {}}, Mock()
         namespace = {"request": types.SimpleNamespace(get_json=lambda **kw: {"dev": "partylight", "refresh": True}),
-                     "cfg": config, "lights": types.SimpleNamespace(SCENES={}, party=party),
+                     "cfg": config, "lights": types.SimpleNamespace(SCENES={}, party=party, note_command=Mock()),
                      "store": types.SimpleNamespace(lock=threading.Lock()), "lights_out": lambda: {},
                      "jsonify": lambda d: d}
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), namespace)

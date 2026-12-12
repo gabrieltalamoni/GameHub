@@ -336,16 +336,74 @@ def set_mode(doc, target, mode):
     return True, "", out
 
 
-def panel_block(doc, target="guition"):
-    """Trecho compacto para /api/panel: a Guition reconcilia pela revisão."""
+def panel_block(doc, target="guition", event=None, now=None):
+    """Trecho compacto para /api/panel: a Guition reconcilia pela revisão.
+
+    "current" é a cena efetiva resolvida agora (manual vigente vence, depois
+    gatilho de evento/horário, depois a padrão), não só a última selecionada.
+    "source" diz de onde ela veio ("manual", "evento" ou "auto") para a placa
+    mostrar o selo do evento; "event" é o evento confirmado ou "".
+    """
     t = doc["targets"].get(target) or {}
+    if target not in doc.get("targets", {}):
+        return {"ok": False, "revision": int(doc.get("revision") or 0),
+                "target": target, "current": "", "default": "",
+                "mode": "auto", "event": "", "source": "auto", "scenes": []}
+    moment = int(time.time() if now is None else now)
+    current = resolve(doc, target, now=moment, event=event)
+    scene = _find(t, current) or {}
+    if t.get("mode") == "manual" and int(t.get("manual_until") or 0) > moment:
+        source = "manual"
+    elif event and scene.get("trigger", {}).get("enabled") \
+            and scene["trigger"].get("event") == event:
+        source = "evento"
+    else:
+        source = "auto"
     return {
         "ok": True,
         "revision": int(doc.get("revision") or 0),
         "target": target,
-        "current": t.get("current", ""),
+        "current": current,
         "default": t.get("default_scene", ""),
         "mode": t.get("mode", "auto"),
+        "event": event or "",
+        "source": source,
         "scenes": [{"id": s["id"], "name": s["name"], "layout": s["layout"],
-                    "enabled": s["enabled"]} for s in t.get("scenes", [])],
+                    "enabled": s["enabled"], "brightness": s["brightness"],
+                    # Só o Personalizado tem composição; a Guition desenha e
+                    # edita esses widgets na própria tela.
+                    "widgets": s.get("widgets", []) if s["layout"] == "custom" else []}
+                   for s in t.get("scenes", [])],
     }
+
+
+def update_widgets(doc, target, scene_id, widgets, base_revision):
+    """Troca os widgets de uma cena Personalizado com trava de revisão.
+
+    Devolve (status, erro, documento): status "ok", "conflict" (a revisão do
+    Pi mudou desde a leitura de quem edita; nada é sobrescrito) ou "invalid".
+    Editar widgets é só apresentação: não aciona nenhum dispositivo.
+    """
+    if target not in doc["targets"]:
+        return "invalid", "alvo desconhecido", doc
+    scene = _find(doc["targets"][target], scene_id)
+    if not scene:
+        return "invalid", "cena não existe", doc
+    if scene["layout"] != "custom":
+        return "invalid", "só a cena Personalizado tem widgets editáveis", doc
+    try:
+        base = int(base_revision)
+    except (TypeError, ValueError):
+        return "invalid", "revisão base inválida", doc
+    if base != int(doc.get("revision") or 0):
+        return "conflict", "a configuração mudou no Pi; recarregue antes de salvar", doc
+    errors = []
+    normalized = _validate_widgets(widgets, errors, "widgets")
+    if errors:
+        return "invalid", "; ".join(errors), doc
+    if not normalized:
+        return "invalid", "Personalizado precisa de ao menos um widget válido", doc
+    out = copy.deepcopy(doc)
+    _find(out["targets"][target], scene_id)["widgets"] = normalized
+    out["revision"] = int(out.get("revision") or 0) + 1
+    return "ok", "", out

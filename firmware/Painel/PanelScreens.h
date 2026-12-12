@@ -1,4 +1,5 @@
 #pragma once
+#include "PanelIdleAlert.h"
 
 static void showIdleClock() {
   confirmKey=""; idleClock=true; lastInteractionAt=millis()-IDLE_CLOCK_MS; dirty=true;
@@ -20,7 +21,7 @@ static void drawIdleClock() {
   const uint32_t logo[]={0x66C0F4u,0x3D8BFFu,0xB98CFFu,0xFF2D3Du,0xF5B400u};
   for(int i=0;i<5;i++)cv->fillRect(48+i*7,26,7,28,logo[i]);
   text("GameHub",92,24,F_M,TEXT,180,top_left);
-  const bool fresh=D.ok&&netOk&&millis()-D.gotAt<15000;
+  const bool fresh=serverAliveNow();
   cv->fillCircle(1150,40,6,fresh?GREEN:RED);
   text(fresh?"Pi OK":"Pi off",1164,40,F_S,fresh?GREEN:RED,90,middle_left);
   cv->drawFastHLine(0,75,W,BORDER);
@@ -32,6 +33,15 @@ static void drawIdleClock() {
   text(hasTime?hhmm(now):String("--:--"),cx,196,F_NUM_L,TEXT,700,top_center,3.2f);
   cv->fillRoundRect(cx-60,466,120,4,2,BLUE);
   text("Toque para voltar ao painel",cx,500,F_S,SOFT,700,top_center);
+  // Atalhos do descanso: segurar (toque longo) abre direto, só navegando.
+  // Toque simples continua só acordando para o painel.
+  auto idleChip=[&](const panelidlealert::Rect& r,const String& name){
+    cv->fillRoundRect(r.x,r.y,r.w,r.h,10,TILE);
+    cv->drawRoundRect(r.x,r.y,r.w,r.h,10,BORDER);
+    text("Segure: "+name,r.x+r.w/2,r.y+r.h/2,F_S,DIM,r.w-20,middle_center);
+  };
+  idleChip(panelidlealert::LIGHTS_CHIP,"Iluminação");
+  idleChip(panelidlealert::CAMERAS_CHIP,"Câmeras");
 
   // Cartão de clima.
   const int wx=800,wy=140,ww=432,wh=440,wcx=wx+ww/2;
@@ -102,12 +112,31 @@ static void drawPanelControl() {
   text("Raspberry Pi",left+26,top+24,F_L,C_TEXT,width-52);
   text("Reiniciar o servidor GameHub",left+26,top+92,F_M,C_DIM,width-52);
   text("O painel se reconecta quando o Pi voltar.",left+26,top+144,F_S,C_DIM,width-52);
-  bool ready=netOk && millis()-D.gotAt<15000 && D.piRebootReady && !commandBusy;
+  bool ready=dataCurrentNow() && D.piRebootReady && !commandBusy;
   bool asking=confirmKey=="pi-reboot" && millis()-confirmAt<5000;String token=D.piToken;
   drawButton(left+26,top+220,width-52,80,asking?"Confirmar reinício do Pi?":"Reiniciar Pi",asking?C_ALERT:C_ACCENT,ready?C_TEXT:C_FAINT,[token,ready](){
     if(ready && confirmed("pi-reboot"))sendCommand("/api/system/reboot","{\"confirmed\":true,\"token\":"+jsonStr(token)+"}");
   },F_M);
   text(D.piRebootPending?"Reinício solicitado...":D.piError,left+26,top+332,F_S,C_DIM,width-52);
+  // Resumo de diagnóstico (telemetria de saúde): só leitura, sem botão novo
+  // e sem mudar as áreas de toque existentes. Some antes do primeiro quadro
+  // (simulador/Configurações sem Pi continuam como antes).
+  if (health.framesDrawn > 0) {
+    char up[32];
+    panelhealth::formatUptime(panelhealth::uptimeSeconds(health), up, sizeof(up));
+    text(String("Diagnóstico · ligado há ") + up + " · boots " + String(bootCount),
+         left+26, top+364, F_S, C_TEXT, width-52);
+    text("Render médio " + String(panelhealth::renderAvgMs(health)) + " ms · máx. " +
+         String(panelhealth::renderMaxWindowMs(health)) + " ms",
+         left+26, top+392, F_S, C_DIM, width-52);
+    text(String(health.framesDrawn) + " quadros (" + String(health.framesSkipped) +
+         " pulados) · toques " + String(health.touches) +
+         " (" + String(health.touchesMiss) + " sem botão)",
+         left+26, top+420, F_S, C_DIM, width-52);
+    text("Quedas de Wi-Fi " + String(health.wifiDrops) +
+         " · falhas ao Pi " + String(panelFetchFailCount),
+         left+26, top+448, F_S, C_DIM, width-52);
+  }
   text("Atualização da Guition",right+26,top+24,F_L,C_TEXT,width-52);
   if(panelOta.uploading) {
     text("Instalando firmware...",right+26,top+115,F_M,C_TEXT,width-52);
@@ -124,6 +153,28 @@ static void drawPanelControl() {
     drawButton(right+26,top+220,width-52,80,"Ativar atualização OTA",C_ACCENT,C_TEXT,[](){
       if(commandBusy)toast("Aguarde a operação atual terminar.");else{panelOta.enable();dirty=true;}
     },F_M);
+  }
+  // Arte do microSD pela rede, em duas fases: baixa e valida agora, aplica
+  // no cartão só no próximo boot, antes do Wi-Fi. Dois toques para disparar
+  // e dois para reiniciar; nenhuma rota HTTP dispara isto.
+  if(!panelOta.active() && !panelOta.uploading) {
+    using namespace panelasset;
+    text("Arte do cartão (2.6)",right+26,top+322,F_M,C_TEXT,width-52);
+    String status = assetUpdate.message[0] ? String(assetUpdate.message)
+                    : "Baixa do Pi e aplica ao reiniciar.";
+    if(busy(assetUpdate)) status += " " + String(progressPct(assetUpdate)) + "%";
+    text(status,right+26,top+356,F_S,C_DIM,width-52);
+    if(assetUpdate.state == State::WaitingBoot) {
+      bool asking=confirmKey=="art-apply" && millis()-confirmAt<5000;
+      drawButton(right+26,top+392,width-52,56,asking?"Confirmar reinício?":"Reiniciar para aplicar a arte",
+        asking?C_ALERT:C_ACCENT,C_TEXT,[](){if(confirmed("art-apply"))restartForAssetApply();},F_S);
+    } else if(busy(assetUpdate)) {
+      drawButton(right+26,top+392,width-52,56,"Atualizando a arte…",C_PANEL2,C_FAINT,[](){},F_S);
+    } else {
+      bool asking=confirmKey=="art-update" && millis()-confirmAt<5000;
+      drawButton(right+26,top+392,width-52,56,asking?"Confirmar download da arte?":"Atualizar arte do cartão",
+        asking?C_ALERT:C_PANEL2,C_TEXT,[](){if(confirmed("art-update"))requestAssetUpdate();},F_S);
+    }
   }
   drawButton(PAD,H-76,W-PAD*2,52,"Ver relógio com clima · entra sozinho após 15 min sem toque",C_PANEL2,C_TEXT,[](){showIdleClock();},F_S);
 }

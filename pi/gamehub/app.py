@@ -19,6 +19,7 @@ import fetchers
 import lights
 import store
 import display_scenes
+import scene_events
 import pc
 import consoles
 import shutdown_all
@@ -33,6 +34,12 @@ import network_monitor
 import camera
 import pixel_display
 import pixel_events
+import panel_assets
+import server_health
+import backup as backup_mod
+import home_report
+import events as events_mod
+import command_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -41,10 +48,28 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_path="/static")
 
 app.register_blueprint(pixel_display.bp)
+app.register_blueprint(panel_assets.bp)   # arte 2.6 da Guition, somente leitura
+app.register_blueprint(events_mod.bp)     # eventos SSE/long-poll; /api/panel segue igual
+app.before_request(command_token.check)   # token opcional, desligado por padrão
+
+@app.after_request
+def _events_bump_on_command(response):
+    # Comando aceito muda o estado: avisa quem espera em /api/events(/wait)
+    # para buscar /api/panel já, sem esperar a consulta de reserva.
+    # /api/pc/hello é batimento do app do Windows, não comando: não avisa.
+    if (request.method == "POST" and response.status_code < 400
+            and request.path not in command_token.EXEMPT
+            and request.path.startswith(command_token.COMMAND_PREFIXES)):
+        events_mod.bump()
+    return response
 
 cfg = store.load_config()
 state = store.load_json("state.json", {"profiles": {}, "games": [], "achs": [], "updated": 0, "version": 0})
 scenes_doc = display_scenes.load()
+# Evento confirmado (jogar/filme) com histerese; avança a cada /api/panel,
+# que a Guition consulta a cada poucos segundos. Só apresentação.
+scene_event_tracker = scene_events.EventTracker()
+scene_event_lock = threading.Lock()
 fail_streak = {pf: 0 for pf in store.PLATFORMS}
 refresh_now = threading.Event()
 fetching = {"on": False}
@@ -98,6 +123,7 @@ def fetch_all():
     except Exception as e:
         log.warning("histórico: %s", e)
     fetching["on"] = False
+    events_mod.bump()
 
 
 def fetch_loop():
@@ -304,6 +330,27 @@ def api_display_scenes_post():
     return jsonify(ok=True, scenes_config=scenes_doc)
 
 
+@app.route("/api/display/scenes/widgets", methods=["POST"])
+def api_display_scenes_widgets():
+    """Salvar widgets editados na Guition, com trava de revisão (409)."""
+    global scenes_doc
+    data = request.get_json(force=True) or {}
+    target = data.get("target", "guition")
+    with store.lock:
+        status, error, updated = display_scenes.update_widgets(
+            scenes_doc, target, str(data.get("scene") or ""),
+            data.get("widgets"), data.get("base_revision"))
+        if status == "conflict":
+            return jsonify(ok=False, error=error, revision=scenes_doc["revision"],
+                           display=scene_block(target)), 409
+        if status != "ok":
+            return jsonify(ok=False, error=error), 400
+        scenes_doc = updated
+        display_scenes.save(scenes_doc)
+    return jsonify(ok=True, message="Widgets salvos.", revision=scenes_doc["revision"],
+                   display=scene_block(target))
+
+
 @app.route("/api/display/select", methods=["POST"])
 def api_display_select():
     global scenes_doc
@@ -330,7 +377,7 @@ def api_display_select():
     except Exception:
         log.exception("Pixel Display: modo de exibição")
     return jsonify(ok=True, scene=scene, revision=scenes_doc["revision"],
-                   display=display_scenes.panel_block(scenes_doc, target))
+                   display=scene_block(target))
 
 
 @app.route("/api/display/mode", methods=["POST"])
@@ -345,7 +392,14 @@ def api_display_mode():
         scenes_doc = updated
         display_scenes.save(scenes_doc)
     return jsonify(ok=True, revision=scenes_doc["revision"],
-                   display=display_scenes.panel_block(scenes_doc, data.get("target", "guition")))
+                   display=scene_block(data.get("target", "guition")))
+
+
+def scene_block(target="guition"):
+    """Bloco de cenas com a cena efetiva; o evento confirmado só vale para a
+    Guition (o HDMI não tem as telas Gaming/Cinema)."""
+    event = scene_event_tracker.current if target == "guition" else None
+    return display_scenes.panel_block(scenes_doc, target, event=event)
 
 
 def lights_on():
@@ -383,6 +437,7 @@ def party_loop():
 
 def lights_out():
     return {"state": lights.state, "ws_list": lights.ws_list(),
+            "lights_list": lights.panel_list(),
             "partylight": lights.state.get("partylight"),
             "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
@@ -467,6 +522,7 @@ def api_lights_post():
         except Exception as e:
             return jsonify({**lights_out(), "message": str(e), "ok": False})
     message = "Pedido recebido pelo GameHub."
+    accepted = confirmed = None
     if data.get("tv_home_toggle"):
         tuya.home(cfg, cfg["tv_home"])
     elif data.get("tuya"):
@@ -475,28 +531,46 @@ def api_lights_post():
         tuya.refresh(cfg, force=True)
         tuya.refresh_remotes(cfg)
     elif data.get("scene"):
-        lights.scene(data["scene"])
+        # Cena responde "aceito" na hora; a confirmação vem no estado
+        # (pending/stale até cada luz ler de volta), sem segurar a rota no BLE.
+        result = lights.scene_async(data["scene"])
+        if result is None:
+            return jsonify({**lights_out(), "ok": False, "accepted": False,
+                            "confirmed": False, "message": "Cena desconhecida."})
+        accepted, confirmed = result["accepted"], result["confirmed"]
     else:
         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
         dev = data.get("dev", "all")
         if dev in ("cob", "ceiling") and ("on" in data or "bri" in data):
+            # Rede local responde rápido: mantém a confirmação síncrona.
+            lights.note_command()
             status = getattr(lights, dev)(**pick(("on", "bri")))
-            confirmed = status.get("ok") and all(status.get(key) == data[key] for key in ("on", "bri") if key in data)
-            return jsonify({**lights_out(), "ok": bool(confirmed),
+            confirmed = bool(status.get("ok") and not status.get("stale")
+                             and all(status.get(key) == data[key]
+                                     for key in ("on", "bri") if key in data))
+            return jsonify({**lights_out(), "ok": confirmed, "accepted": True,
+                            "confirmed": confirmed,
                             "message": "Confirmado pelo controlador." if confirmed else "Sem confirmação do controlador."})
         if dev == "partylight":
             message = "Pedido recebido. Veja o retorno das barras no grupo."
+            lights.note_command()
             lights.party(cfg=cfg, **(pick(("on", "bri", "color", "pattern", "speed",
                                           "rear", "sound", "auracast", "refresh")) or {}))
+            accepted, confirmed = True, False
         else:
             if dev == "all" and "on" in data:
                 pc.queue(pc.rgb_cmd(on=data["on"]))
-            lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
-                         pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
-                         pick(("on", "bri")) if dev in ("all", "ceiling") else None,
-                         ws_dev=data.get("ws_id"),
-                         party_set=pick(("on", "bri", "color", "pattern")) if dev == "all" else None)
-    return jsonify({**lights_out(), "message": message})
+            result = lights.apply_async(
+                pick(("on", "bri")) if dev in ("all", "cob") else None,
+                pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
+                pick(("on", "bri")) if dev in ("all", "ceiling") else None,
+                ws_dev=data.get("ws_id"),
+                party_set=pick(("on", "bri", "color", "pattern")) if dev == "all" else None)
+            accepted, confirmed = result["accepted"], result["confirmed"]
+    out = {**lights_out(), "message": message}
+    if accepted is not None:
+        out.update(ok=bool(accepted), accepted=bool(accepted), confirmed=bool(confirmed))
+    return jsonify(out)
 
 
 # ---------------------------------------------------------------------------
@@ -564,6 +638,17 @@ def api_panel():
                        power_total=sum(not r.get("missing") for r in power_results),
                        power_ok=sum(bool(r.get("ok")) for r in power_results),
                        power_missing=sum(r.get("missing", 0) for r in power_results))
+    pc_status, tv_status, consoles_status = pc.status(cfg), tv.status(), consoles.status()
+    # Gatilho de cena (jogar/filme) só com sinais já coletados acima; a
+    # histerese evita trocar a cena da Guition a cada oscilação de estado.
+    raw_event = scene_events.detect({
+        "playing": bool(playing),
+        "console_on": any(item.get("power") == "on" for item in consoles_status.values()),
+        "tv_on": tv_status.get("on") is True,
+        "tv_app": tv_status.get("app", ""), "tv_app_name": tv_status.get("app_name", ""),
+    })
+    with scene_event_lock:
+        scene_event = scene_event_tracker.update(raw_event, time.time())
     return jsonify({
         "t": int(time.time()),
         "system": system_control.status(),
@@ -579,22 +664,29 @@ def api_panel():
         "lights": {"cob": {k: cob.get(k) for k in ("ok", "on", "bri")},
                    "ceiling": {k: lights.state["ceiling"].get(k) for k in ("configured", "ok", "on", "bri")},
                    "ws": {k: ws.get(k) for k in ("ok", "on", "bri", "rgb")},
-                   "partylight": party_panel},
+                   "partylight": party_panel,
+                   "list": lights.panel_list() if hasattr(lights, "panel_list") else []},
         "colors": lights.COLORS, "scenes": list(lights.SCENES),
         "tuya": tuya_sw, "on_now": lights_on(), "tarifa": cfg.get("tarifa", 0),
-        "pc": pc.status(cfg), "tv": tv.status(), "playing": playing, "recent": recent,
+        "pc": pc_status, "tv": tv_status, "playing": playing, "recent": recent,
         "console_controls_version": 1,
         "shutdown_controls_version": 1,
         "shutdown": shutdown_all.status(cfg),
         "consoles": {key: {"at": int(item.get("at") or 0), **{field: value for field, value in item.items()
                            if field in ("name", "power", "available", "can_wake", "can_sleep", "paired", "authenticated", "err", "busy")}}
-                     for key, item in consoles.status().items()},
+                     for key, item in consoles_status.items()},
         "remotes": [{"hub": d["hub_id"], "id": d["id"], "name": d["name"], "online": d["online"],
                      "keys": [{"id": k["id"], "name": k["name"].strip()} for k in d["keys"]]}
                     for d in tuya.remotes_status(cfg).get("devices", [])],
         "preset": (cfg.get("display") or {}).get("preset", ""),
-        "display_scenes": display_scenes.panel_block(scenes_doc, "guition"),
+        "display_scenes": display_scenes.panel_block(scenes_doc, "guition", event=scene_event),
     })
+
+
+@app.route("/api/report")
+def api_report():
+    return jsonify(home_report.build(tuya.state["devices"], cfg.get("tarifa", 0),
+                                     cfg.get("tv_home") or []))
 
 
 @app.route("/api/energy")
@@ -657,7 +749,14 @@ def api_console_job_status(job_id):
 
 @app.get("/api/system/health")
 def api_system_health():
-    response = jsonify(system_control.health())
+    integrations = [{"platform": pf, "ok": bool(p.get("ok")), "error": p.get("error") or "",
+                     "configured": bool(p.get("configured"))}
+                    for pf, p in state.get("profiles", {}).items()]
+    response = jsonify({**system_control.status(),
+                        **server_health.collect(integrations, backup_mod.status()),
+                        "command_token_enabled": command_token.enabled(),
+                        "events_version": events_mod.version(),
+                        "lights_telemetry": lights.telemetry()})
     response.headers["Cache-Control"] = "no-store"
     return response
 

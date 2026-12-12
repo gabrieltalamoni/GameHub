@@ -11,6 +11,7 @@
 Uso: python firmware/tests/preview_2_6.py
 """
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -23,9 +24,39 @@ TESTS = ROOT / "firmware" / "tests"
 TOOLS = ROOT / "firmware" / "tools"
 BUILD = TESTS / "build" / "2.6"
 OUT = TESTS / "preview-2.6"
-JSON_LIB = Path.home() / "Documents" / "Arduino" / "libraries" / "ArduinoJson" / "src"
-SCENES = ["home", "home-apagada", "home-acesa", "home-offline", "home-indisponivel", "home-confirmar",
-          "casa", "equipamentos", "cameras", "configuracoes", "descanso"]
+def _arduinojson_src():
+    """Pasta src/ do ArduinoJson: ARDUINOJSON_SRC (CI) ou instalação local.
+
+    Na CI o workflow baixa o ArduinoJson 7.4.3 oficial, confere o SHA-256 e
+    aponta ARDUINOJSON_SRC para a pasta src/ extraída. Localmente vale a
+    biblioteca instalada pelo Arduino IDE/arduino-cli nos caminhos usuais.
+    """
+    candidatos = []
+    env = os.environ.get("ARDUINOJSON_SRC")
+    if env:
+        candidatos.append(Path(env))
+    candidatos += [
+        Path.home() / "Documents" / "Arduino" / "libraries" / "ArduinoJson" / "src",
+        Path.home() / "Arduino" / "libraries" / "ArduinoJson" / "src",
+    ]
+    for c in candidatos:
+        if (c / "ArduinoJson.h").is_file():
+            return c
+    raise SystemExit(
+        "ArduinoJson.h não encontrado. Defina ARDUINOJSON_SRC para a pasta "
+        "src/ do ArduinoJson 7.4.3 ou instale a biblioteca pelo Arduino IDE.")
+
+
+JSON_LIB = _arduinojson_src()
+SCENES = ["home", "home-apagada", "home-acesa", "home-eventos", "descanso-eventos", "home-offline", "home-indisponivel", "home-confirmar",
+          "casa", "equipamentos", "cameras", "configuracoes", "descanso", "descanso-noite",
+          "descanso-fusao", "descanso-aberto", "descanso-offline",
+          "personalizado", "personalizado-editar", "iluminacao-7", "home-offline-selo", "configuracoes-diagnostico",
+          "configuracoes-arte", "cabecalho-aberto", "cabecalho-cache",
+          "persona-home", "persona-intensidade", "persona-luzes", "persona-detalhe",
+          "persona-casa", "persona-cameras", "persona-jogos", "persona-configuracoes",
+          "persona-descanso", "persona-offline", "persona-luz-lenta",
+          "persona-luz-aguardando", "persona-luz-falha", "persona-luz-cache"]
 
 
 def run(cmd, **kw):

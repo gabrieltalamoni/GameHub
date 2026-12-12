@@ -8,6 +8,7 @@
 
 #include "PanelGfx26.h"
 #include "PanelAssets26.h"
+#include "PanelSceneEvent.h"
 
 // Paleta aprovada (layout-2.6.json), com tons auxiliares para superfícies.
 static constexpr uint32_t G6_BG = 0x090B0Cu, G6_SURF = 0x242628u, G6_SURF2 = 0x17191Au;
@@ -100,7 +101,7 @@ static void drawSidebar26() {
 }
 
 static void drawHeader26() {
-  bool fresh = g2Fresh();
+  bool alive = serverAliveNow();
   Tab parent = g6Parent(tab);
   int tx = 96;
   if (parent != T_COUNT) {
@@ -110,11 +111,36 @@ static void drawHeader26() {
     tx = 134;
   }
   g26Text(g6Title(tab), tx, 40, F26_B46, G6_TEXT, 940 - tx, middle_left);
+  // Indicador persistente de portão/janela aberta (somente leitura):
+  // pílula âmbar; em cache, cinza com sufixo. Tocar abre Casa · sensores,
+  // onde cada um aparece pelo nome. Sem nada aberto, não desenha nada.
+  if (panelidlealert::indicatorVisible(panelidlealert::doorIndicator)) {
+    char label[64];
+    panelidlealert::indicatorLabel(panelidlealert::doorIndicator, label, sizeof(label));
+    int pw = min(292, g26Width(F26_M18, label) + 48);
+    int px = 742 - pw;
+    uint32_t accent = panelidlealert::doorIndicator.stale ? G6_GRAY : G6_YEL;
+    g26Round(px, 22, pw, 36, 18, G6_SURF);
+    g26Stroke(px, 22, pw, 36, 18, 2, accent);
+    g26Circle(px + 20, 40, 6, accent);
+    g26Text(label, px + 34, 40, F26_M18, accent, pw - 42, middle_left);
+    addButton(px, 22, pw, 36, []() { g2Go(T_CASA); });
+  }
+  // Selo discreto quando a cena veio de um evento do Pi (jogar/filme).
+  // Só desenho: nenhuma área de toque nova nem mudança de layout.
+  const char* badge = panelsceneevent::badgeLabel(D.sceneSource.c_str(), D.sceneEvent.c_str());
+  if (badge[0]) {
+    g26Round(752, 22, 180, 36, 18, G6_SURF);
+    g26Stroke(752, 22, 180, 36, 18, 2, G6_LIME);
+    g26Text(badge, 842, 40, F26_M18, G6_LIME, 164, middle_center);
+  }
   g6Sep(946, 14, 2, 52);
   long now = nowPi();
   g26Text(now > 1700000000 ? hhmm(now) : String("--:--"), 1038, 40, F26_B46, G6_TEXT, 156, middle_center);
-  g26Circle(1137, 41, 7, fresh ? G6_LIME : G6_RED);
-  g26Text(fresh ? "Online" : "Offline", 1152, 40, F26_B28, fresh ? G6_LIME : G6_RED, 112, middle_left);
+  g26Circle(1137, 41, 7, alive ? G6_LIME : G6_RED);
+  bool cache = alive && dataCacheNow();
+  g26Text(cache ? "Online · cache" : alive ? "Online" : "Offline",
+          1152, 40, cache ? F26_M18 : F26_B28, alive ? G6_LIME : G6_RED, 112, middle_left);
   g6Sep(96, 73, 1168, 1);
 }
 
@@ -233,7 +259,14 @@ static void drawRoom26() {
 
 static void g6LightRow(const int* row, const int* slider, const int* colorHit, const char* name, const char* dev,
                        const gh26icon::Icon& icon, bool configured, bool ok, bool on, int bri, uint32_t color) {
-  bool known = g2Fresh() && configured && ok;
+  // Item da lista (stale/cache + pretendido otimista) quando existe.
+  LightItem item; bool hasItem = false;
+  for (const auto& li : D.lights) if (li.id == dev) { item = lightDisplay(li, millis()); hasItem = true; }
+  // Sem pendente, valem os campos fixos de sempre; com pendente, o
+  // pretendido otimista aparece na linha na hora.
+  if (hasItem && item.pendingPhase > 0) { on = item.on; bri = item.bri; }
+  bool known = configured && (hasItem ? (lightKnown(item) || item.pendingPhase > 0)
+                                      : (g2Fresh() && ok));
   bool lit = known && on;
   int v = lit ? constrain(bri, 0, 100) : 0;
   int y = row[1];
@@ -241,7 +274,11 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   const bool compact = row[3] < 50;   // LED teto: linha de 45 px
   const G26Font rowFont = compact ? F26_M18 : F26_M22;
   g26Text(name, 984, y + (compact ? 0 : 2), rowFont, G6_TEXT, 150);
-  g26Text(!configured ? String("--") : !known ? String("--") : String(v) + "%", 1196, y + (compact ? 0 : 2), rowFont,
+  g26Text(!configured ? String("--") : !known ? String("--")
+          : item.pendingPhase == 1 ? String("enviando…")
+          : item.pendingPhase == 2 ? String("aguardando…")
+          : item.stale ? String(v) + "% cache" : String(v) + "%",
+          1196, y + (compact ? 0 : 2), rowFont,
           lit ? G6_TEXT : G6_DIM, 80, top_right);
   int ty = row[1] + row[3] - (compact ? 8 : 12), tx0 = 990, tx1 = 1196;   // trilho abaixo do nome, sem encostar
   g26Round(tx0, ty - 4, tx1 - tx0, 8, 4, G6_OFF);
@@ -251,18 +288,20 @@ static void g6LightRow(const int* row, const int* slider, const int* colorHit, c
   int ccx = colorHit[0] + colorHit[2] / 2, ccy = colorHit[1] + colorHit[3] / 2;
   g26Circle(ccx, ccy, 15, lit ? color : 0x6A6C6Eu);
   String d = dev;
-  bool canToggle = known;
-  auto toggle = [d, canToggle, on]() {
-    if (!canToggle || !g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
-    sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"on\":" + String(on ? "false" : "true") + "}");
+  bool canToggle = known && configured;
+  auto toggle = [d, canToggle, on, item, hasItem]() {
+    if (!canToggle) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
+    if (hasItem && d != "partylight") lightToggle(item, millis());
+    else sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"on\":" + String(on ? "false" : "true") + "}");
   };
   addButton(row[0], row[1], slider[0] - row[0], row[3], toggle);
   addButton(slider[0], row[1], slider[2], slider[1] - row[1], toggle);
   int sx = tx0, swd = tx1 - tx0;
-  addButton(slider[0], slider[1], slider[2], slider[3], [d, sx, swd, configured]() {
-    if (!configured || !g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
+  addButton(slider[0], slider[1], slider[2], slider[3], [d, sx, swd, configured, item, hasItem, known]() {
+    if (!configured || !known) { toast("Sem leitura desta luz. Nada foi comandado."); return; }
     int val = constrain((tapX - sx) * 100 / max(1, swd), 5, 100);
-    if (sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"bri\":" + String(val) + ",\"on\":true}"))
+    if (hasItem && d != "partylight") lightBri(item, val, millis());
+    else if (sendCommand("/api/lights", "{\"dev\":" + jsonStr(d) + ",\"bri\":" + String(val) + ",\"on\":true}"))
       toast("Brilho " + String(val) + "%");
   });
   addButton(colorHit[0], colorHit[1], colorHit[2], colorHit[3], []() { g2Go(T_LUZES); });
@@ -421,7 +460,7 @@ static void drawInfoStrip26() {
   }
   int wx = 335;
   g26Icon(weather ? g6WeatherIcon(D.wText) : gh26icon::cloud_40, wx + 32, 621, weather ? G6_TEXT : G6_GRAY);
-  g26Text(weather ? D.wText : String("Clima internet"), wx + 62, 589, F26_M18, G6_TEXT, 128);
+  g26Text(weather ? (fresh ? D.wText : D.wText + " · cache") : String("Clima internet"), wx + 62, 589, F26_M18, G6_TEXT, 128);
   if (weather) {
     int tw = g26Text(num(D.wTemp, 0) + "°", wx + 62, 611, F26_B30, G6_TEXT, 70);
     g26Text(mm.length() ? mm : String("mín/máx --"), wx + 68 + tw, 628, F26_R16, G6_DIM, 190 - 74 - tw, middle_left);
@@ -467,7 +506,7 @@ static void drawScenes26() {
   const int rects[6][4] = {{89, 674, 185, 109}, {278, 674, 181, 109}, {463, 674, 181, 109},
                            {648, 674, 180, 109}, {832, 674, 204, 109}, {1040, 674, 224, 109}};
   auto scene = [](const char* id, const char* msg) {
-    if (!g2Ready()) { toast("Controle indisponível. Aguarde a atualização."); return; }
+    if (!dataCurrentNow()) { toast("Controle indisponível. Aguarde a atualização."); return; }
     if (sendCommand("/api/lights", String("{\"scene\":\"") + id + "\"}")) toast(msg);
   };
   g6Scene(0, rects[0], gh26icon::wrench_34, "Setup", [scene]() { scene("jogar", "Cena Setup..."); });
@@ -564,80 +603,6 @@ static void drawEquipMenu26() {
   g6MenuTile(5, "Controle Universal", "LEDs e comandos IR/RF permitidos", gh26icon::ceiling_34, G6_CYAN, []() { g2Go(T_LEDS); });
 }
 
-// ---- Tela de descanso 2.6 ------------------------------------------------------
-
-static void drawIdleClock26() {
-  cv->fillScreen(G6_BG);
-  g26ResetClip();
-  const long now = nowPi();
-  const bool hasTime = now > 1700000000;
-  time_t value = now; struct tm local = {}; localtime_r(&value, &local);
-  const char* weekdays[] = {"domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"};
-  const char* months[] = {"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"};
-  bool fresh = g2Fresh();
-
-  g26Icon(gh26icon::logo_46, 60, 48, G6_LIME);
-  g26Text("GameHub", 96, 48, F26_B28, G6_TEXT, 200, middle_left);
-  g26Circle(1136, 48, 7, fresh ? G6_LIME : G6_RED);
-  g26Text(fresh ? "Online" : "Offline", 1152, 48, F26_B28, fresh ? G6_LIME : G6_RED, 120, middle_left);
-  g6Sep(40, 92, 1200, 1);
-
-  const int cx = 420;
-  g26Text(hasTime ? hhmm(now) : String("--:--"), cx, 300, F26_CLOCK, G6_TEXT, 760, middle_center);
-  String date = hasTime ? String(weekdays[local.tm_wday]) + ", " + String(local.tm_mday) + " de " + months[local.tm_mon]
-                        : String("Sincronizando o horário...");
-  g26Text(date, cx, 432, F26_R28, G6_DIM, 760, middle_center);
-  g26Round(cx - 50, 470, 100, 4, 2, G6_LIME);
-  g26Text("Toque para voltar ao painel", cx, 508, F26_R18, G6_GRAY, 700, middle_center);
-
-  // Clima da internet
-  const int wx = 846, wy = 140, ww = 394, wh = 400, wcx = wx + ww / 2;
-  g26Round(wx, wy, ww, wh, 12, G6_SURF2);
-  g26Text(D.city.length() ? D.city : String("Clima da sua cidade"), wcx, wy + 40, F26_M22, G6_DIM, ww - 40, middle_center);
-  bool weather = g2WeatherFresh();
-  if (weather) {
-    g26Icon(g6WeatherIcon(D.wText), wcx, wy + 112, G6_TEXT);
-    g26Text(num(D.wTemp, 0) + "°", wcx, wy + 196, F26_B46, G6_TEXT, ww - 40, middle_center);
-    g26Text(D.wText, wcx, wy + 250, F26_R28, G6_TEXT, ww - 40, middle_center);
-    g6Sep(wx + 40, wy + 290, ww - 80, 1);
-    if (!D.days.empty() && isfinite(D.days[0].min) && isfinite(D.days[0].max)) {
-      g26Text("Mín. " + num(D.days[0].min, 0) + "°", wcx - 16, wy + 326, F26_M22, G6_CYAN, 160, middle_right);
-      g26Text("Máx. " + num(D.days[0].max, 0) + "°", wcx + 16, wy + 326, F26_M22, G6_YEL, 160, middle_left);
-    }
-    g26Text("Atualizado " + ago(D.wAt), wcx, wy + 364, F26_R16, G6_GRAY, ww - 40, middle_center);
-  } else {
-    g26Text("Clima indisponível", wcx, wy + 190, F26_M22, G6_DIM, ww - 40, middle_center);
-    g26Text("Aguardando atualização do Pi", wcx, wy + 226, F26_R18, G6_GRAY, ww - 40, middle_center);
-  }
-
-  // Faixa: sensores identificados por id, luzes e consumo.
-  const Temp *outside, *room;
-  g2Sensors(outside, room);
-  const int cy = 596, ch = 150, cw = 284;
-  const int cx0[4] = {40, 344, 648, 952};
-  auto chip = [&](int i, const gh26icon::Icon& icon, const String& name, const String& val, uint32_t accent) {
-    int x = cx0[i];
-    g26Round(x, cy, cw, ch, 12, G6_SURF2);
-    g26Icon(icon, x + 36, cy + 40, accent);
-    g26Text(name, x + 68, cy + 40, F26_M18, G6_DIM, cw - 84, middle_left);
-    g26Text(val, x + 24, cy + 102, F26_B46, accent, cw - 40, middle_left);
-  };
-  auto temp = [&](const Temp* t) {
-    return fresh && D.homeFresh && t && t->online && isfinite(t->temp) ? num(t->temp, 1) + "°" : String("--");
-  };
-  chip(0, gh26icon::thermo_40, outside && outside->name.length() ? outside->name : String("Cima fora"), temp(outside), G6_YEL);
-  chip(1, gh26icon::thermo_40, room && room->name.length() ? room->name : String("Sala de jogos"), temp(room), G6_CYAN);
-  int lit = 0;
-  if (fresh && D.cobOk && D.cobOn) lit++;
-  if (fresh && D.wsOk && D.wsOn) lit++;
-  if (fresh && D.ceilingConfigured && D.ceilingOk && D.ceilingOn) lit++;
-  chip(2, gh26icon::ceiling_34, "Luzes", !fresh ? String("--") : lit == 0 ? String("Apagadas") : lit == 1 ? String("1 acesa") : String(lit) + " acesas",
-       lit ? G6_LIME : G6_DIM);
-  float watts = 0; int valid = 0;
-  if (fresh && D.homeFresh) for (const auto& p : D.plugs) if (p.online && isfinite(p.w) && p.w >= 0) { watts += p.w; valid++; }
-  chip(3, gh26icon::bolt_40, "Consumo", valid ? num(watts, 0) + " W" : String("-- W"), G6_YEL);
-}
-
 // ---- Configurações: estado dos recursos ----------------------------------------
 
 static void drawAssetStatus26(int x, int y, int w) {
@@ -655,3 +620,7 @@ static void drawAssetStatus26(int x, int y, int w) {
     g26RestartRequested = true;
   });
 }
+
+// Telas de descanso 2.6 escolhíveis (Grade/Noite/Fusão) e o seletor das
+// Configurações: desenho em PanelIdle26.h, lógica pura em PanelIdleStyle.h.
+#include "PanelIdle26.h"
