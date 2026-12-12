@@ -1,4 +1,5 @@
 #pragma once
+#include "PanelIdleAlert.h"
 // GameHub Guition 2.5 — tela cheia 1280x800, layout de 03-LAYOUT.json.
 // Incluído em Painel.ino depois de PanelScreens.h: reutiliza o canvas,
 // PanelData, navegação, callbacks e comandos existentes. Sem novas chamadas
@@ -170,6 +171,15 @@ static void drawTopV2() {
   }
   bool fresh=g2Fresh();cv->fillCircle(878,40,6,fresh?G2_GREEN:G2_RED);
   g2Text(fresh?"Pi OK":"Pi off",892,40,18,fresh?G2_GREEN:G2_RED,78,middle_left,true);
+  // Indicador de portão/janela aberta (somente leitura), compacto para
+  // caber no cabeçalho 2.5 sem redesenhar: ponto âmbar com a contagem;
+  // em cache, cinza. Tocar abre Casa · sensores com os nomes.
+  if(panelidlealert::indicatorVisible(panelidlealert::doorIndicator)){
+    uint32_t accent=panelidlealert::doorIndicator.stale?G2_SOFT:G2_AMBER;
+    cv->fillCircle(992,40,15,accent);
+    g2Text(String(panelidlealert::doorIndicator.shown.openTotal()),992,40,18,G2_BG,30,middle_center,true);
+    addButton(972,20,40,40,[](){g2Go(T_CASA);});
+  }
   long now=nowPi();
   g2Text(now>1700000000?hhmm(now):String("--:--"),1112,40,23,G2_TEXT,96,middle_right,true);
   cv->fillRoundRect(1128,9,62,58,13,0x1A1C1Fu);

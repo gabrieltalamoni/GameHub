@@ -145,9 +145,16 @@ void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_ba
 #include "PanelGfx26.h"
 #include "PanelFeedbackDraw.h"
 #include "PanelOffline.h"
+#include "PanelIdleAlert.h"
 #include "PanelHealth.h"
 #include "PanelOfflineDraw.h"
 static paneloffline::Tracker offlineTracker;
+static bool updateDoorIndicator(){
+  panelidlealert::Sample samples[16];int n=0;
+  for(const auto& d:D.doors){if(n>=16)break;samples[n++]={d.online,d.open,d.gate};}
+  bool fresh=D.ok&&netOk&&(uint32_t)(millis()-D.gotAt)<15000&&D.homeFresh;
+  return panelidlealert::indicatorUpdate(panelidlealert::doorIndicator,panelidlealert::countSamples(samples,n),fresh,millis());
+}
 static panelhealth::Tracker health;
 static uint32_t bootCount=42;
 static volatile uint32_t panelFetchFailCount=0;
@@ -270,6 +277,7 @@ static int checkGeometry(const char* name){
 
 // Réplica do render() 2.6 do Painel.ino para as páginas disponíveis no host.
 static void render(){
+  updateDoorIndicator();
   buttons.clear();g26Use(frameMap);
   if(idleClock){drawIdleClock26();paneloffline::drawBadge26(offlineTracker,millis());return;}
   cv->fillScreen(G6_BG);
@@ -380,6 +388,15 @@ int main(int argc,char** argv){
     panelasset::markWaitingBoot(assetUpdate);
   }
   else if(scene=="descanso")idleClock=true;
+  else if(scene=="cabecalho-aberto"){D.doors[3].open=true;D.doors[1].open=true;}
+  else if(scene=="cabecalho-cache"){
+    // Portão aberto na última leitura; Pi caiu: indicador em cache + selo.
+    D.doors[3].open=true;updateDoorIndicator();
+    D.gotAt=millis()-7*60000;netOk=false;
+    paneloffline::noteSuccess(offlineTracker,D.gotAt);
+    paneloffline::observe(offlineTracker,millis()-60000,true,1);
+    paneloffline::observe(offlineTracker,millis(),true,2);
+  }
   else if(scene=="home-pendente"){}   // destaque e selo desenhados apos o render, abaixo
   else if(scene=="personalizado"){D.sceneCurrent="custom";}
   else if(scene=="personalizado-editar"){
@@ -472,6 +489,22 @@ int main(int argc,char** argv){
       std::cerr<<"offline liberou comando\n";bad++;}
     if(panellights::knownOf(D.lights[0])){std::cerr<<"luz em cache pareceu conhecida\n";bad++;}
     if(buttons.empty()){std::cerr<<"navegacao sumiu offline\n";bad++;}
+  }
+  if(scene=="cabecalho-aberto"||scene=="cabecalho-cache"){
+    char buf[64];panelidlealert::indicatorLabel(panelidlealert::doorIndicator,buf,sizeof(buf));
+    const char* expect=scene=="cabecalho-aberto"?"Portão + 1 janela abertos":"Portão aberto · cache";
+    if(std::string(buf)!=expect){std::cerr<<"indicador errado: "<<buf<<"\n";bad++;}
+    if(scene=="cabecalho-cache"&&!panelidlealert::doorIndicator.stale){std::cerr<<"cache nao marcado\n";bad++;}
+    sent.clear();bool opened=false;
+    for(auto& b:buttons)if(b.y==22&&b.h==36){b.fn();opened=true;break;}
+    if(!opened||tab!=T_CASA){std::cerr<<"pilula nao abriu Casa\n";bad++;}
+    if(!sent.empty()){std::cerr<<"indicador gerou comando (deveria ser so leitura)\n";bad++;}
+  }
+  if(scene=="descanso"){
+    // Cartões de atalho desenhados; gesto é toque longo, sem botão/comando.
+    if(panelidlealert::zoneAt(panelidlealert::LIGHTS_CHIP.x+10,panelidlealert::LIGHTS_CHIP.y+10)!=panelidlealert::Shortcut::Lights){std::cerr<<"zona Iluminacao errada\n";bad++;}
+    if(panelidlealert::zoneAt(panelidlealert::CAMERAS_CHIP.x+10,panelidlealert::CAMERAS_CHIP.y+10)!=panelidlealert::Shortcut::Cameras){std::cerr<<"zona Cameras errada\n";bad++;}
+    if(!buttons.empty()){std::cerr<<"descanso nao deveria registrar botoes\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;

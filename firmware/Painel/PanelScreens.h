@@ -1,4 +1,5 @@
 #pragma once
+#include "PanelIdleAlert.h"
 
 static void showIdleClock() {
   confirmKey=""; idleClock=true; lastInteractionAt=millis()-IDLE_CLOCK_MS; dirty=true;
@@ -32,6 +33,15 @@ static void drawIdleClock() {
   text(hasTime?hhmm(now):String("--:--"),cx,196,F_NUM_L,TEXT,700,top_center,3.2f);
   cv->fillRoundRect(cx-60,466,120,4,2,BLUE);
   text("Toque para voltar ao painel",cx,500,F_S,SOFT,700,top_center);
+  // Atalhos do descanso: segurar (toque longo) abre direto, só navegando.
+  // Toque simples continua só acordando para o painel.
+  auto idleChip=[&](const panelidlealert::Rect& r,const String& name){
+    cv->fillRoundRect(r.x,r.y,r.w,r.h,10,TILE);
+    cv->drawRoundRect(r.x,r.y,r.w,r.h,10,BORDER);
+    text("Segure: "+name,r.x+r.w/2,r.y+r.h/2,F_S,DIM,r.w-20,middle_center);
+  };
+  idleChip(panelidlealert::LIGHTS_CHIP,"Iluminação");
+  idleChip(panelidlealert::CAMERAS_CHIP,"Câmeras");
 
   // Cartão de clima.
   const int wx=800,wy=140,ww=432,wh=440,wcx=wx+ww/2;

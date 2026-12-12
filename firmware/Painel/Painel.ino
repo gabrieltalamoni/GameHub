@@ -20,6 +20,7 @@
 #include "PanelCustomEdit.h"
 #include "PanelLightGrid.h"
 #include "PanelOffline.h"
+#include "PanelIdleAlert.h"
 #include "PanelHealth.h"
 #include "PanelAssetUpdate.h"
 #include <WiFi.h>
@@ -219,6 +220,7 @@ static volatile uint32_t dataVer = 0;
 static volatile bool netOk = false;
 static volatile int netFailCount = 0;   // falhas seguidas de /api/panel (tarefa de rede)
 static paneloffline::Tracker offlineTracker;   // modo offline gracioso (só a tarefa da tela)
+static panelidlealert::Gesture idleGesture;     // toque longo de atalho no descanso
 static panelhealth::Tracker health;            // telemetria de saúde (só a tarefa da tela)
 static uint32_t bootCount = 0;                 // boots registrados na NVS (1 gravação/boot)
 static int bootResetReason = 0;                // esp_reset_reason() deste boot
@@ -226,6 +228,21 @@ static int bootResetReason = 0;                // esp_reset_reason() deste boot
 static volatile uint32_t panelFetchOkCount = 0, panelFetchFailCount = 0;
 static volatile uint32_t panelFetchLastOkAt = 0;
 static String netErr = "Conectando ao Raspberry Pi...";
+// Indicador de portão/janela: resume D.doors (somente leitura) com a
+// anti-oscilação de PanelIdleAlert.h. Dado fresco exige Pi respondendo E
+// home_status recente; senão congela como cache.
+static bool updateDoorIndicator() {
+  panelidlealert::Sample samples[16];
+  int n = 0;
+  for (const auto& d : D.doors) {
+    if (n >= 16) break;
+    samples[n++] = {d.online, d.open, d.gate};
+  }
+  bool fresh = D.ok && netOk && (uint32_t)(millis() - D.gotAt) < 15000 && D.homeFresh;
+  return panelidlealert::indicatorUpdate(
+      panelidlealert::doorIndicator, panelidlealert::countSamples(samples, n), fresh, millis());
+}
+
 
 static long nowPi() {   // hora do Pi, andando com o relógio da placa
   return D.piTime ? D.piTime + (long)((millis() - D.gotAt) / 1000) : (long)time(nullptr);
@@ -2586,7 +2603,12 @@ void loop() {
       panelhealth::noteTouchDown(health);
       touching=true; sx=ev.x; sy=ev.y; pressAt=ev.at; lastInteractionAt=millis();
       consumeTouch=idleClock;
-      if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
+      if(idleClock) {
+        // Descanso: não acorda já no encostar. Toque simples acorda ao
+        // soltar (consumido); toque longo sobre um cartão de atalho abre
+        // Iluminação/Câmeras direto, só navegando. Ver PanelIdleAlert.h.
+        panelidlealert::gestureDown(idleGesture, sx, sy, ev.at);
+      }
       else if (!apMode) {
         // Confirmação imediata: borda no botão sob o dedo, sobre o quadro
         // atual, sem esperar o próximo render.
@@ -2602,7 +2624,16 @@ void loop() {
       lastInteractionAt=millis();
       // Toque fantasma do controlador no boot e toques muito curtos são ignorados.
       uint32_t held = ev.at - pressAt;
-      if(consumeTouch) { consumeTouch=false; panelhealth::noteTouchIgnored(health); }
+      if(consumeTouch) {
+        consumeTouch=false; panelhealth::noteTouchIgnored(health);
+        // Toque simples no descanso: acorda para o painel e é consumido.
+        // Se o atalho já navegou, a soltura não faz mais nada.
+        if (idleClock && panelidlealert::gestureUp(idleGesture)) {
+          idleClock=false; confirmKey=""; dirty=true;
+        } else {
+          panelidlealert::gestureUp(idleGesture);
+        }
+      }
       else if (held >= 15 && held <= 4000 && millis() > 2500) {
         bool hitButton = false;
         for (auto& b : buttons)
@@ -2626,6 +2657,18 @@ void loop() {
       }
     }
   }
+  if (idleClock && touching) {
+    // Dedo ainda na tela do descanso: completa o toque longo do atalho.
+    auto detail = Board.Touch.getDetail();
+    panelidlealert::Shortcut shortcut =
+        panelidlealert::gesturePoll(idleGesture, detail.x, detail.y, millis());
+    if (shortcut != panelidlealert::Shortcut::None) {
+      idleClock = false; confirmKey = "";
+      g2Go(shortcut == panelidlealert::Shortcut::Lights ? T_LUZES : T_CAMERAS);
+      dirty = true;
+    }
+  }
+  if (!apMode && updateDoorIndicator()) dirty = true;
   if(!apMode && !idleClock && !touching && !panelOta.active() && !panelOta.uploading && !commandBusy &&
      (uint32_t)(millis()-lastInteractionAt)>=IDLE_CLOCK_MS) { idleClock=true; confirmKey=""; dirty=true; }
   if(panelOta.tick())dirty=true;

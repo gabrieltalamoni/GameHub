@@ -111,6 +111,21 @@ static void drawHeader26() {
     tx = 134;
   }
   g26Text(g6Title(tab), tx, 40, F26_B46, G6_TEXT, 940 - tx, middle_left);
+  // Indicador persistente de portão/janela aberta (somente leitura):
+  // pílula âmbar; em cache, cinza com sufixo. Tocar abre Casa · sensores,
+  // onde cada um aparece pelo nome. Sem nada aberto, não desenha nada.
+  if (panelidlealert::indicatorVisible(panelidlealert::doorIndicator)) {
+    char label[64];
+    panelidlealert::indicatorLabel(panelidlealert::doorIndicator, label, sizeof(label));
+    int pw = min(292, g26Width(F26_M18, label) + 48);
+    int px = 742 - pw;
+    uint32_t accent = panelidlealert::doorIndicator.stale ? G6_GRAY : G6_YEL;
+    g26Round(px, 22, pw, 36, 18, G6_SURF);
+    g26Stroke(px, 22, pw, 36, 18, 2, accent);
+    g26Circle(px + 20, 40, 6, accent);
+    g26Text(label, px + 34, 40, F26_M18, accent, pw - 42, middle_left);
+    addButton(px, 22, pw, 36, []() { g2Go(T_CASA); });
+  }
   // Selo discreto quando a cena veio de um evento do Pi (jogar/filme).
   // Só desenho: nenhuma área de toque nova nem mudança de layout.
   const char* badge = panelsceneevent::badgeLabel(D.sceneSource.c_str(), D.sceneEvent.c_str());
@@ -598,6 +613,16 @@ static void drawIdleClock26() {
   g26Text(date, cx, 432, F26_R28, G6_DIM, 760, middle_center);
   g26Round(cx - 50, 470, 100, 4, 2, G6_LIME);
   g26Text("Toque para voltar ao painel", cx, 508, F26_R18, G6_GRAY, 700, middle_center);
+  // Atalhos do descanso: segurar (toque longo) abre direto, só navegando.
+  // Toque simples continua só acordando para o painel.
+  auto idleChip = [&](const panelidlealert::Rect& r, const gh26icon::Icon& icon, const char* name) {
+    g26Round(r.x, r.y, r.w, r.h, 10, G6_SURF2);
+    g26Stroke(r.x, r.y, r.w, r.h, 10, 1, G6_OFF);
+    g26Icon(icon, r.x + 30, r.y + r.h / 2, G6_DIM);
+    g26Text(String("Segure: ") + name, r.x + 56, r.y + r.h / 2, F26_M18, G6_DIM, r.w - 66, middle_left);
+  };
+  idleChip(panelidlealert::LIGHTS_CHIP, gh26icon::ceiling_34, "Iluminação");
+  idleChip(panelidlealert::CAMERAS_CHIP, gh26icon::camera_34, "Câmeras");
 
   // Clima da internet
   const int wx = 846, wy = 140, ww = 394, wh = 400, wcx = wx + ww / 2;
