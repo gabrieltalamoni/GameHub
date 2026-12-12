@@ -15,6 +15,7 @@
 #include "PanelOta.h"
 #include "PanelDirty.h"
 #include "PanelFeedback.h"
+#include "PanelBrightness.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -38,7 +39,8 @@ struct Settings {
   String piIp = "192.168.3.107"; // IP do servidor que está no ar
   String pi2 = "192.168.3.210";  // reserva: mini PC
   String piIp2 = "";             // último IP da reserva que funcionou
-  int    bright = 80;            // %
+  int    bright = 80;            // % (manual/configurado)
+  String manualBrightScene;      // cena em que o manual foi ajustado (vence até trocar de cena)
   bool   flip = false;
   bool   panelV2 = true;
   bool   ui26 = true;              // interface 2.6 (false = Home 2.5 de retorno)
@@ -69,6 +71,7 @@ static void loadSettings() {
   cfgS.pi2     = prefs.getString("pi2", cfgS.pi2);
   cfgS.piIp2   = prefs.getString("piip2", cfgS.piIp2);
   cfgS.bright  = prefs.getInt("bright", cfgS.bright);
+  cfgS.manualBrightScene = prefs.getString("brightScene", "");
   cfgS.flip    = prefs.getBool("flip", false);
   cfgS.panelV2 = prefs.getBool("v2", true);
   cfgS.ui26    = prefs.getBool("ui26", true);
@@ -120,6 +123,7 @@ static void saveSettings() {
   prefs.putString("pi2", cfgS.pi2);
   prefs.putString("piip2", cfgS.piIp2);
   prefs.putInt("bright", cfgS.bright);
+  prefs.putString("brightScene", cfgS.manualBrightScene);
   prefs.putBool("flip", cfgS.flip);
   prefs.putBool("v2", cfgS.panelV2);
   prefs.putBool("ui26", cfgS.ui26);
@@ -341,7 +345,8 @@ static bool parsePanel(const String& body, PanelData& p) {
   p.sceneCurrent = scenes["current"] | ""; p.sceneDefault = scenes["default"] | "";
   p.sceneMode = scenes["mode"] | "auto";
   for (JsonObject item : scenes["scenes"].as<JsonArray>())
-    p.scenes.push_back({item["id"] | "", item["name"] | "", item["layout"] | "", item["enabled"] | false});
+    p.scenes.push_back({item["id"] | "", item["name"] | "", item["layout"] | "", item["enabled"] | false,
+                        item["brightness"].isNull() ? -1 : (item["brightness"] | -1)});
   p.piRebootReady = doc["system"]["can_reboot"] | false; p.piRebootPending = doc["system"]["pending"] | false;
   p.piToken = doc["system"]["token"] | ""; p.piError = doc["system"]["error"] | "";
   JsonObject metrics = pc["metrics"];
@@ -420,6 +425,46 @@ static String commandFeedback;
 static String activeConsoleJob;
 static String activeJobStatusPath = "/api/consoles/jobs/";
 static uint32_t consoleJobStarted = 0, lastConsoleJobPoll = 0;
+
+static panelbrightness::Controller brightCtl;
+static String brightSceneKey;      // id/brilho da cena já reconciliados
+static bool brightSceneKnown = false;
+
+// Brilho da tela (PanelBrightness.h): cena atual, descanso e manual.
+// Chamado a cada volta do laço; a rampa avança sem bloquear toque/render.
+static void updateBrightness() {
+  // Pi fora do ar: mantém o último brilho de cena conhecido, sem limpar o
+  // manual nem saltar para o configurado por uma falha de rede.
+  static int lastScenePct = -1;
+  int scenePct = lastScenePct;
+  String key = brightSceneKey;
+  if (D.scenesOk) {
+    scenePct = -1;
+    for (const auto& sc : D.scenes)
+      if (sc.id == D.sceneCurrent) { scenePct = sc.brightness; break; }
+    lastScenePct = scenePct;
+    key = D.sceneCurrent + "/" + String(scenePct);
+  }
+  bool sceneChanged = brightSceneKnown && key != brightSceneKey;
+  if (!brightSceneKnown && D.scenesOk) {
+    // Primeira cena conhecida após ligar: se o manual foi ajustado nela
+    // (Configurações salva e reinicia), ele continua vencendo.
+    brightSceneKnown = true;
+    if (cfgS.manualBrightScene.length() && cfgS.manualBrightScene == D.sceneCurrent)
+      panelbrightness::setManual(brightCtl, cfgS.bright);
+  }
+  if (sceneChanged && cfgS.manualBrightScene.length()) {
+    cfgS.manualBrightScene = "";   // troca de cena encerra o manual guardado
+    saveSettings();
+  }
+  brightSceneKey = key;
+  long now = nowPi();
+  int hour = -1;
+  if (now > 1700000000L) { time_t tt = (time_t)now; struct tm lt; localtime_r(&tt, &lt); hour = lt.tm_hour; }
+  panelbrightness::update(brightCtl, cfgS.bright, scenePct, sceneChanged, idleClock, hour);
+  int pwm = panelbrightness::tick(brightCtl, millis());
+  if (pwm >= 0) display.setBrightness((uint8_t)pwm);
+}
 
 // Confirmação visual (PanelFeedback.h): destaque do botão tocado e selo de
 // comando pendente. Só a tarefa da tela mexe aqui; sendCommand() roda nela.
@@ -2161,6 +2206,7 @@ static void handleSave() {
   if (web.arg("pi").length()) cfgS.pi = web.arg("pi");
   if (web.hasArg("pi2")) cfgS.pi2 = web.arg("pi2");
   cfgS.bright = constrain(web.arg("bright").toInt(), 5, 100);
+  cfgS.manualBrightScene = D.scenesOk ? D.sceneCurrent : String("");  // manual vence até trocar de cena
   cfgS.flip = web.hasArg("flip");
   saveSettings();
   web.send(200, "text/html; charset=utf-8", "<meta charset=utf-8><p style='font-family:system-ui'>Salvo! O painel vai reiniciar.</p>");
@@ -2296,6 +2342,7 @@ void setup() {
   Serial.printf("\n=== GameHub Painel ===\n[TELA] painel %s, toque %s\n", cfgS.panelV2 ? "v2" : "v1",
                 Board.touchReady() ? "ok" : "FALHOU");
   if (cfgS.flip) display.setRotation(3);
+  panelbrightness::init(brightCtl, cfgS.bright, millis());
   display.setBrightness(cfgS.bright * 255 / 100);
 
   frame.setPsram(true);
@@ -2333,6 +2380,9 @@ void setup() {
              ",\"frame_map\":" + String(frameMap.mode) + ",\"page_map\":" + String(pageMap.mode) +
              ",\"psram_free\":" + String(ESP.getFreePsram()) + ",\"psram_block\":" + String(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)) +
              ",\"render_ms\":" + String(lastRenderMs) + ",\"skipped_renders\":" + String(skippedRenders) + ",\"present_ms\":" + String(lastPresentMs) + ",\"room_blit_ms\":" + String(g26BlitMs) +
+             ",\"bright_current\":" + String(panelbrightness::currentPct(brightCtl)) +
+             ",\"bright_target\":" + String(brightCtl.target) +
+             ",\"bright_manual\":" + String(brightCtl.manual ? "true" : "false") +
              ",\"idle_clock\":" + String(idleClock?"true":"false") + ",\"idle_minutes\":15,\"ota_active\":" + String(panelOta.active()?"true":"false") +
              ",\"server\":" + jsonStr(cfgS.piIp) + ",\"server_primary\":" + jsonStr(cfgS.pi) + ",\"server_backup\":" + jsonStr(cfgS.pi2) +
              ",\"touch_ready\":" + String(Board.touchReady() ? "true" : "false") +
@@ -2539,6 +2589,7 @@ void loop() {
                   ESP.getFreePsram() / 1024);
   }
   if (g26RestartRequested) { render(); delay(400); ESP.restart(); }
+  updateBrightness();
   if (dirty && !touching) { uint32_t t0 = millis(); render(); lastRenderMs = millis() - t0; }
   delay(5);
 }

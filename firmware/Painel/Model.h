@@ -41,7 +41,8 @@ struct HomeCharts {
 struct MonitorPreset { String id, name; bool canApply = false, active = false; };
 // Cena de exibição vinda de /api/panel (display_scenes). Só apresentação:
 // escolher cena não aciona luz, TV, PC nem console.
-struct SceneItem { String id, name, layout; bool enabled = false; };struct EnergyDay { String date; float kwh; bool hasData = false; };
+struct SceneItem { String id, name, layout; bool enabled = false; int brightness = -1; };  // -1: Pi antigo, sem brilho publicado
+struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
 struct PanelData {

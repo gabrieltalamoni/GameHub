@@ -347,5 +347,6 @@ def panel_block(doc, target="guition"):
         "default": t.get("default_scene", ""),
         "mode": t.get("mode", "auto"),
         "scenes": [{"id": s["id"], "name": s["name"], "layout": s["layout"],
-                    "enabled": s["enabled"]} for s in t.get("scenes", [])],
+                    "enabled": s["enabled"], "brightness": s["brightness"]}
+                   for s in t.get("scenes", [])],
     }

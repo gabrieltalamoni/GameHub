@@ -182,7 +182,12 @@ class PanelBlockTests(unittest.TestCase):
         self.assertTrue(block["ok"])
         self.assertEqual(block["current"], "spatial")
         self.assertEqual(len(block["scenes"]), 8)
-        self.assertEqual(set(block["scenes"][0]), {"id", "name", "layout", "enabled"})
+        self.assertEqual(set(block["scenes"][0]),
+                         {"id", "name", "layout", "enabled", "brightness"})
+        # A Guition aplica o brilho da cena atual no backlight.
+        by_id = {s["id"]: s for s in block["scenes"]}
+        self.assertEqual(by_id["spatial"]["brightness"], 80)
+        self.assertEqual(by_id["ambient"]["brightness"], 35)
 
 
 if __name__ == "__main__":
