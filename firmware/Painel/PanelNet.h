@@ -86,6 +86,8 @@ static void updateBrightness() {
 // comando pendente. Só a tarefa da tela mexe aqui; sendCommand() roda nela.
 static panelfeedback::Press pressMark;
 static panelfeedback::Pending pendingMark;
+static uint32_t genericSeqCounter = 0, pendingMarkSeq = 0;
+static std::vector<uint32_t> genericDone;   // seqs genericos concluidos (mutex)
 static Tab pendingTab = T_HOME;              // selo só aparece na tela do comando
 static panelfeedback::Rect lastPressedRect;  // botão do toque atual
 static uint32_t lastPressedAt = 0;
@@ -163,7 +165,8 @@ static bool sendCommand(const String& path, const String& body) {
     return false;
   }
   commandBusy = true;
-  cmdQueue.push_back({path, body, millis()});
+  uint32_t seq = ++genericSeqCounter;
+  cmdQueue.push_back({path, body, millis(), seq, ""});
   xSemaphoreGive(dataMutex);
   // Selo "enviando…" no botão tocado até o estado seguinte confirmar. Jobs
   // longos (console/desligamento) ganham o timeout do acompanhamento deles.
@@ -176,6 +179,7 @@ static bool sendCommand(const String& path, const String& body) {
   // Comando enfileirado atrás de outro não rouba o selo do que já está
   // em andamento; o dele aparece no estado/toast quando sair.
   if (!pendingMark.active) {
+    pendingMarkSeq = seq;
     panelfeedback::startPending(pendingMark, rect, millis(), timeout);
     pendingTab = tab;
     pendingAwaitData = false;
@@ -348,7 +352,9 @@ static int httpPost(const String& path, const String& body,
   if (outMessage) *outMessage = message;
   if (accepted && !confirmed) {
     if (!lightId.length() && message.length()) feedback(message);
-    return 2;
+    // ok=true: aceite assíncrono (aguardando). ok=false: confirmação
+    // síncrona falhou (cob/ceiling) — reverte já, sem aguardar 45 s.
+    return ok ? 2 : 3;
   }
   if (confirmed) ok = true;
   if (!lightId.length() && message.length()) feedback(message);
@@ -444,6 +450,12 @@ static void commandTask(void*) {
         if (c.lightId.length())
           pushLightResult(c.seq, c.lightId,
                           outcome == 2 ? 1 : outcome == 1 ? 2 : 3, message);
+        else if (c.seq && c.path != "/api/consoles/jobs" &&
+                 c.path != "/api/shutdown/jobs") {
+          xSemaphoreTake(dataMutex, portMAX_DELAY);
+          genericDone.push_back(c.seq);
+          xSemaphoreGive(dataMutex);
+        }
       }
       xSemaphoreTake(dataMutex, portMAX_DELAY);
       commandBusy = !cmdQueue.empty() || activeConsoleJob.length() > 0;

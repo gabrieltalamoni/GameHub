@@ -148,7 +148,8 @@ static bool parsePanel(const String& body, PanelData& p) {
     item.stale = (li["stale"] | false) || (li["cache"] | false) || (li["cached"] | false);
     item.fails = li["fails"] | 0;
     long at = li["at"] | 0L;
-    if (item.stale && at > 0 && p.piTime >= at) item.staleAgeS = (int)(p.piTime - at);
+    if (item.stale && !item.busy && at > 0 && p.piTime >= at)
+      item.staleAgeS = (int)(p.piTime - at);
     if (item.id.length()) p.lights.push_back(item);
   }
   if (p.lights.empty()) {   // Pi antigo, sem lights.list: monta dos campos fixos
@@ -172,7 +173,8 @@ static bool parsePanel(const String& body, PanelData& p) {
           item.busy = item.busy || (fixed[i]["pending"] | false);
           item.fails = fixed[i]["fails"] | 0;
           long at = fixed[i]["at"] | 0L;
-          if (item.stale && at > 0 && p.piTime >= at) item.staleAgeS = (int)(p.piTime - at);
+          if (item.stale && !item.busy && at > 0 && p.piTime >= at)
+            item.staleAgeS = (int)(p.piTime - at);
         }
   }
   for (JsonPair kv : doc["colors"].as<JsonObject>())

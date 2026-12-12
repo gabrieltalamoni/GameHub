@@ -1114,6 +1114,13 @@ void loop() {
     results.swap(lightResults);
     xSemaphoreGive(dataMutex);
     if (lightTick(millis(), results)) dirty = true;
+    std::vector<uint32_t> done;
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    done.swap(genericDone);
+    xSemaphoreGive(dataMutex);
+    for (uint32_t seq : done)
+      if (seq == pendingMarkSeq && panelfeedback::finishPending(pendingMark))
+        dirty = true;
   }
   // Selo pendente: encerra quando o estado seguinte do Pi chega depois do
   // fim do comando; sem confirmação, expira no timeout e volta ao normal.
