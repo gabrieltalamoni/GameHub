@@ -799,3 +799,22 @@ esconda falha. Validação em venv limpo Python 3.12 com exatamente esses
 comandos: 323 testes do Pi OK, 15 testes de host OK e regressão visual
 com 42 imagens idênticas. Sem push nesta etapa; o dono importa o bundle
 e faz o push da correção.
+
+### CI, segunda falha: ArduinoJson no simulador (12/12/2026)
+
+Com as dependências do Pi corrigidas, testes do Pi e de host passaram no
+PR 9, mas a regressão visual falhou ao compilar o simulador:
+`preview_2_6.py` procurava `ArduinoJson.h` só em
+`~/Documents/Arduino/libraries/ArduinoJson/src`, caminho que não existe no
+runner. Correção: o simulador aceita `ARDUINOJSON_SRC` apontando para a
+pasta `src/` da biblioteca, com fallback para os caminhos usuais do Arduino
+IDE localmente e erro claro se não achar; o workflow baixa o ArduinoJson
+7.4.3 (mesma versão da placa) do índice oficial
+`downloads.arduino.cc/libraries`, confere o SHA-256 do zip e exporta
+`ARDUINOJSON_SRC`. Conferidos os demais caminhos fixos no caminho da CI:
+geração de arte, pacote do cartão e etiqueta não dependem de fonte/ferramenta
+local (etiqueta já tinha fallback e fica fora da comparação) e nenhum outro
+header externo entra no simulador além do ArduinoJson. Validação simulando o
+runner, com `HOME` vazio e só o zip verificado extraído: regressão visual
+com 42 imagens idênticas. Sem push nesta etapa; o dono importa o bundle e
+faz o push da correção.

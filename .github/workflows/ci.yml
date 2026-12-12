@@ -32,6 +32,16 @@ jobs:
             g++ -std=c++17 -I firmware/Painel "$f" -o /tmp/teste-host
             /tmp/teste-host
           done
+      # O simulador compila os headers reais do firmware, que incluem
+      # ArduinoJson.h. Baixa a mesma versão usada na placa (7.4.3) do índice
+      # oficial de bibliotecas do Arduino e confere o SHA-256 antes de usar.
+      - name: ArduinoJson 7.4.3 para o simulador
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ArduinoJson-7.4.3.zip" \
+            https://downloads.arduino.cc/libraries/github.com/bblanchon/ArduinoJson-7.4.3.zip
+          echo "cd8d2f7e4f06eb7e215beecb0de5326a82d047a994e84246572ad73ddc52746f  $RUNNER_TEMP/ArduinoJson-7.4.3.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/ArduinoJson-7.4.3.zip" -d "$RUNNER_TEMP/arduino-libs"
+          echo "ARDUINOJSON_SRC=$RUNNER_TEMP/arduino-libs/ArduinoJson-7.4.3/src" >> "$GITHUB_ENV"
       # A regressão visual compila o simulador de host com g++ e compara os
       # PNGs com as referências versionadas; falha de verdade reprova a CI.
       - name: Regressão visual da Guition
