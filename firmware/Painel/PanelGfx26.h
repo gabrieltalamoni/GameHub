@@ -70,7 +70,7 @@ static G26Map g26Probe(Sprite& spr, int bw, int bh) {
 
 static inline void g26Use(const G26Map& m) { g26M = m; g26ResetClip(); }
 
-static inline uint16_t g26C(uint32_t c) {
+static constexpr uint16_t g26C(uint32_t c) {
   return (uint16_t)((((c >> 16) & 0xF8) << 8) | (((c >> 8) & 0xFC) << 3) | ((c & 0xF8) >> 3));
 }
 static inline uint16_t g26Swap(uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); }

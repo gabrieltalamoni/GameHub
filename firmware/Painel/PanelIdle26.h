@@ -2,17 +2,25 @@
 // GameHub Guition 2.6 — telas de descanso escolhíveis pelo dono.
 //
 // Reescrita do zero aprovada em protótipo (12/12/2026): Grade modular
-// assimétrica, Noite em gradiente e a Fusão das duas. Sem logo, sem cartão
-// de clima antigo, sem blocos da faixa antiga e sem atalhos de "segure":
-// a tela inteira acorda com um toque (tratado no Painel.ino), porque o
-// toque da placa é impreciso e descanso é leitura à distância.
+// assimétrica, Noite e Fusão. Decisão do dono após a primeira OTA, ao ver
+// o fundo decorado errado na placa: "quero sem nada atrás" — fundo sólido,
+// liso e escuro, uma cor só, sem gradiente, faixas, estrelas, horizonte,
+// lua ou brilho atrás dos módulos. A diferença entre os estilos é só
+// layout e acento. Sem logo, sem cartão de clima antigo, sem blocos da
+// faixa antiga e sem atalhos de "segure": a tela inteira acorda com um
+// toque (tratado no Painel.ino), porque o toque da placa é impreciso e
+// descanso é leitura à distância.
 //
 // Dados: só campos que o Pi já publica em /api/panel. Estado desconhecido
 // ou em cache nunca vira afirmação (ver PanelIdleStyle.h). Portão/janela
 // aberto é o único alerta, em âmbar contido; somente leitura, como sempre.
-// O descanso redesenha no máximo 1 quadro por minuto (PanelDirty.h); o
-// céu da Noite/Fusão é gradiente em faixas de 4 px, ~90 estrelas fixas
-// determinísticas e dois círculos de lua — custo desprezível por quadro.
+// O descanso redesenha no máximo 1 quadro por minuto (PanelDirty.h).
+// O fundo é desenhado por g26Round, o mesmo caminho de composição dos
+// módulos (g26FillC com conversão g26C), e não por
+// cv->fillScreen: na foto do dono o fundo e o gradiente saíram amarelos
+// com listras enquanto módulos e texto estavam certos, ou seja, o caminho
+// de preenchimento grande da biblioteca divergiu do caminho g26 nesta
+// placa. Um caminho só para tudo que é cor cheia.
 
 #include "PanelIdleStyle.h"
 
@@ -22,6 +30,16 @@ static constexpr uint32_t BG = 0x05070Du, MODULE = 0x141922u, BORDER = 0x263041u
 static constexpr uint32_t TEXT = 0xF5F7FAu, DIM = 0x8B96A8u, FAINT = 0x5B6577u;
 static constexpr uint32_t COBALT = 0x1D4ED8u, COBALT_BRIGHT = 0x3B82F6u;
 static constexpr uint32_t CYAN = 0x22D3EEu, AMBER = 0xF59E0Bu;
+
+// Trava de conversão: as cores-chave no RGB565 que vai para a tela.
+// Se alguém mudar a paleta ou a conversão g26C, a compilação (firmware e
+// simulador) quebra aqui em vez de a placa mostrar outra cor.
+static_assert(g26C(BG) == 0x0021, "fundo do descanso fora do RGB565 esperado");
+static_assert(g26C(MODULE) == 0x10C4, "modulo do descanso fora do RGB565 esperado");
+static_assert(g26C(BORDER) == 0x2188, "borda do descanso fora do RGB565 esperado");
+static_assert(g26C(TEXT) == 0xF7BF, "texto do descanso fora do RGB565 esperado");
+static_assert(g26C(COBALT) == 0x1A7B, "cobalto do descanso fora do RGB565 esperado");
+static_assert(g26C(AMBER) == 0xF4E1, "ambar do descanso fora do RGB565 esperado");
 
 struct Data {
   bool hasTime = false, fresh = false;
@@ -149,44 +167,17 @@ static void moduleLabel(const String& s, int x, int y, uint32_t color = DIM) {
   g26Text(up, x, y, F26_M18, color, 420, middle_left, 2);
 }
 
-static void moduleBox(int x, int y, int w, int h, bool translucent, bool cobalt = false,
-                      bool alert = false) {
-  if (cobalt) g26Round(x, y, w, h, 18, COBALT);
-  else g26Round(x, y, w, h, 18, MODULE, translucent ? 218 : 255);
-  g26Stroke(x, y, w, h, 18, alert ? 2 : 1, alert ? AMBER : BORDER, translucent ? 220 : 255);
+static void moduleBox(int x, int y, int w, int h, bool cobalt = false,
+                      bool alert = false, bool accent = false) {
+  g26Round(x, y, w, h, 18, cobalt ? COBALT : MODULE);
+  g26Stroke(x, y, w, h, 18, alert ? 2 : 1,
+            alert ? AMBER : accent ? COBALT_BRIGHT : BORDER);
 }
 
-// Céu da Noite/Fusão: gradiente em faixas, estrelas fixas, lua e horizonte.
-static void drawSky(bool moon = true) {
-  for (int y = 0; y < H; y += 2) {
-    float t = (float)y / H;
-    uint32_t top = 0x0A0F24u, mid = 0x120E2Eu, low = 0x190F38u;
-    auto mixc = [](uint32_t a, uint32_t b, float k) {
-      int r = (int)(((a >> 16) & 255) + (((b >> 16) & 255) - (int)((a >> 16) & 255)) * k);
-      int g = (int)(((a >> 8) & 255) + (((b >> 8) & 255) - (int)((a >> 8) & 255)) * k);
-      int bl = (int)((a & 255) + ((b & 255) - (int)(a & 255)) * k);
-      return (uint32_t)((r << 16) | (g << 8) | bl);
-    };
-    g26Fill(0, y, W, 2, t < 0.55f ? mixc(top, mid, t / 0.55f) : mixc(mid, low, (t - 0.55f) / 0.45f));
-  }
-  uint32_t seed = 20261212u;  // determinístico: as estrelas não dançam
-  for (int i = 0; i < 110; i++) {
-    seed = seed * 1664525u + 1013904223u; int x = (seed >> 8) % W;
-    seed = seed * 1664525u + 1013904223u; int y = (seed >> 8) % 520;
-    seed = seed * 1664525u + 1013904223u; int a = 60 + (seed >> 8) % 150;
-    g26Fill(x, y, (i % 9 == 0) ? 2 : 1, (i % 9 == 0) ? 2 : 1, 0xCBD5E1u, (uint8_t)a);
-  }
-  if (moon) {
-    g26Circle(1146, 104, 44, 0xE2E8F0u);        // lua crescente
-    g26Circle(1172, 92, 40, 0x0E1230u);
-  }
-  g26Circle(640, 1960, 1480, 0x070A18u);        // horizonte curvo
-}
-
-static void drawGrid(const Data& d, bool translucent) {
+static void drawGrid(const Data& d, bool accent = false) {
   const int m = 36, gap = 16;
   // Linha 1: relógio, sala, clima.
-  moduleBox(m, 36, 560, 300, translucent);
+  moduleBox(m, 36, 560, 300, false, false, accent);
   moduleLabel(d.date, m + 32, 76);
   g26Circle(m + 428, 76, 6, d.fresh ? CYAN : FAINT);
   g26Text(d.fresh ? "online" : "offline · cache", m + 444, 76, F26_R18,
@@ -194,29 +185,29 @@ static void drawGrid(const Data& d, bool translucent) {
   g26Text(d.clock, m + 28, 196, F26_CLOCK, TEXT, 520, middle_left);
   if (d.greeting.length()) g26Text(d.greeting, m + 32, 300, F26_R20, DIM, 300, middle_left);
 
-  moduleBox(612, 36, 300, 300, translucent);
+  moduleBox(612, 36, 300, 300);
   moduleLabel(d.roomName, 644, 76);
   g26Text(d.roomTemp, 640, 168, F26_B46, TEXT, 260, middle_left);
   g26Text(d.roomDetail, 644, 232, F26_R20, DIM, 260, middle_left);
 
-  moduleBox(928, 36, 316, 300, translucent);
+  moduleBox(928, 36, 316, 300);
   moduleLabel(d.city, 960, 76);
   g26Text(d.weatherMain, 956, 168, F26_B46, TEXT, 272, middle_left);
   g26Text(d.weatherDetail, 960, 232, F26_R20, DIM, 272, middle_left);
   if (d.weatherAge.length()) g26Text(d.weatherAge, 960, 272, F26_R18, FAINT, 272, middle_left);
 
   // Linha 2: exterior, luzes (destaque cobalto), consumo.
-  moduleBox(m, 352, 300, 190, translucent);
+  moduleBox(m, 352, 300, 190);
   moduleLabel(d.outsideName, m + 32, 388);
   g26Text(d.outsideTemp, m + 28, 462, F26_B46, TEXT, 260, middle_left);
   g26Text("exterior", m + 32, 510, F26_R20, DIM, 260, middle_left);
 
-  moduleBox(352, 352, 300, 190, translucent, d.lightsLit);
+  moduleBox(352, 352, 300, 190, d.lightsLit);
   moduleLabel("Luzes", 384, 388, d.lightsLit ? 0xBFDBFEu : DIM);
   g26Text(d.lightsTitle, 380, 462, F26_B46, TEXT, 260, middle_left);
   g26Text(d.lightsDetail, 384, 510, F26_R20, d.lightsLit ? 0xBFDBFEu : DIM, 260, middle_left);
 
-  moduleBox(668, 352, 576, 190, translucent);
+  moduleBox(668, 352, 576, 190);
   moduleLabel("Consumo", 700, 388);
   g26Text(d.powerMain, 696, 462, F26_B46, TEXT, 340, middle_left);
   g26Text("agora", 1040, 462, F26_R20, DIM, 120, middle_left);
@@ -224,24 +215,23 @@ static void drawGrid(const Data& d, bool translucent) {
 
   // Linha 3: casa, equipamentos, convite ao toque.
   bool alert = d.house == panelidle::House::Open;
-  moduleBox(m, 558, 430, 206, translucent, false, alert);
+  moduleBox(m, 558, 430, 206, false, alert);
   moduleLabel("Casa", m + 32, 594, alert ? AMBER : DIM);
   g26Text(d.houseTitle, m + 28, 668, F26_B46, alert ? AMBER : TEXT, 390, middle_left);
   g26Text(d.houseDetail, m + 32, 720, F26_R20, DIM, 390, middle_left);
 
-  moduleBox(482, 558, 430, 206, translucent);
+  moduleBox(482, 558, 430, 206);
   moduleLabel("Equipamentos", 514, 594);
   g26Text(d.equipTitle, 510, 668, F26_B46, TEXT, 390, middle_left);
   if (d.equipDetail.length()) g26Text(d.equipDetail, 514, 720, F26_R20, DIM, 390, middle_left);
 
-  g26Stroke(928, 558, 316, 206, 18, 1, BORDER, translucent ? 220 : 255);
+  g26Stroke(928, 558, 316, 206, 18, 1, BORDER);
   g26Text("toque em", 1086, 632, F26_R20, DIM, 280, middle_center);
   g26Text("qualquer lugar", 1086, 664, F26_R20, DIM, 280, middle_center);
   g26Text("para acordar", 1086, 696, F26_R20, DIM, 280, middle_center);
 }
 
 static void drawNight(const Data& d) {
-  drawSky();
   moduleLabel(d.date, 72, 92, 0xA5B4FCu);
   if (!d.fresh) g26Text("offline · dados em cache", 72, 124, F26_R18, AMBER, 420, middle_left);
   g26Text(d.clock, 64, 268, F26_CLOCK, TEXT, 700, middle_left);
@@ -251,10 +241,10 @@ static void drawNight(const Data& d) {
   if (d.greeting.length()) g26Text(d.greeting, 72, 448, F26_R20, DIM, 300, middle_left);
 
   const int bx = 48, by = 556, bw = 1184, bh = 176;
-  g26Round(bx, by, bw, bh, 20, 0x0A0E1Eu, 205);
-  g26Stroke(bx, by, bw, bh, 20, 1, 0x2A3358u, 220);
+  g26Round(bx, by, bw, bh, 20, MODULE);
+  g26Stroke(bx, by, bw, bh, 20, 1, BORDER);
   const int gx[4] = {84, 392, 668, 944};
-  for (int i = 1; i < 4; i++) g26Fill(gx[i] - 28, by + 28, 1, bh - 56, 0x2A3358u, 180);
+  for (int i = 1; i < 4; i++) g26Fill(gx[i] - 28, by + 28, 1, bh - 56, BORDER);
   auto group = [&](int i, const String& name, const String& main, const String& sub,
                    const String& sub2, bool alert = false) {
     moduleLabel(name, gx[i], by + 36, alert ? AMBER : 0xA5B4FCu);
@@ -278,17 +268,16 @@ static void drawNight(const Data& d) {
 static void drawIdleClock26(panelidle::Style style) {
   g26ResetClip();
   idle26::Data d = idle26::gather();
+  g26Round(0, 0, W, H, 0, idle26::BG);  // fundo liso, sem nada atrás
   switch (style) {
     case panelidle::Style::Night:
       idle26::drawNight(d);
       break;
     case panelidle::Style::Fusion:
-      idle26::drawSky(false);  // sem lua: ela cairia atrás dos módulos
-      idle26::drawGrid(d, true);
+      idle26::drawGrid(d, true);  // grade com acento cobalto no relógio
       break;
     default:
-      cv->fillScreen(idle26::BG);
-      idle26::drawGrid(d, false);
+      idle26::drawGrid(d);
       break;
   }
 }
