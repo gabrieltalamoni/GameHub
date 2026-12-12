@@ -141,6 +141,7 @@ void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_ba
 
 #include "assets/GH25Icons.h"
 #include "PanelGfx26.h"
+#include "PanelFeedbackDraw.h"
 static const gh26font::Font& legacyFont(const lgfx::IFont* f,float size){
   const float px=(f==F_S?20:f==F_M?28:40)*size;
   static const struct{int px;const gh26font::Font* font;} opts[]={{16,&gh26font::r16},{18,&gh26font::r18},{20,&gh26font::r20},{28,&gh26font::r28},{40,&gh26font::r40},{46,&gh26font::b46}};
@@ -290,8 +291,15 @@ int main(int argc,char** argv){
   else if(scene=="cameras")tab=T_CAMERAS;
   else if(scene=="configuracoes")tab=T_PANEL;
   else if(scene=="descanso")idleClock=true;
+  else if(scene=="home-pendente"){}   // destaque e selo desenhados apos o render, abaixo
   else if(scene!="home"){std::cerr<<"cenario desconhecido\n";return 2;}
   render();
+  if(scene=="home-pendente"){
+    // Mesmo desenho do firmware sobre o quadro pronto: borda do toque num
+    // interruptor e selo "enviando..." no botao do comando.
+    panelfeedback::drawPressHighlight({1196,443,56,30});
+    panelfeedback::drawPendingMark({1040,674,224,109},2);
+  }
   int bad=checkGeometry(scene.c_str());
   writeBmp(out+"/"+scene+".bmp");
   // Comandos: o toque no interruptor do PS5 desconhecido não pode gerar comando.

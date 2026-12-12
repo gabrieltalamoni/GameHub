@@ -14,6 +14,7 @@
 #include "Model.h"
 #include "PanelOta.h"
 #include "PanelDirty.h"
+#include "PanelFeedback.h"
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <DNSServer.h>
@@ -420,6 +421,16 @@ static String activeConsoleJob;
 static String activeJobStatusPath = "/api/consoles/jobs/";
 static uint32_t consoleJobStarted = 0, lastConsoleJobPoll = 0;
 
+// Confirmação visual (PanelFeedback.h): destaque do botão tocado e selo de
+// comando pendente. Só a tarefa da tela mexe aqui; sendCommand() roda nela.
+static panelfeedback::Press pressMark;
+static panelfeedback::Pending pendingMark;
+static Tab pendingTab = T_HOME;              // selo só aparece na tela do comando
+static panelfeedback::Rect lastPressedRect;  // botão do toque atual
+static uint32_t lastPressedAt = 0;
+static bool pendingAwaitData = false;        // comando acabou; falta o estado seguinte
+static uint32_t pendingDataVer = 0, pendingDotsAt = 0;
+
 static void feedback(const String& message) {
   xSemaphoreTake(dataMutex, portMAX_DELAY);
   commandFeedback = message;
@@ -440,6 +451,18 @@ static bool sendCommand(const String& path, const String& body) {
   commandBusy = true;
   cmdQueue.push_back({path, body, millis()});
   xSemaphoreGive(dataMutex);
+  // Selo "enviando…" no botão tocado até o estado seguinte confirmar. Jobs
+  // longos (console/desligamento) ganham o timeout do acompanhamento deles.
+  uint32_t timeout = path == "/api/shutdown/jobs" ? 185000
+                     : path == "/api/consoles/jobs" ? 100000
+                                                    : panelfeedback::PENDING_MS;
+  panelfeedback::Rect rect = lastPressedRect;
+  if (rect.w <= 0 || millis() - lastPressedAt > 2000)
+    rect = {SCREEN_W / 2 - 110, H - 168, 220, 48};   // sem botão: selo no rodapé
+  panelfeedback::startPending(pendingMark, rect, millis(), timeout);
+  pendingTab = tab;
+  pendingAwaitData = false;
+  pendingDotsAt = millis();
   fetchNow = true;
   return true;
 }
@@ -728,6 +751,7 @@ static bool pageReady = false;
 
 #include "assets/GH25Icons.h"
 #include "PanelGfx26.h"
+#include "PanelFeedbackDraw.h"
 static G26Map frameMap, pageMap;
 
 static uint32_t lastPresentMs = 0;
@@ -739,6 +763,23 @@ static void present() {
   p.drawToBack();
   p.present(W - 1, W);
   lastPresentMs = millis() - t0;
+}
+
+// Destaque/selo sobre o quadro atual, sem redesenhar a página: desenha no
+// frame e apresenta na hora. É o que faz o toque ser percebido já no "down"
+// e o "enviando…" aparecer enquanto o próximo quadro ainda é desenhado.
+static bool feedbackOnScreen() { return !idleClock; }   // apMode é barrado por quem chama
+static void drawFeedbackOverlay() {
+  if (!feedbackOnScreen()) return;
+  if (panelfeedback::pendingVisible(pendingMark, millis()) && tab == pendingTab)
+    panelfeedback::drawPendingMark(pendingMark.rect, panelfeedback::pendingDots(pendingMark, millis()));
+  if (pressMark.active) panelfeedback::drawPressHighlight(pressMark.rect);
+}
+static void showFeedbackNow() {
+  if (!feedbackOnScreen()) return;
+  cv = &frame; W = SCREEN_W; g26Use(frameMap);
+  drawFeedbackOverlay();
+  present();
 }
 
 // Troca por "·" os caracteres que a fonte não tem e tira os invisíveis de emojis.
@@ -1996,11 +2037,13 @@ static void render25() {
                                    [](){ setUi26(true); }, F_S);
   }
   drawToast();
+  if (!apMode) drawFeedbackOverlay();   // selo pendente por cima, sem mudar a página
   present();
   dirty = false;
 }
 
 static void render() {
+  panelfeedback::clearPress(pressMark);   // quadro completo apaga o destaque do toque
   buttons.clear();
   if (tab != T_LUZES) partyDetails = false;
   g26Use(frameMap);
@@ -2070,6 +2113,7 @@ static void render() {
     });
   }
   drawToast();
+  if (!apMode) drawFeedbackOverlay();   // selo pendente por cima, sem mudar a página
   present();
   dirty = false;
 }
@@ -2335,6 +2379,16 @@ void loop() {
       touching=true; sx=ev.x; sy=ev.y; pressAt=ev.at; lastInteractionAt=millis();
       consumeTouch=idleClock;
       if(idleClock) { idleClock=false; confirmKey=""; dirty=true; }
+      else if (!apMode) {
+        // Confirmação imediata: borda no botão sob o dedo, sobre o quadro
+        // atual, sem esperar o próximo render.
+        for (auto& b : buttons)
+          if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) {
+            panelfeedback::startPress(pressMark, {b.x, b.y, b.w, b.h}, millis());
+            showFeedbackNow();
+            break;
+          }
+      }
     } else {
       touching = false;
       lastInteractionAt=millis();
@@ -2342,7 +2396,18 @@ void loop() {
       uint32_t held = ev.at - pressAt;
       if(consumeTouch) { consumeTouch=false; } else if (held >= 15 && held <= 4000 && millis() > 2500) {
         for (auto& b : buttons)
-          if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) { tapX = sx - b.ox; tapY = sy; b.fn(); dirty = true; break; }
+          if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) {
+            tapX = sx - b.ox; tapY = sy;
+            lastPressedRect = {b.x, b.y, b.w, b.h}; lastPressedAt = millis();
+            Tab before = tab;
+            b.fn(); dirty = true;
+            // Se o toque virou comando, o selo aparece já, enquanto o quadro
+            // seguinte ainda é desenhado. Navegação não ganha selo.
+            if (!apMode && tab == before && panelfeedback::pendingVisible(pendingMark, millis()) &&
+                pendingTab == tab)
+              showFeedbackNow();
+            break;
+          }
       }
     }
   }
@@ -2355,7 +2420,33 @@ void loop() {
   message = commandFeedback;
   commandFeedback = "";
   xSemaphoreGive(dataMutex);
-  if (message.length()) toast(message);
+  if (message.length()) {
+    // Retorno final encerra o selo; avisos durante a operação (job iniciado,
+    // toque repetido barrado) mantêm, pois o comando continua em andamento.
+    if (!commandBusy) panelfeedback::finishPending(pendingMark);
+    toast(message);
+  }
+  // Selo pendente: encerra quando o estado seguinte do Pi chega depois do
+  // fim do comando; sem confirmação, expira no timeout e volta ao normal.
+  if (pendingMark.active) {
+    if (panelfeedback::pendingExpired(pendingMark, millis())) {
+      panelfeedback::finishPending(pendingMark);
+      toast("Comando sem confirmação. Confira o aparelho antes de repetir.");
+    } else if (!commandBusy && !pendingAwaitData) {
+      pendingAwaitData = true; pendingDataVer = dataVer;
+    } else if (pendingAwaitData && dataVer != pendingDataVer) {
+      panelfeedback::finishPending(pendingMark);
+      dirty = true;
+    } else if (!apMode && !touching && !dirty && tab == pendingTab &&
+               millis() - pendingDotsAt >= 500) {
+      pendingDotsAt = millis();
+      showFeedbackNow();   // só os pontinhos do "enviando…", sem redesenhar a página
+    }
+  }
+  if (panelfeedback::pressExpired(pressMark, millis(), touching)) {
+    panelfeedback::clearPress(pressMark);
+    dirty = true;   // quadro completo limpa a borda que ficou na tela
+  }
   static uint32_t lastConsoleTick = 0;
   // Início e Configurações só redesenham a cada segundo enquanto há comando em andamento;
   // fora disso os dados novos já pedem o quadro. Cada quadro bloqueia a leitura do toque.
