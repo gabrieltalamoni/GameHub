@@ -522,6 +522,7 @@ def api_lights_post():
         except Exception as e:
             return jsonify({**lights_out(), "message": str(e), "ok": False})
     message = "Pedido recebido pelo GameHub."
+    accepted = confirmed = None
     if data.get("tv_home_toggle"):
         tuya.home(cfg, cfg["tv_home"])
     elif data.get("tuya"):
@@ -530,28 +531,46 @@ def api_lights_post():
         tuya.refresh(cfg, force=True)
         tuya.refresh_remotes(cfg)
     elif data.get("scene"):
-        lights.scene(data["scene"])
+        # Cena responde "aceito" na hora; a confirmação vem no estado
+        # (pending/stale até cada luz ler de volta), sem segurar a rota no BLE.
+        result = lights.scene_async(data["scene"])
+        if result is None:
+            return jsonify({**lights_out(), "ok": False, "accepted": False,
+                            "confirmed": False, "message": "Cena desconhecida."})
+        accepted, confirmed = result["accepted"], result["confirmed"]
     else:
         pick = lambda keys: {k: data[k] for k in keys if k in data} or None
         dev = data.get("dev", "all")
         if dev in ("cob", "ceiling") and ("on" in data or "bri" in data):
+            # Rede local responde rápido: mantém a confirmação síncrona.
+            lights.note_command()
             status = getattr(lights, dev)(**pick(("on", "bri")))
-            confirmed = status.get("ok") and all(status.get(key) == data[key] for key in ("on", "bri") if key in data)
-            return jsonify({**lights_out(), "ok": bool(confirmed),
+            confirmed = bool(status.get("ok") and not status.get("stale")
+                             and all(status.get(key) == data[key]
+                                     for key in ("on", "bri") if key in data))
+            return jsonify({**lights_out(), "ok": confirmed, "accepted": True,
+                            "confirmed": confirmed,
                             "message": "Confirmado pelo controlador." if confirmed else "Sem confirmação do controlador."})
         if dev == "partylight":
             message = "Pedido recebido. Veja o retorno das barras no grupo."
+            lights.note_command()
             lights.party(cfg=cfg, **(pick(("on", "bri", "color", "pattern", "speed",
                                           "rear", "sound", "auracast", "refresh")) or {}))
+            accepted, confirmed = True, False
         else:
             if dev == "all" and "on" in data:
                 pc.queue(pc.rgb_cmd(on=data["on"]))
-            lights.apply(pick(("on", "bri")) if dev in ("all", "cob") else None,
-                         pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
-                         pick(("on", "bri")) if dev in ("all", "ceiling") else None,
-                         ws_dev=data.get("ws_id"),
-                         party_set=pick(("on", "bri", "color", "pattern")) if dev == "all" else None)
-    return jsonify({**lights_out(), "message": message})
+            result = lights.apply_async(
+                pick(("on", "bri")) if dev in ("all", "cob") else None,
+                pick(("on", "bri", "color")) if dev in ("all", "ws") else None,
+                pick(("on", "bri")) if dev in ("all", "ceiling") else None,
+                ws_dev=data.get("ws_id"),
+                party_set=pick(("on", "bri", "color", "pattern")) if dev == "all" else None)
+            accepted, confirmed = result["accepted"], result["confirmed"]
+    out = {**lights_out(), "message": message}
+    if accepted is not None:
+        out.update(ok=bool(accepted), accepted=bool(accepted), confirmed=bool(confirmed))
+    return jsonify(out)
 
 
 # ---------------------------------------------------------------------------
@@ -736,7 +755,8 @@ def api_system_health():
     response = jsonify({**system_control.status(),
                         **server_health.collect(integrations, backup_mod.status()),
                         "command_token_enabled": command_token.enabled(),
-                        "events_version": events_mod.version()})
+                        "events_version": events_mod.version(),
+                        "lights_telemetry": lights.telemetry()})
     response.headers["Cache-Control"] = "no-store"
     return response
 

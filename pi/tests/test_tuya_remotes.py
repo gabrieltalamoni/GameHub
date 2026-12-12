@@ -251,7 +251,9 @@ class RemoteTests(unittest.TestCase):
             result = namespace['api_lights_post']()
             self.assertIn('remote_result', result)
         lights.apply.assert_not_called()
+        lights.apply_async.assert_not_called()
         lights.scene.assert_not_called()
+        lights.scene_async.assert_not_called()
 
 
 if __name__ == '__main__':

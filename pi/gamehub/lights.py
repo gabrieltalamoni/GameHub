@@ -540,6 +540,100 @@ def apply(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=No
 on_scene = None      # o app.py liga aqui o que mais muda junto com a cena (LEDs do PC)
 
 
+# ---------------------------------------------------------------------------
+#  Comandos em segundo plano com coalescência: a rota responde "aceito" na
+#  hora e só o último valor de uma rajada (bri/on/color) vai ao dispositivo.
+# ---------------------------------------------------------------------------
+
+def _flush(key):
+    q = _queues[key]
+    while True:
+        with q["lock"]:
+            settings, q["pending"] = q["pending"], None
+            if settings is None:
+                q["running"] = False
+                q["timer"] = None
+                return
+        try:
+            q["fn"](settings)
+        except Exception:
+            log.exception("luz %s: comando em segundo plano", key)
+
+
+def submit(key, fn, settings, st=None):
+    """Aceita um comando sem bloquear: agrupa rajadas por COALESCE_WINDOW e,
+    se já há um em andamento, substitui o pendente ainda não enviado pelo
+    valor mais novo. Retorna o aceite (confirmed=False até ler de volta)."""
+    note_command()
+    if st is not None:
+        _apply_optimistic(key, st, settings)
+    q = _queues.setdefault(key, {"pending": None, "running": False,
+                                 "timer": None, "lock": threading.Lock(), "fn": fn})
+    with q["lock"]:
+        q["fn"] = fn
+        q["pending"] = {**(q["pending"] or {}), **settings}
+        if not q["running"] and q["timer"] is None:
+            q["running"] = True
+            q["timer"] = threading.Timer(COALESCE_WINDOW, _flush, args=(key,))
+            q["timer"].daemon = True
+            q["timer"].start()
+    return {"accepted": True, "confirmed": False}
+
+
+def submit_magic(dev, settings):
+    return submit(dev, lambda s: _magic(
+        dev, "cob_ip" if dev == "cob" else "ceiling_ip",
+        _cob_lock if dev == "cob" else _ceiling_lock,
+        "Fita da mesa" if dev == "cob" else "LED do teto", **s),
+        settings, st=state[dev])
+
+
+def submit_ws(settings, dev=None):
+    devs = _ws_devices()
+    target = next((d for d in devs if d["id"] == dev), devs[0]) if devs else None
+    if target is None:
+        return {"accepted": False, "confirmed": False}
+    return submit("ws:" + target["id"],
+                  lambda s: ws(dev=target["id"], **s),
+                  settings, st=_ws_state(target["id"]))
+
+
+def apply_async(cob_set=None, ws_set=None, ceiling_set=None, ws_dev=None, party_set=None):
+    """Versão aceito-rápido de apply(): cada luz na sua fila, em paralelo."""
+    accepted = False
+    if cob_set:
+        accepted = submit_magic("cob", cob_set)["accepted"] or accepted
+    if ceiling_set:
+        accepted = submit_magic("ceiling", ceiling_set)["accepted"] or accepted
+    if ws_set:
+        accepted = submit_ws(ws_set, dev=ws_dev)["accepted"] or accepted
+    if party_set:
+        party(**party_set)   # já é assíncrono por dentro (control_async)
+        accepted = True
+    return {"accepted": accepted, "confirmed": False}
+
+
+def scene_async(name):
+    """Cena sem bloquear a rota. None se a cena não existe."""
+    s = SCENES.get(name)
+    if not s:
+        return None
+    if on_scene:
+        try:
+            on_scene(name)
+        except Exception as e:
+            log.warning("cena %s: %s", name, e)
+    accepted = False
+    if s.get("cob"):
+        accepted = submit_magic("cob", s["cob"])["accepted"] or accepted
+    if s.get("ceiling"):
+        accepted = submit_magic("ceiling", s["ceiling"])["accepted"] or accepted
+    if s.get("ws"):
+        for d in _ws_devices():
+            accepted = submit_ws(s["ws"], dev=d["id"])["accepted"] or accepted
+    return {"accepted": accepted, "confirmed": False}
+
+
 def party(on=None, bri=None, color=None, pattern=None, speed=None, rear=None,
           sound=None, auracast=None, refresh=False, cfg=None):
     """Controle do grupo de PartyLight; preserva o contrato da Guition."""
@@ -616,14 +710,14 @@ def loop(get_cfg, get_playing, get_rest_hour):
             playing = get_playing()
             if _cfg.get("auto_play") and playing and not was_playing:
                 log.info("luzes: começou a jogar → cena %s", _cfg.get("play_scene"))
-                scene(_cfg.get("play_scene", "jogar"))
+                scene_async(_cfg.get("play_scene", "jogar"))
             was_playing = playing
             hour = get_rest_hour()
             today = time.strftime("%Y-%m-%d")
             if _cfg.get("auto_off") and hour is not None and time.localtime().tm_hour == hour and off_day != today:
                 off_day = today
                 log.info("luzes: horário de descanso → apagar")
-                scene("apagar")
+                scene_async("apagar")
             if time.time() - last_poll > 60 and _poll_due():
                 last_poll = time.time()
                 cob(poll=True)
