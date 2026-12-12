@@ -835,3 +835,7 @@ escala 0,776 e que a menor fração legítima 1/67), sem tolerância na
 comparação e sem regravar referência. Validação: regressão visual com
 42 imagens idênticas no compilador local e também com FMA forçado.
 Sem push nesta etapa; o dono importa o bundle e faz o push da correção.
+
+## Bluetooth Manager 2.0 — branch de desenvolvimento em 09/12/2026
+
+Base f1b03aa. Coordenação por identidade física, fila com notificação entre loops, três modos, métricas e diagnóstico em Servidor. Configuração, comparativo simulado, limitações elétricas, procedimento de instalação e retorno em [BLUETOOTH-MANAGER.md](BLUETOOTH-MANAGER.md). Publicação na branch feature/bluetooth-manager-v2. A instalação e os testes com equipamentos aguardam autorização e verificação da alimentação.

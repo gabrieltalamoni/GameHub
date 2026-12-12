@@ -212,6 +212,13 @@ def adapters(root="/sys/class/bluetooth"):
 
 def pick_adapter(cfg, found=None):
     """Adaptador do Stick: o configurado, ou o primeiro que não seja o Realtek."""
+    if found is None and ble_radio.configured():
+        try:
+            radios=ble_radio.inventory()
+            hint=pick_adapter(cfg,{n:v["vendor"] for n,v in radios.items()})
+            return ble_radio.resolve("jbl",hint,radios)[1]
+        except ConnectionError:
+            return ""
     found = adapters() if found is None else found
     wanted = str(cfg.get("partylight_adapter", "")).strip()
     if wanted:
@@ -232,22 +239,54 @@ _idle = None
 _protocol = None
 _client_adapter = None
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="partylight-actions")
-_pending_lock = threading.Lock()
+_pending_lock = threading.RLock()
 _pending = 0
 
 
-def _submit(fn, *args):
-    global _pending
+_jobs = []
+_draining = False
+
+
+def _submit(fn, *args, replace="", barrier=False, priority=ble_radio.NORMAL):
+    """Ordena intenções JBL antes de montar uma transação de protocolo."""
+    global _pending,_draining
     with _pending_lock:
-        _pending += 1
-    def run():
-        global _pending
+        for job in list(_jobs):
+            if job["replace"] and (barrier or job["replace"]==replace):
+                _jobs.remove(job)
+                _pending-=1
+        if len(_jobs)>=32:
+            state.update(err="Fila JBL cheia",ok=False)
+            return
+        _jobs.append(dict(fn=fn,args=args,replace=replace,priority=priority,at=time.monotonic()))
+        _pending+=1
+        if not _draining:
+            _draining=True
+            _executor.submit(_drain_jobs)
+
+
+def _drain_jobs():
+    global _pending,_draining
+    while True:
+        with _pending_lock:
+            if not _jobs:
+                _draining=False
+                state["busy"]=False
+                return
+            now=time.monotonic()
+            job=min(_jobs,key=lambda j:(max(0,j["priority"]-int((now-j["at"])/ble_radio.AGING_SECONDS)),j["at"]))
+            _jobs.remove(job)
         try:
-            return fn(*args)
+            if now-job["at"]>=90:
+                state.update(ok=False,err="Prazo de fila JBL excedido")
+            else:
+                job["fn"](*job["args"])
+        except Exception:
+            log.exception("Falha na operação JBL")
+            state.update(ok=False,err="Resultado JBL não confirmado")
         finally:
             with _pending_lock:
-                _pending -= 1
-    return _executor.submit(run)
+                _pending-=1
 
 
 def _run(coro, timeout=90):
@@ -269,6 +308,7 @@ async def _drop():
     client, _client = _client, None
     _protocol, _client_adapter = None, None
     state["connected"] = False
+    ble_radio.forget_session("jbl")
     if client is not None:
         try:
             await client.disconnect()
@@ -276,9 +316,10 @@ async def _drop():
             pass
 
 
-async def _idle_drop():
+async def _idle_drop(adapter):
     await asyncio.sleep(KEEP_SECONDS)
-    await _drop()
+    async with ble_radio.turn(adapter,device="jbl",operation="liberar sessão",priority=ble_radio.BACKGROUND):
+        await _drop()
     log.info("PartyLight: conexão liberada")
 
 
@@ -304,9 +345,12 @@ async def _discover(adapter, preferred=""):
 async def _connect_target(adapter, device, ident, read_info=True):
     global _client, _protocol, _client_adapter
     from bleak import BleakClient
-    client = BleakClient(device, timeout=15, adapter=adapter)
+    closing_client = lambda client: ble_radio.record("jbl","queda") if client is _client else None
+    client = BleakClient(device, timeout=15, adapter=adapter, disconnected_callback=closing_client)
     try:
+        started=time.monotonic()
         await client.connect()
+        ble_radio.record("jbl","conexão",seconds=time.monotonic()-started)
         proto = Protocol()
         await client.start_notify(NOTIFY_UUID, proto.notify)
         await asyncio.sleep(SETTLE_SECONDS)
@@ -353,8 +397,11 @@ async def _connect(adapter, preferred="", allowed=()):
 
 
 async def _power_all(look, adapter, preferred="", allowed=(), expected=0):
-    async with ble_radio.turn(adapter):
-        return await _power_all_owned(look, adapter, preferred, allowed, expected)
+    async with ble_radio.turn(adapter,device="jbl",operation="energia do grupo",priority=ble_radio.POWER,barrier=True) as adapter:
+        result=await _power_all_owned(look, adapter, preferred, allowed, expected)
+        if not result:
+            ble_radio.mark_partial()
+        return result
 
 
 async def _power_all_owned(look, adapter, preferred="", allowed=(), expected=0):
@@ -396,12 +443,15 @@ async def _power_all_owned(look, adapter, preferred="", allowed=(), expected=0):
         frames = look_frames(direct)
         seen = set()
         for device, ident in candidates:
-            result = {"id": ident["id"], "address": ident["address"], "ok": False, "verified": None}
+            result = {"id": ident["id"], "address": ident["address"], "ok": False, "verified": None,
+                      "requested_on":look["on"], "attempted_frames":0, "acked_frames":0, "physical":None}
             serial = ""
             duplicate = False
             # Uma barra que estoura o tempo não pode ficar acesa enquanto as
             # outras apagam: tentar de novo, sozinha, antes de desistir.
             for attempt in range(3):
+                result["attempts"]=attempt+1
+                if attempt: ble_radio.record("jbl","retentativa")
                 try:
                     client = await _connect_target(adapter, device, ident, read_info=False)
                     # O endereço BLE rotaciona a cada liga/desliga. Confirmar a
@@ -422,7 +472,9 @@ async def _power_all_owned(look, adapter, preferred="", allowed=(), expected=0):
                         await _drop()
                         break
                     for frame in frames:
+                        result["attempted_frames"]+=1
                         await _protocol.request(client, frame)
+                        result["acked_frames"]+=1
                         await asyncio.sleep(0.15)
                     result["ok"] = True
                     if serial:
@@ -480,7 +532,7 @@ async def _power_all_owned(look, adapter, preferred="", allowed=(), expected=0):
 
 
 async def _apply(look, adapter, preferred="", allowed=()):
-    async with ble_radio.turn(adapter):
+    async with ble_radio.turn(adapter,device="jbl",operation="ajuste",priority=ble_radio.MANUAL) as adapter:
         return await _apply_owned(look, adapter, preferred, allowed)
 
 
@@ -519,16 +571,17 @@ async def _apply_owned(look, adapter, preferred="", allowed=()):
         await _drop()
         raise
     finally:
-        if list(adapters()) == [adapter]:
+        if not ble_radio.performance_allowed(adapter) or not ble_radio.hold_session(_drop):
             await _drop()
         else:
-            _idle = asyncio.get_running_loop().create_task(_idle_drop())
+            _idle = asyncio.get_running_loop().create_task(_idle_drop(adapter))
 
 
 def apply_look(cfg, look, label, tries=3):
     """Aplica um visual no Stick (bloqueia; chame numa thread). Nunca levanta erro."""
     if cfg.get("partylight") is False:
         return state
+    state["requested"]={k:v for k,v in look.items() if k!="_changed"}
     adapter = pick_adapter(cfg)
     state.update(configured=bool(adapter), adapter=adapter)
     if not adapter:
@@ -567,7 +620,9 @@ def apply_look(cfg, look, label, tries=3):
                 except Exception as e:
                     last = e
                     log.warning("PartyLight tentativa %d: %s", attempt + 1, e or type(e).__name__)
-                    time.sleep(1)
+                    if power_off or power_on:
+                        break  # o grupo já faz retentativas por serial
+                    time.sleep(2**attempt)
             state.update(ok=False, observed={}, verified=None, err="PartyLight não respondeu ou recusou o comando Bluetooth")
             log.warning("PartyLight: %s", last)
         finally:
@@ -582,7 +637,7 @@ def apply_scene(cfg, name, tries=3):
 
 
 def scene_async(cfg, name):
-    _submit(apply_scene, cfg, name)
+    _submit(apply_scene, cfg, name, barrier=True,priority=ble_radio.POWER if name=="apagar" else ble_radio.NORMAL)
 
 
 def control_look(on=None, rgb=None, bri=None, pattern=None, speed=None, rear=None,
@@ -619,12 +674,14 @@ def control_async(cfg, **kw):
             if current["on"]:
                 current["_changed"].discard("on")
         apply_look(cfg, current, "controle")
-    _submit(work)
+    fields=tuple(sorted(k for k,v in kw.items() if v is not None))
+    _submit(work,replace=fields if "on" not in fields else "",barrier="on" in fields,
+            priority=ble_radio.POWER if fields==("on",) or kw.get("on") is False else ble_radio.MANUAL)
     return look
 
 
 async def _inspect(adapter, preferred):
-    async with ble_radio.turn(adapter):
+    async with ble_radio.turn(adapter,device="jbl",operation="consulta",priority=ble_radio.BACKGROUND) as adapter:
         return await _inspect_owned(adapter, preferred)
 
 
@@ -650,10 +707,10 @@ async def _inspect_owned(adapter, preferred):
             if obs.get(k) is not None and (k != "pattern" or state["on"]):
                 state[k] = obs[k]
     finally:
-        if list(adapters()) == [adapter]:
+        if not ble_radio.performance_allowed(adapter) or not ble_radio.hold_session(_drop):
             await _drop()
         else:
-            _idle = asyncio.get_running_loop().create_task(_idle_drop())
+            _idle = asyncio.get_running_loop().create_task(_idle_drop(adapter))
 
 
 def refresh_async(cfg):
@@ -673,7 +730,7 @@ def refresh_async(cfg):
                 log.warning("PartyLight consulta: %s", e or type(e).__name__)
             finally:
                 state["busy"] = False
-    _submit(work)
+    _submit(work, replace="consulta",priority=ble_radio.BACKGROUND)
 
 
 def status():
