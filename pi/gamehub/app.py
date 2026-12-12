@@ -766,7 +766,8 @@ def api_system_health():
                     for pf, p in state.get("profiles", {}).items()]
     health = server_health.collect(integrations, backup_mod.status())
     ble_radio.observe_power(health.get("power_flags"))
-    response = jsonify({**system_control.status(),
+    response = jsonify({"server_version": "2.7.0", "bluetooth_version": "2.0",
+                        **system_control.status(),
                         **health,
                         "command_token_enabled": command_token.enabled(),
                         "events_version": events_mod.version(),

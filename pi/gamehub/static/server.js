@@ -13,6 +13,7 @@ async function drawServer() {
     const energy = flags == null ? "Sem leitura" : flags & 1 ? "Tensão baixa agora" :
       flags & 65536 ? "Normal agora · houve tensão baixa desde o boot" : "Normal";
     const fields = [
+      ["GameHub", h.server_version || "Versão anterior"],
       ["Tempo ligado", h.uptime == null ? "Sem leitura" : Math.floor(h.uptime / 3600) + " h " + Math.floor(h.uptime / 60) % 60 + " min"],
       ["Temperatura", h.temperature == null ? "Sem leitura" : h.temperature.toLocaleString("pt-BR") + " °C"],
       ["Memória disponível", h.ram_available == null || !h.ram_total ? "Sem leitura" : gib(h.ram_available) + " de " + gib(h.ram_total)],

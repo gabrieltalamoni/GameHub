@@ -380,3 +380,48 @@ body.tv .tab { padding: 1.4em 1.6em 1em; overflow: hidden; }
 .camera-frame img:not([src]) { visibility:hidden; }
 .camera-frame { margin-inline:auto; }
 #cameras .network-heading .btn { width:auto; min-width:150px; flex:none; }
+
+/* Persona mantém a navegação por toque no celular e a TV em tela cheia. */
+body:not(.tv) {
+  --bg:#05070d; --panel:#141922; --panel2:#222b39; --accent:#d90429;
+  --text:#f5f7fa; --dim:#afb9c9; --r:5px;
+}
+body:not(.tv) .card { outline:1px solid #2b3444; }
+body:not(.tv) :is(h1,h2,h3), #tabs nav button, #tabs::before {
+  font-family:"Arial Narrow","Roboto Condensed",system-ui,sans-serif;
+  font-style:italic; font-weight:800; letter-spacing:.035em;
+}
+#tabs { background:#c90427; color:white; }
+#tabs nav button {
+  color:white; text-transform:uppercase; border:0; font-size:1rem;
+  min-height:48px; padding:.85em 1em;
+}
+#tabs nav button.on { background:#f5f7fa; color:#b00322; clip-path:polygon(0 0,96% 0,100% 100%,4% 100%); }
+#tabs nav button:hover:not(.on) { background:#99021d; }
+#tabs nav button:focus-visible { outline:3px solid #22d3ee; outline-offset:-4px; }
+@media (min-width:1050px) {
+  body:not(.tv) #tabs { position:absolute; inset:0 auto 0 0; width:12rem; display:flex; flex-direction:column; }
+  #tabs::before { content:"GAMEHUB"; display:block; font-size:1.35rem; letter-spacing:.12em; padding:1em; }
+  #tabs nav { flex-direction:column; overflow:auto; padding:0 .5em .75em; gap:2px; scrollbar-width:thin; }
+  #tabs nav button { text-align:left; min-height:42px; flex:none; padding:.65em 1em; font-size:.92rem; }
+  body:not(.tv) main { left:12rem; top:0; }
+  body:not(.tv) footer { left:12rem; }
+}
+@media (max-width:1049px) {
+  body:not(.tv) main { top:3.5rem; }
+  #tabs nav button { height:3.5rem; }
+}
+
+#servidor .card { padding:1.25rem; margin-bottom:1rem; }
+#servidor h3 { margin:0 0 1rem; font-size:1.25rem; }
+#servidor dl { display:grid; grid-template-columns:minmax(7rem,1fr) 2fr; gap:.75rem 1rem; }
+#servidor dt { color:var(--dim); }
+#servidor dd { margin:0; overflow-wrap:anywhere; }
+#server-bluetooth { background:var(--bg); padding:1rem; line-height:1.65; overflow-wrap:anywhere; font:inherit; }
+#servidor .btn { width:auto; display:inline-block; color:white; text-decoration:none; margin:.25rem .5rem .25rem 0; }
+#server-reboot { background:transparent; border:1px solid var(--err); }
+#servidor .btn:disabled { opacity:.55; }
+@media (max-width:620px) {
+  #servidor dl { display:block; }
+  #servidor dd { margin:.2rem 0 .85rem; }
+}
