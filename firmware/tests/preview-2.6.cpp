@@ -109,6 +109,12 @@ struct Canvas {
     for(int py=0;py<h;py++)for(int px=0;px<w;px++){uint16_t v=data[py*w+px];if(swapBytes)v=sw(v);
       int X=x+px,Y=y+py;if(X>=0&&X<cw&&Y>=0&&Y<ch)fb[(size_t)Y*cw+X]=v;}
   }
+  void setPivot(int,int){}
+  void pushRotateZoom(Canvas* dst,float cx,float cy,float,float zx,float zy){
+    for(int py=0;py<ch;py++)for(int px=0;px<cw;px++){
+      int X=(int)(cx+(px-cw/2)*zx),Y=(int)(cy+(py-ch/2)*zy);
+      if(X>=0&&X<dst->cw&&Y>=0&&Y<dst->ch)dst->fb[(size_t)Y*dst->cw+X]=fb[(size_t)py*cw+px];}
+  }
   void pushSprite(Canvas* dst,int x,int y){
     for(int py=0;py<ch;py++)for(int px=0;px<cw;px++){int X=x+px,Y=y+py;if(X>=0&&X<dst->cw&&Y>=0&&Y<dst->ch)dst->fb[(size_t)Y*dst->cw+X]=fb[(size_t)py*cw+px];}
   }
@@ -181,7 +187,7 @@ static constexpr uint32_t C_BG=0x090B0Cu,C_PANEL=0x1C1E20u,C_PANEL2=0x2A2C2Fu,C_
   C_OPEN=0x7FE3D0u,C_ALERT=0xFF5D5Du,C_GOLD=0xFFCC00u,C_ORANGE=0xFF9A3Cu;
 static const int PAD=24,TOP_H=76;
 static const uint32_t IDLE_CLOCK_MS=900000;
-bool idleClock=false;uint32_t lastInteractionAt=0;int idleStyleSim=0;
+bool idleClock=false;uint32_t lastInteractionAt=0;int idleStyleSim=0;bool personaSim=false;
 uint32_t mix(uint32_t a,uint32_t,float){return a;}
 void bigNum(const String& s,int x,int y,const lgfx::IFont* f,uint32_t c,bool=false){text(s,x,y,f,c);}
 void card(int x,int y,int w,int h,const char* label=nullptr,uint32_t border=C_LINE){
@@ -228,10 +234,18 @@ static size_t g26FreeMemBytes(){return 24u*1024u*1024u;}
 #include "PanelLights26.h"
 #include "PanelHome26.h"
 #include "PanelScenes26.h"
+static panellights::Callbacks lightCallbacks();
+static const LightItem* findLight(const String& id);
+static int lightPage=0;static String lightDetailId;
+static String pfName(const String& pf){return pf=="ps5"?"PlayStation 5":pf=="xbox"?"Xbox":pf;}
+static uint32_t pfColor(const String&){return 0x22D3EEu;}
+#include "PanelPersona.h"
 
 
 // Grade de luzes no simulador: mesmos callbacks do firmware, sem rede.
-static int lightPage=0;static String lightDetailId;
+static const LightItem* findLight(const String& id){
+  for(auto& it:D.lights)if(it.id==id)return &it;return nullptr;
+}
 static panellights::Callbacks simLightCallbacks(){
   panellights::Callbacks cb;
   cb.onToggle=[](const LightItem& it){
@@ -247,6 +261,7 @@ static panellights::Callbacks simLightCallbacks(){
   cb.onEffects=[](){};
   return cb;
 }
+static panellights::Callbacks lightCallbacks(){return simLightCallbacks();}
 static void drawLightsSim(){
   buttons.clear();cv=&frame;W=SCREEN_W;
   cv->fillScreen(G6_BG);
@@ -286,7 +301,23 @@ static int checkGeometry(const char* name){
 static void render(){
   updateDoorIndicator();
   buttons.clear();g26Use(frameMap);
-  if(idleClock){drawIdleClock26(panelidle::normalize(idleStyleSim));paneloffline::drawBadge26(offlineTracker,millis());return;}
+  persona::uiStyle=personaSim?1:0;persona::idleStyle=idleStyleSim;
+  persona::persist=[](){idleStyleSim=persona::idleStyle;};
+  persona::previewIdle=[](){idleClock=true;dirty=true;};
+  persona::backTo25=[](){};
+  persona::drawLegacyScaled=[](){
+    pageCanvas.fillScreen(G6_BG);cv=&pageCanvas;W=PAGE_W;g26Use(pageMap);size_t first=buttons.size();
+    if(tab==T_CAMERAS)drawCameras();else if(tab==T_PANEL)drawPanelControl();
+    cv=&frame;W=SCREEN_W;g26Use(frameMap);
+    const float scale=936.0f/PAGE_W;pageCanvas.setPivot(PAGE_W/2,H/2);
+    pageCanvas.pushRotateZoom(&frame,768,84+H*scale/2,0,scale,scale);
+    for(size_t i=first;i<buttons.size();i++){buttons[i].x=300+(int)(buttons[i].x*scale);buttons[i].y=84+(int)(buttons[i].y*scale);buttons[i].w=max(24,(int)(buttons[i].w*scale));buttons[i].h=max(24,(int)(buttons[i].h*scale));buttons[i].ox=300;}
+  };
+  if(idleClock){
+    if(panelidle::normalize(idleStyleSim)==panelidle::Style::Persona)persona::idle();
+    else drawIdleClock26(panelidle::normalize(idleStyleSim));
+    paneloffline::drawBadge26(offlineTracker,millis());return;}
+  if(personaSim){persona::render();paneloffline::drawBadge26(offlineTracker,millis());return;}
   cv->fillScreen(G6_BG);
   bool full=tab==T_HOME||tab==T_CASA_MENU||tab==T_EQUIP_MENU;
   if(!D.ok){g26Text("Conectando ao Raspberry Pi...",670,H/2,F26_R28,G6_DIM,1100,middle_center);}
@@ -342,7 +373,7 @@ static void baseData(){
   lightPage=0;lightDetailId="";
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
-  tab=T_HOME;idleClock=false;idleStyleSim=0;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
+  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
 }
 
 int main(int argc,char** argv){
@@ -435,6 +466,23 @@ int main(int argc,char** argv){
     panelcustom::select(customEdit,2);panelcustom::cycleKind(customEdit,1);  // consumo -> energia hoje, nao salvo
   }
   else if(scene=="iluminacao-7")tab=T_LUZES;
+  else if(scene.rfind("persona-",0)==0){
+    personaSim=true;
+    if(scene=="persona-home")tab=T_HOME;
+    else if(scene=="persona-intensidade"){tab=T_HOME;panelpersona::intensityTouch(persona::intensity,1,70,millis());}
+    else if(scene=="persona-luzes")tab=T_LUZES;
+    else if(scene=="persona-detalhe"){tab=T_LUZES;lightDetailId="ws";}
+    else if(scene=="persona-casa"){tab=T_CASA;D.doors[1].open=true;}
+    else if(scene=="persona-cameras")tab=T_CAMERAS;
+    else if(scene=="persona-jogos"){tab=T_JOGOS;Game g;g.title="Elden Ring";g.pf="ps5";g.sub="Explorando";D.playing={g};D.recent={g};}
+    else if(scene=="persona-configuracoes")tab=T_PANEL;
+    else if(scene=="persona-descanso"){idleClock=true;idleStyleSim=3;}
+    else if(scene=="persona-offline"){tab=T_HOME;D.gotAt=millis()-7*60000;netOk=false;eventsHealthy=false;eventsAliveAt=eventsLastOkAt=D.gotAt;
+      paneloffline::noteSuccess(offlineTracker,D.gotAt);
+      paneloffline::observe(offlineTracker,millis()-60000,true,1);
+      paneloffline::observe(offlineTracker,millis(),true,2);}
+    else {std::cerr<<"cenario persona desconhecido\n";return 2;}
+  }
   else if(scene!="home"){std::cerr<<"cenario desconhecido\n";return 2;}
   if(scene=="iluminacao-7")drawLightsSim();else render();
   if(scene=="home-pendente"){
@@ -540,15 +588,35 @@ int main(int argc,char** argv){
     if(!sent.empty()){std::cerr<<"descanso gerou comando\n";bad++;}
   }
   if(scene=="configuracoes"){
-    // Seletor do descanso: tres blocos grandes + Ver descanso, sem o
+    // Seletor do descanso: quatro blocos grandes + Ver descanso, sem o
     // botao antigo de relogio sombreando o toque na faixa inferior.
     int selector=0;for(auto& b:buttons)if(b.y==724&&b.h==60)selector++;
-    if(selector!=4){std::cerr<<"seletor do descanso deveria ter 4 blocos, tem "<<selector<<"\n";bad++;}
-    for(auto& b:buttons)if(b.x==98+292&&b.y==724)b.fn();  // Descanso: Noite
+    if(selector!=5){std::cerr<<"seletor do descanso deveria ter 5 blocos, tem "<<selector<<"\n";bad++;}
+    for(auto& b:buttons)if(b.x==98+234&&b.y==724)b.fn();  // Descanso: Noite
     if(idleStyleSim!=1){std::cerr<<"seletor nao trocou para Noite\n";bad++;}
     render();
-    for(auto& b:buttons)if(b.x==98+3*292&&b.y==724)b.fn();  // Ver descanso
+    for(auto& b:buttons)if(b.x==98+4*234&&b.y==724)b.fn();  // Ver descanso
     if(!idleClock){std::cerr<<"Ver descanso nao entrou no descanso\n";bad++;}
+  }
+  if(scene.rfind("persona-",0)==0&&scene!="persona-descanso"){
+    int nav=0;for(auto& b:buttons)if(b.w==216&&b.h==54)nav++;
+    if(nav!=12){std::cerr<<"lateral Persona deveria ter 12 destinos, tem "<<nav<<"\n";bad++;}
+  }
+  if(scene=="persona-home"){
+    sent.clear();
+    for(auto& b:buttons)if(b.x==856&&b.y==714)b.fn();
+    if(!sent.empty()){std::cerr<<"Persona desligar tudo enviou com um toque\n";bad++;}
+    for(auto& b:buttons)if(b.x==856&&b.y==714)b.fn();
+    if(sent.size()!=1||sent[0].path!="/api/shutdown/jobs"){std::cerr<<"Persona desligar tudo nao confirmou\n";bad++;}
+  }
+  if(scene=="persona-intensidade"){
+    if(!panelpersona::intensityVisible(persona::intensity,1,millis())){std::cerr<<"intensidade nao visivel\n";bad++;}
+    if(panelpersona::fillWidth(459,70)!=321){std::cerr<<"proporcao intensidade errada\n";bad++;}
+  }
+  if(scene=="persona-offline"){
+    sent.clear();
+    for(auto& b:buttons)if(b.y==182&&b.h>100)b.fn();
+    if(!sent.empty()){std::cerr<<"Persona offline gerou comando\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;

@@ -28,7 +28,10 @@ SCENES = ["home", "home-apagada", "home-acesa", "home-eventos", "descanso-evento
           "casa", "equipamentos", "cameras", "configuracoes", "descanso", "descanso-noite",
           "descanso-fusao", "descanso-aberto", "descanso-offline",
           "personalizado", "personalizado-editar", "iluminacao-7", "home-offline-selo", "configuracoes-diagnostico",
-          "configuracoes-arte", "cabecalho-aberto", "cabecalho-cache"]
+          "configuracoes-arte", "cabecalho-aberto", "cabecalho-cache",
+          "persona-home", "persona-intensidade", "persona-luzes", "persona-detalhe",
+          "persona-casa", "persona-cameras", "persona-jogos", "persona-configuracoes",
+          "persona-descanso", "persona-offline"]
 
 
 def run(cmd, **kw):
