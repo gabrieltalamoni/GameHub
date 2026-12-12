@@ -724,3 +724,62 @@ power, OTA preservando slot de retorno, toque rápido virando um
 comando, luz lenta sem travar outra, falha revertendo, cache
 comandando. Só depois, exigência do token no Pi. A fonte nova segue
 importante para a causa física dos timeouts.
+
+## Persona: tipografia condensada itálica — 12/12/2026 (pronto, sem OTA)
+
+Tratamento tipográfico 3 aprovado pelo dono, só no estilo Persona:
+condensada itálica verdadeira onde é identidade, Roboto no corpo. Fonte
+Noto Sans Display Condensed ExtraBold Italic (Google, SIL OFL 1.1;
+pacote do sistema `fonts-noto-extra`, licença conferida em
+`/usr/share/doc/fonts-noto-extra/copyright` e nos metadados da fonte).
+Novo gerador complementar reproduzível
+`firmware/tools/gerar_fontes_persona.py` (não toca a regeneração Roboto
+de `gerar_recursos_26.py`) gerando `assets/GH26PersonaFonts.h` no mesmo
+formato A4/Glyph/Font, em três cortes: p25 lateral/cenas (27.231 B),
+p34 títulos (47.207 B) e p52 números grandes/intensidade (105.557 B) —
+179.995 B de flash no total, 197 glifos por corte (ASCII, Latin-1 e
+•…–—€; acentos do português e ° · % − + … presentes). A Noto não tem
+U+2212 nem setas: o menos reaproveita o hífen com o avanço do + e as
+setas ficam de fora (firmware mostra "·"). Dígitos com avanço fixo
+(tabular) imposto no gerador: relógio e porcentagem não dançam.
+`assets/LICENCA-NOTO.txt` criada e `assets/LICENCA-ROBOTO.txt` também
+(a citada pelo gerador Roboto não existia no repo), ambas com o texto
+OFL 1.1 padrão.
+
+Aplicação (`F26_P25/P34/P52` no caminho g26, cores travadas intactas):
+GAMEHUB e os 12 nomes da lateral em caixa alta com tracking 1
+(CONFIGURAÇÕES 177 px no limite de 184, HISTÓRICO 116 px; "LEDs"
+preserva a grafia; rótulos como literais porque o `toUpperCase` do
+Arduino só cobre ASCII), cenas em caixa alta com tracking, títulos de
+tela/seção, relógio da Home, temperatura/umidade e watts, nomes de
+luz/equipamento/sensor/porta, valores da Casa, kicker e título de
+Jogos, opções das Configurações, botão Desligar tudo, sinais −/+,
+porcentagem de intensidade, data e valores do descanso Persona e
+título/código OTA da tela offline. Corpo e status (clima, online,
+status das luzes/equipamentos/portas, alertas, notas) continuam na
+Roboto; o relógio gigante do descanso segue na Roboto 190 (um corte
+condensado desse tamanho custaria flash demais para 12 glifos).
+Alvos de toque, layout, fundo liso, intensidade ~4 s voltando ao
+vazado, power minimalista, retorno otimista/coalescência, eventos,
+offline/cache, descansos Grade/Noite/Fusão/Persona, seletor reversível,
+portões somente leitura, visual atual e 2.5 preservados; token fora do
+Git e exigência no Pi continua desligada (nada foi tocado no Pi/placa).
+
+Validação automática: novo `firmware/tests/test_persona_fonts.cpp`
+(presença de glifos, dígitos tabulares, menos alinhado com +, largura
+da lateral/cenas/relógio/100%) e os demais testes de host passando
+(15/15 arquivos; `test_panel_home_v2.cpp` segue fora neste Linux,
+pré-existente). Simulador 2.6: mudaram só as 14 cenas Persona;
+referências regravadas só nelas e regressão visual final com 42
+imagens idênticas (as 28 do visual atual/descansos não mudaram).
+Compilação arduino-cli 1.6.0/core esp32:esp32 3.3.12, FQBN do §7:
+2.586.274 bytes (82%) da partição de 3 MB e 80.760 bytes (24%) de RAM
+global, sem avisos novos. Binário fora do Git em
+`~/workspace/gamehub/build-guition-persona-tipografia/Painel.ino.bin`
+(2.586.544 bytes), SHA-256
+`b98bedf3c93031d846f0cdded53fc26dc49437e84e40b44d0a36d6349c9c1812`,
+MD5 `c0dac2de8804affc184b129f9ecf4543`. Sem push e sem OTA. Pendente
+do dono: aprovar as prévias, OTA com código da tela preservando o slot
+de retorno e confirmar fisicamente lateral (CONFIGURAÇÕES), relógio,
+porcentagem de intensidade e legibilidade; só depois, exigência do
+token no Pi.
