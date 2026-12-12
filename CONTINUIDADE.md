@@ -661,3 +661,25 @@ dois toques, intensidade e offline sem comando; regressão visual com 38
 imagens idênticas, referências novas só das cenas Persona e do seletor de
 descanso com quatro estilos. Compilação e hash do binário registrados no
 relatório da rodada; OTA de validação depende de código da tela do dono.
+
+## Servidor: comando de luz rápido e último estado conhecido — 12/12/2026 (pronto, NÃO publicado no Pi)
+
+Após o relato de "enviando" longo e "sem leitura dessa luz", o lado servidor
+(`pi/gamehub/lights.py` + rota em `app.py`) mudou sem tocar firmware:
+falha passageira mantém o último estado lido com `ok=True` e campos novos
+`stale`/`fails`/`pending`/`at` (também em `lights_list`); só vira sem
+leitura após 3 falhas seguidas ou cache de 10 min; nunca leu continua
+`ok=False`. BLE WS2811: 2 tentativas (antes 3), timeout de conexão 8 s
+(4 s com leitura recente; antes 20 s), reply 2 s, teto síncrono 30 s
+(antes 40 s). `POST /api/lights` para `ws`/`all`/cena responde na hora
+`accepted=true`/`confirmed=false` com estado otimista `pending/stale` até
+confirmar ou reverter; `cob`/`ceiling` diretos mantêm confirmação síncrona
+(`stale` não conta como confirmado); cena desconhecida retorna `ok=false`.
+Rajadas para a mesma luz coalescem em 350 ms (só o último valor vai ao
+dispositivo). Poll de 60 s cede 20 s após comando e não enfileira atrás de
+comando. Telemetria agregada de duração/resultado em
+`/api/system/health` (`lights_telemetry`) e log com duração do comando.
+Validação: novo `pi/tests/test_lights_fast.py` (17 testes com mocks);
+suíte do Pi local 292 testes, 26 erros pré-existentes de dependência
+ausente neste ambiente (flask/ps5/xbox), igual à base. Publicação no Pi
+pendente de integração, com backup/rollback dos dois arquivos.
