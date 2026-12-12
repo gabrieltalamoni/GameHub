@@ -52,35 +52,35 @@ EV_ICON = {"window": "🪟", "gate": "🚪", "motion": "🚶"}
 
 STYLE = """
 * { font-family: 'Segoe UI', 'Segoe UI Emoji'; font-size: 10.5pt; color: #eceff4; }
-QMainWindow, #root { background: #0c1020; }
-#nav { background: #0a0d18; border: 0; padding: 10px 6px; outline: 0; }
-#nav::item { padding: 11px 14px; border-radius: 10px; color: #8b93a7; margin: 2px 0; }
-#nav::item:selected { background: #1b2340; color: #ffffff; }
-#nav::item:hover:!selected { background: #141a2e; }
+QMainWindow, #root { background: #05070d; }
+#nav { background: #c90427; border: 0; padding: 10px 6px; outline: 0; }
+#nav::item { padding: 10px 14px; border-radius: 2px; color: white; font-weight: 800; font-style: italic; margin: 2px 0; }
+#nav::item:selected { background: #f5f7fa; color: #b00322; }
+#nav::item:hover:!selected { background: #99021d; }
 QScrollArea, #page { background: transparent; border: 0; }
-.card, QFrame[card="1"] { background: #151b2c; border: 1px solid #222a40; border-radius: 14px; }
-QLabel[h="1"] { font-size: 19pt; font-weight: 600; }
-QLabel[label="1"] { color: #8b93a7; font-size: 8.5pt; font-weight: 600; letter-spacing: 1.5px; }
-QLabel[dim="1"] { color: #8b93a7; }
+.card, QFrame[card="1"] { background: #141922; border: 1px solid #2b3444; border-radius: 5px; }
+QLabel[h="1"] { font-size: 20pt; font-weight: 800; font-style: italic; }
+QLabel[label="1"] { color: #afb9c9; font-size: 8.5pt; font-weight: 600; letter-spacing: 1.5px; }
+QLabel[dim="1"] { color: #afb9c9; }
 QLabel[big="1"] { font-size: 24pt; font-weight: 500; }
-QPushButton { background: #1b2238; border: 1px solid #262f4a; border-radius: 10px; padding: 9px 14px; }
+QPushButton { background: #222b39; border: 1px solid #364151; border-radius: 5px; padding: 9px 14px; }
 QPushButton:hover { background: #222b47; }
 QPushButton:pressed { background: #2a3456; }
-QPushButton[on="1"] { border: 2px solid #3b82f6; background: #1d2a4a; }
+QPushButton[on="1"] { border: 2px solid #d90429; background: #461523; }
 QPushButton#allon { background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #ffcf7a, stop:1 #ff9a3c); color: #2a1600; font-weight: 700; border: 0; padding: 14px; }
 QPushButton#alloff { font-weight: 700; padding: 14px; }
-QLineEdit { background: #0c1020; border: 1px solid #2a3350; border-radius: 8px; padding: 8px; }
-QSlider::groove:horizontal { height: 6px; background: #222a40; border-radius: 3px; }
+QLineEdit { background: #05070d; border: 1px solid #2a3350; border-radius: 8px; padding: 8px; }
+QSlider::groove:horizontal { height: 6px; background: #2b3444; border-radius: 3px; }
 QSlider::sub-page:horizontal { background: #ffb45a; border-radius: 3px; }
 QSlider::handle:horizontal { background: #ffffff; width: 16px; margin: -6px 0; border-radius: 8px; }
-QProgressBar { background: #222a40; border: 0; border-radius: 4px; height: 8px; text-align: center; }
+QProgressBar { background: #2b3444; border: 0; border-radius: 4px; height: 8px; text-align: center; }
 QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ffb347, stop:1 #ffd36b); border-radius: 4px; }
 QCheckBox::indicator { width: 18px; height: 18px; }
-QMenu { background: #151b2c; border: 1px solid #262f4a; padding: 6px; }
+QMenu { background: #141922; border: 1px solid #364151; padding: 6px; }
 QMenu::item { padding: 7px 22px; border-radius: 6px; }
 QMenu::item:selected { background: #222b47; }
 QMenu::item:disabled { color: #ffd36b; }
-QToolTip { background: #151b2c; color: #eceff4; border: 1px solid #262f4a; }
+QToolTip { background: #141922; color: #eceff4; border: 1px solid #364151; }
 """
 
 
@@ -382,7 +382,7 @@ class Pill(QPushButton):
         self.setCheckable(True)
         self.setChecked(bool(on))
         self.setFixedWidth(110)
-        self.setStyleSheet("QPushButton{background:#222a40;border-radius:14px;padding:6px}"
+        self.setStyleSheet("QPushButton{background:#2b3444;border-radius:14px;padding:6px}"
                            "QPushButton:checked{background:#2e9e66;color:white;font-weight:600}")
         self.clicked.connect(lambda: cb(self.isChecked()))
 
@@ -422,19 +422,20 @@ class Main(QMainWindow):
         self.nav = QListWidget()
         self.nav.setObjectName("nav")
         self.nav.setFixedWidth(190)
-        for t in ("🏠  Casa", "💡  Luzes", "📺  TV", "🎮  Jogos", "⚙️  Ajustes"):
+        for t in ("CASA", "LUZES", "TV", "JOGOS", "AJUSTES"):
             QListWidgetItem(t, self.nav)
-        QListWidgetItem("🕹️  Consoles", self.nav)
-        QListWidgetItem("⏻  Cenas", self.nav)
-        QListWidgetItem("🌡️  Histórico", self.nav)
+        QListWidgetItem("CONSOLES", self.nav)
+        QListWidgetItem("CENAS", self.nav)
+        QListWidgetItem("HISTÓRICO", self.nav)
         side = QVBoxLayout()
         side.setContentsMargins(0, 0, 0, 0)
-        brand = lbl("<b style='font-size:15pt'>GameHub</b>")
+        brand = lbl("<b style='font-size:16pt'><i>GAMEHUB</i></b>")
         brand.setContentsMargins(18, 16, 0, 6)
         self.status = lbl("Procurando o Pi...", dim=True, wrap=True)
         self.status.setContentsMargins(18, 0, 10, 14)
         sw = QWidget()
-        sw.setStyleSheet("background:#0a0d18")
+        sw.setObjectName("sidebar")
+        sw.setStyleSheet("#sidebar {background:#c90427} #sidebar QLabel {color:white}")
         sv = QVBoxLayout(sw)
         sv.setContentsMargins(0, 0, 0, 0)
         sv.addWidget(brand)
@@ -459,7 +460,7 @@ class Main(QMainWindow):
         body.setSizeConstraint(QLayout.SetMinAndMaxSize)
         self.stack.addWidget(w)
         self.pages["temperatures"] = body
-        QListWidgetItem("🖥️  Telas", self.nav)
+        QListWidgetItem("TELAS", self.nav)
         w, body = page("Telas do PC")
         body.setSizeConstraint(QLayout.SetMinAndMaxSize)
         self.stack.addWidget(w)
@@ -554,7 +555,7 @@ class Main(QMainWindow):
     def cover(self, url, size=56):
         w = QLabel()
         w.setFixedSize(size, size)
-        w.setStyleSheet("background:#222a40;border-radius:8px")
+        w.setStyleSheet("background:#2b3444;border-radius:8px")
         if not url:
             return w
         u = self.api.img_url(url, 160)
@@ -796,19 +797,19 @@ class Main(QMainWindow):
         f, lay = card("Clima")
         if W.get("ok"):
             lay.addWidget(lbl(f"<span style='font-size:26pt'>{W['now']['icon']} {num(W['now']['temp'])}°</span>"
-                              f"<br><span style='color:#8b93a7'>{W['now']['text']} · {W['city']}</span>"))
+                              f"<br><span style='color:#afb9c9'>{W['now']['text']} · {W['city']}</span>"))
             days = QHBoxLayout()
             for i, dd in enumerate(W.get("days", [])[:3]):
                 name = ("Hoje", "Amanhã")[i] if i < 2 else "Depois"
-                days.addWidget(lbl(f"<span style='color:#8b93a7'>{name}</span><br>{dd['icon']} <b>{round(dd['max'])}°</b>"
-                                   f" <span style='color:#8b93a7'>{round(dd['min'])}°</span>"
+                days.addWidget(lbl(f"<span style='color:#afb9c9'>{name}</span><br>{dd['icon']} <b>{round(dd['max'])}°</b>"
+                                   f" <span style='color:#afb9c9'>{round(dd['min'])}°</span>"
                                    + (f"<br><span style='color:#7fb8ff'>💧 {dd['rain']}%</span>" if dd.get("rain") else "")))
             lay.addLayout(days)
         for x in [x for x in H if x["kind"] == "temp"]:
-            lay.addWidget(lbl(f"<span style='color:#8b93a7'>{x['name']}</span><br>"
+            lay.addWidget(lbl(f"<span style='color:#afb9c9'>{x['name']}</span><br>"
                               f"<span style='font-size:20pt;color:#ffb45a'>{num(x['temp'])}°C</span>"
-                              f"  <span style='color:#8b93a7'>💧 {x.get('hum', '')}%</span><br>"
-                              f"<span style='color:#8b93a7'>↓ {num(x['min'])}° às {hhmm(x['min_at'])}   "
+                              f"  <span style='color:#afb9c9'>💧 {x.get('hum', '')}%</span><br>"
+                              f"<span style='color:#afb9c9'>↓ {num(x['min'])}° às {hhmm(x['min_at'])}   "
                               f"↑ {num(x['max'])}° às {hhmm(x['max_at'])}</span>"))
         lay.addStretch()
         grid.addWidget(f, 0, 0)
@@ -818,7 +819,7 @@ class Main(QMainWindow):
             alert = x["kind"] == "gate" and x["open"] and x.get("since") and time.time() - x["since"] > 600
             state = ("Aberta" if x["kind"] == "window" else "Aberto") if x["open"] else \
                     ("Fechada" if x["kind"] == "window" else "Fechado")
-            color = "#ff8d8d" if alert else "#7fe3d0" if x["open"] else "#8b93a7"
+            color = "#ff8d8d" if alert else "#7fe3d0" if x["open"] else "#afb9c9"
             extra = ago(x.get("since")) if x["open"] else (f"última abertura {hhmm(x['last_open'])}" if x.get("last_open") else "")
             lay.addWidget(lbl(f"{EV_ICON.get(x['kind'], '')} <b>{x['name']}</b>  "
                               f"<span style='color:{color}'>{state}</span> <span style='color:#5b6378'>{extra}</span>"))
@@ -828,11 +829,11 @@ class Main(QMainWindow):
         f, lay = card("Escada e luzes")
         for x in [x for x in H if x["kind"] == "motion"]:
             lay.addWidget(lbl(f"🚶 <b style='font-size:15pt'>{ago(x.get('last_seen')).capitalize() or 'Sem registro'}</b>"
-                              f"<br><span style='color:#8b93a7'>{x['name']}: última pessoa às {hhmm(x.get('last_seen'))}"
+                              f"<br><span style='color:#afb9c9'>{x['name']}: última pessoa às {hhmm(x.get('last_seen'))}"
                               f" · {len(x.get('today') or [])} hoje</span>"))
         on = self.S.get("lights_on", [])
         lay.addWidget(lbl("<br>" + ("<br>".join(f"<span style='color:rgb({l['rgb'] or '150,160,180'})'>●</span> {l['name']}"
-                                               for l in on) or "<span style='color:#8b93a7'>Tudo apagado</span>")))
+                                               for l in on) or "<span style='color:#afb9c9'>Tudo apagado</span>")))
         lay.addStretch()
         grid.addWidget(f, 0, 2)
 
@@ -842,8 +843,8 @@ class Main(QMainWindow):
             tot = sum(x["w"] for x in plugs if x["online"])
             kwh = sum(x.get("kwh", 0) for x in plugs)
             tar = self.S.get("tarifa") or 0
-            lay.addWidget(lbl(f"<span style='font-size:22pt;color:#ffd36b'>{round(tot)} W</span> <span style='color:#8b93a7'>agora</span>"
-                              f"    <span style='font-size:22pt;color:#ffd36b'>{num(kwh, 2)}</span> <span style='color:#8b93a7'>kWh hoje"
+            lay.addWidget(lbl(f"<span style='font-size:22pt;color:#ffd36b'>{round(tot)} W</span> <span style='color:#afb9c9'>agora</span>"
+                              f"    <span style='font-size:22pt;color:#ffd36b'>{num(kwh, 2)}</span> <span style='color:#afb9c9'>kWh hoje"
                               + (f" · R$ {num(kwh * tar, 2)}" if tar else "") + "</span>"))
             top = max([50] + [x["w"] for x in plugs])
             for x in plugs:
@@ -860,7 +861,7 @@ class Main(QMainWindow):
                 v.setFixedWidth(90)
                 v.setAlignment(Qt.AlignRight)
                 row.addWidget(v)
-                k = lbl(f"<span style='color:#8b93a7'>{num(x.get('kwh', 0), 2)} kWh</span>")
+                k = lbl(f"<span style='color:#afb9c9'>{num(x.get('kwh', 0), 2)} kWh</span>")
                 k.setFixedWidth(80)
                 k.setAlignment(Qt.AlignRight)
                 row.addWidget(k)
@@ -869,7 +870,7 @@ class Main(QMainWindow):
 
         f, lay = card("Linha do tempo")
         for e in E[:8]:
-            lay.addWidget(lbl(f"<span style='color:#8b93a7'>{hhmm(e['t'])}</span>  {EV_ICON.get(e['icon'], '•')} {e['text']}"))
+            lay.addWidget(lbl(f"<span style='color:#afb9c9'>{hhmm(e['t'])}</span>  {EV_ICON.get(e['icon'], '•')} {e['text']}"))
         if not E:
             lay.addWidget(lbl("Nada nas últimas 24 h", dim=True))
         lay.addStretch()
@@ -914,7 +915,7 @@ class Main(QMainWindow):
             top = QHBoxLayout()
             status = (f"Acesa · {d.get('bri', 0)}%" if d.get("on") else "Apagada") if d.get("ok") else \
                      f"<span style='color:#ff8d8d'>{d.get('err') or 'Conectando...'}</span>"
-            top.addWidget(lbl(f"<b>{name}</b><br><span style='color:#8b93a7'>{sub} · {status}</span>"))
+            top.addWidget(lbl(f"<b>{name}</b><br><span style='color:#afb9c9'>{sub} · {status}</span>"))
             top.addStretch()
             top.addWidget(Pill(d.get("on"), lambda on, dv=dev: self.run(lambda: self.api.lights(dev=dv, on=on))))
             lay.addLayout(top)
@@ -949,7 +950,7 @@ class Main(QMainWindow):
                     r = QHBoxLayout()
                     extra = f" · ⚡ {round(x['meter']['w'])} W" if x.get("meter") else ""
                     name = f"{g['name']} <span style='color:#5b6378'>· {x['name']}</span>" if g else x["name"]
-                    r.addWidget(lbl(f"{name}<span style='color:#8b93a7'>{extra}</span>"))
+                    r.addWidget(lbl(f"{name}<span style='color:#afb9c9'>{extra}</span>"))
                     r.addStretch()
                     if g:
                         r.addWidget(Pill(g["on"], lambda on, i=x["id"], c=g["code"]: self.run(lambda: self.api.lights(tuya=i, code=c, on=on))))
@@ -978,7 +979,7 @@ class Main(QMainWindow):
         if feedback.get("message"):
             message = lbl(str(feedback["message"]), wrap=True)
             message.setTextFormat(Qt.PlainText)
-            message.setStyleSheet("color:#8b93a7" if feedback.get("ok") else "color:#ff8d8d")
+            message.setStyleSheet("color:#afb9c9" if feedback.get("ok") else "color:#ff8d8d")
             body.addWidget(message)
         # A falha da atualização automática também precisa aparecer após um envio anterior.
         if remotes.get("err") and remotes["err"] != feedback.get("message"):
@@ -1159,7 +1160,7 @@ class Main(QMainWindow):
                 r.addWidget(self.cover(p.get("now_img"), 72))
                 r.addWidget(lbl(f"<span style='color:{PF_COLOR.get(pf)}'>● {NAMES.get(pf, pf)}</span><br>"
                                 f"<b style='font-size:15pt'>{p['now_playing']}</b><br>"
-                                f"<span style='color:#8b93a7'>{p.get('presence') or ''}</span>", wrap=True), 1)
+                                f"<span style='color:#afb9c9'>{p.get('presence') or ''}</span>", wrap=True), 1)
                 lay.addLayout(r)
                 body.addWidget(f)
         else:
@@ -1173,7 +1174,7 @@ class Main(QMainWindow):
             mins = g.get("play_min") or 0
             hours = f" · {mins // 60} h" if mins >= 60 else (f" · {mins} min" if mins else "")
             r.addWidget(lbl(f"<b>{g['title']}</b><br><span style='color:{PF_COLOR.get(g['platform'])}'>{NAMES.get(g['platform'], '')}</span>"
-                            f"<span style='color:#8b93a7'> · {ago(g.get('last_played'))}{hours}</span>"), 1)
+                            f"<span style='color:#afb9c9'> · {ago(g.get('last_played'))}{hours}</span>"), 1)
             lay.addLayout(r)
         body.addWidget(f)
         body.addStretch()
@@ -1254,7 +1255,7 @@ class Main(QMainWindow):
 
         f, lay = card("Atalhos de teclado")
         for _, key, text in HOTKEYS:
-            lay.addWidget(lbl(f"<b>Ctrl + Alt + {key}</b>  <span style='color:#8b93a7'>{text}</span>"))
+            lay.addWidget(lbl(f"<b>Ctrl + Alt + {key}</b>  <span style='color:#afb9c9'>{text}</span>"))
         self.hk_note = lbl("", dim=True, wrap=True)
         lay.addWidget(self.hk_note)
         body.addWidget(f)
