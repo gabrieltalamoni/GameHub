@@ -144,7 +144,7 @@ static Data gather() {
   return d;
 }
 
-static void label(const String& s, int x, int y, uint32_t color = DIM) {
+static void moduleLabel(const String& s, int x, int y, uint32_t color = DIM) {
   String up = s; up.toUpperCase();
   g26Text(up, x, y, F26_M18, color, 420, middle_left, 2);
 }
@@ -187,7 +187,7 @@ static void drawGrid(const Data& d, bool translucent) {
   const int m = 36, gap = 16;
   // Linha 1: relógio, sala, clima.
   moduleBox(m, 36, 560, 300, translucent);
-  label(d.date, m + 32, 76);
+  moduleLabel(d.date, m + 32, 76);
   g26Circle(m + 428, 76, 6, d.fresh ? CYAN : FAINT);
   g26Text(d.fresh ? "online" : "offline · cache", m + 444, 76, F26_R18,
           d.fresh ? DIM : AMBER, 150, middle_left);
@@ -195,29 +195,29 @@ static void drawGrid(const Data& d, bool translucent) {
   if (d.greeting.length()) g26Text(d.greeting, m + 32, 300, F26_R20, DIM, 300, middle_left);
 
   moduleBox(612, 36, 300, 300, translucent);
-  label(d.roomName, 644, 76);
+  moduleLabel(d.roomName, 644, 76);
   g26Text(d.roomTemp, 640, 168, F26_B46, TEXT, 260, middle_left);
   g26Text(d.roomDetail, 644, 232, F26_R20, DIM, 260, middle_left);
 
   moduleBox(928, 36, 316, 300, translucent);
-  label(d.city, 960, 76);
+  moduleLabel(d.city, 960, 76);
   g26Text(d.weatherMain, 956, 168, F26_B46, TEXT, 272, middle_left);
   g26Text(d.weatherDetail, 960, 232, F26_R20, DIM, 272, middle_left);
   if (d.weatherAge.length()) g26Text(d.weatherAge, 960, 272, F26_R18, FAINT, 272, middle_left);
 
   // Linha 2: exterior, luzes (destaque cobalto), consumo.
   moduleBox(m, 352, 300, 190, translucent);
-  label(d.outsideName, m + 32, 388);
+  moduleLabel(d.outsideName, m + 32, 388);
   g26Text(d.outsideTemp, m + 28, 462, F26_B46, TEXT, 260, middle_left);
   g26Text("exterior", m + 32, 510, F26_R20, DIM, 260, middle_left);
 
   moduleBox(352, 352, 300, 190, translucent, d.lightsLit);
-  label("Luzes", 384, 388, d.lightsLit ? 0xBFDBFEu : DIM);
+  moduleLabel("Luzes", 384, 388, d.lightsLit ? 0xBFDBFEu : DIM);
   g26Text(d.lightsTitle, 380, 462, F26_B46, TEXT, 260, middle_left);
   g26Text(d.lightsDetail, 384, 510, F26_R20, d.lightsLit ? 0xBFDBFEu : DIM, 260, middle_left);
 
   moduleBox(668, 352, 576, 190, translucent);
-  label("Consumo", 700, 388);
+  moduleLabel("Consumo", 700, 388);
   g26Text(d.powerMain, 696, 462, F26_B46, TEXT, 340, middle_left);
   g26Text("agora", 1040, 462, F26_R20, DIM, 120, middle_left);
   g26Text(d.powerDetail, 700, 510, F26_R20, DIM, 520, middle_left);
@@ -225,12 +225,12 @@ static void drawGrid(const Data& d, bool translucent) {
   // Linha 3: casa, equipamentos, convite ao toque.
   bool alert = d.house == panelidle::House::Open;
   moduleBox(m, 558, 430, 206, translucent, false, alert);
-  label("Casa", m + 32, 594, alert ? AMBER : DIM);
+  moduleLabel("Casa", m + 32, 594, alert ? AMBER : DIM);
   g26Text(d.houseTitle, m + 28, 668, F26_B46, alert ? AMBER : TEXT, 390, middle_left);
   g26Text(d.houseDetail, m + 32, 720, F26_R20, DIM, 390, middle_left);
 
   moduleBox(482, 558, 430, 206, translucent);
-  label("Equipamentos", 514, 594);
+  moduleLabel("Equipamentos", 514, 594);
   g26Text(d.equipTitle, 510, 668, F26_B46, TEXT, 390, middle_left);
   if (d.equipDetail.length()) g26Text(d.equipDetail, 514, 720, F26_R20, DIM, 390, middle_left);
 
@@ -242,7 +242,7 @@ static void drawGrid(const Data& d, bool translucent) {
 
 static void drawNight(const Data& d) {
   drawSky();
-  label(d.date, 72, 92, 0xA5B4FCu);
+  moduleLabel(d.date, 72, 92, 0xA5B4FCu);
   if (!d.fresh) g26Text("offline · dados em cache", 72, 124, F26_R18, AMBER, 420, middle_left);
   g26Text(d.clock, 64, 268, F26_CLOCK, TEXT, 700, middle_left);
   g26Text(d.roomName, 72, 392, F26_R28, 0xC7D2FEu, 320, middle_left);
@@ -257,7 +257,7 @@ static void drawNight(const Data& d) {
   for (int i = 1; i < 4; i++) g26Fill(gx[i] - 28, by + 28, 1, bh - 56, 0x2A3358u, 180);
   auto group = [&](int i, const String& name, const String& main, const String& sub,
                    const String& sub2, bool alert = false) {
-    label(name, gx[i], by + 36, alert ? AMBER : 0xA5B4FCu);
+    moduleLabel(name, gx[i], by + 36, alert ? AMBER : 0xA5B4FCu);
     g26Text(main, gx[i] - 4, by + 88, F26_B30, alert ? AMBER : TEXT, 260, middle_left);
     g26Text(sub, gx[i], by + 126, F26_R18, DIM, 260, middle_left);
     if (sub2.length()) g26Text(sub2, gx[i], by + 152, F26_R18, DIM, 260, middle_left);
