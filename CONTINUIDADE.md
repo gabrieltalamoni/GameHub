@@ -617,3 +617,47 @@ com token provisionado: 2.367.030 bytes (75%) da partição de 3 MB e
 código da tela preservando o slot de retorno, confirmar que o indicador
 fica estável em Online e só então ativar a exigência do token no Pi
 (passo 6 da ordem acima).
+
+**Estilo Persona selecionável — implementado localmente, sem OTA.**
+Antes da mudança, backup completo do estado aprovado foi guardado fora do
+Git (`~/workspace/gamehub/backup-2026-12-12-antes-persona/`, zip sem
+segredos em `~/workspace/your_files/` e na pasta "GameHub — backups" do
+Drive do dono): firmware eventos v2 (app1) e descanso fundo liso (app0),
+bundle Git da branch e da master, e cópia do Pi sem segredos nomeados.
+
+O Persona entra como estilo selecionável ao lado do visual atual, com o
+visual atual como padrão após a OTA — o dono ativa em Configurações >
+"Estilo Persona" e volta em Configurações > Estilo da tela > "Atual", sem
+OTA nova; a escolha persiste na NVS (`uiStyle`, `personaNight`). Lateral
+esquerda de navegação completa com nomes enxuta (12 destinos a um toque:
+Início, Casa, Luzes, LEDs, PC, TV, Jogos, Consoles, Câmeras, Histórico,
+Desligar, Configurações), coluna diagonal vermelha, só o ativo em branco.
+Home com leitura calma, cenas em faixa única, luzes 2x2 grandes com - e +
+sem slider, equipamentos em fileira, alerta âmbar de janela/portão e
+Desligar tudo com dois toques. Intensidade: ao tocar - ou +, o bloco da
+luz preenche na proporção da porcentagem com a porcentagem grande, segura
+0,6 s após o último toque e some em 0,8 s voltando ao vazado; toque novo
+reabre na hora e nada se arrasta. Luzes com grade e detalhe (cores em
+blocos grandes), Casa e Jogos próprios no estilo, descanso Persona como
+quarta opção sem remover Grade/Noite/Fusão, vermelho Dia/Noite contida
+nas Configurações e offline/cache com comandos bloqueados. LEDs, PC, TV,
+Consoles, Câmeras, Histórico e Desligamento continuam acessíveis pela
+lateral com a página atual emoldurada e reduzida na área de conteúdo —
+redesenho próprio dessas páginas fica para rodada seguinte. Portões e
+fechaduras somente leitura, interface 2.5 intacta, eventos/long-polling,
+offline gracioso, descanso de 1 quadro/min, comando pendente e token
+provisionado fora do Git preservados; a exigência do token no Pi continua
+suspensa aguardando confirmação física. Fundo liso sem nada atrás, cores
+pelo caminho g26 dos módulos e cores-chave travadas por static_assert;
+vermelho e toque da lateral (216x54) pedem confirmação física.
+
+Validação automática: novo `test_panel_persona.cpp` (seleção/persistência,
+lateral de 12 destinos, proporção e tempos do fade) e os demais testes de
+host do firmware passando (`test_panel_home_v2.cpp` segue fora neste
+Linux, pré-existente). Simulador ganhou 10 cenários Persona (Home,
+intensidade, Luzes, detalhe, Casa, Câmeras, Jogos, Configurações,
+descanso e offline) sem sobreposição de botões, com checagens de lateral,
+dois toques, intensidade e offline sem comando; regressão visual com 38
+imagens idênticas, referências novas só das cenas Persona e do seletor de
+descanso com quatro estilos. Compilação e hash do binário registrados no
+relatório da rodada; OTA de validação depende de código da tela do dono.
