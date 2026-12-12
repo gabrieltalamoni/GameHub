@@ -579,3 +579,41 @@ novo vai junto na publicação do servidor, com backup/rollback.
    `sudo rm -f /etc/systemd/system/gamehub.service.d/command-token.conf && sudo systemctl daemon-reload && sudo systemctl restart gamehub`
    — volta ao comportamento atual (token desligado) sem tocar nos
    clientes.
+
+**Oscilação online/offline após a OTA de eventos — causa e correção.**
+O dono relatou a tela alternando offline/online com o servidor saudável:
+long-polling a cada ~10 s com 200, `/api/panel` só na reserva de 45 s,
+sem quedas de Wi-Fi nem falhas de busca. Causa confirmada no código:
+`g2Fresh()` e os demais limiares de frescor olhavam só a idade de
+`/api/panel` (<15 s); a renovação de frescor dos eventos (`aliveAt`) só
+alimentava o caminho de comando, não o indicador nem as telas. Correção:
+conceitos separados em `PanelOffline.h` — servidor vivo (painel OU
+eventos responderam há pouco, `eventsLastOkAt` inclui mudança anunciada)
+e dado atual (painel recente OU eventos provando "sem mudança",
+`eventsAliveAt`). Indicador Online/Pi OK usa servidor vivo; estado
+conhecido e comando usam dado atual; servidor vivo com dado velho mostra
+cache discreto ("Online · cache"), nunca "offline". Offline declarado só
+com Wi-Fi fora pela histerese existente ou os dois canais falhando;
+recuperação por qualquer canal limpa uma vez, sem piscar. Reserva de
+45 s, recuo em falha, descanso de 1 quadro/min, interface 2.5 (só a
+lógica de frescor, sem redesenho) e token provisionado fora do Git
+preservados. A exigência do token no Pi continua suspensa até esta
+correção ser validada na placa.
+
+Validação automática: `test_panel_events.cpp` ganhou a simulação do
+defeito (eventos a cada 10 s + painel a cada 45 s por 3 min nunca
+offline nem dado velho; mudança anunciada = vivo com cache; dois canais
+falhando declaram após o limiar; recuperação sem piscar) e os 12 testes
+de host do firmware passam (`test_panel_home_v2.cpp` segue fora neste
+Linux, pré-existente). Simulador ganhou os cenários `home-eventos` e
+`descanso-eventos` (painel de 40 s atrás, eventos saudáveis: online e
+dado atual na Home e no descanso); regressão visual com 28 imagens
+idênticas. Compilação arduino-cli/core esp32:esp32 3.3.12, FQBN do §7,
+com token provisionado: 2.367.030 bytes (75%) da partição de 3 MB e
+80.576 bytes (24%) de RAM global; binário fora do Git em
+`~/workspace/gamehub/build-guition-eventos-v2/Painel.ino.bin`, SHA-256
+`0536b6435a0e169c99f2c6be5267005a51d8cf36b212a4fb9dc340b11ef265d8`, MD5
+`a6f49f508353eb6fc0fc5f9014a38687`. Pendente do dono: OTA de correção com
+código da tela preservando o slot de retorno, confirmar que o indicador
+fica estável em Online e só então ativar a exigência do token no Pi
+(passo 6 da ordem acima).
