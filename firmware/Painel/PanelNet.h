@@ -7,6 +7,15 @@
 // depois de PanelParse.h, no mesmo ponto em que o código vivia. A E/S da
 // atualização de arte (PanelAssetUpdateIo.h) continua incluída mais abaixo,
 // como antes; aqui ficam só as declarações que ela completa.
+// Eventos por long-polling e token de comando: lógica pura em
+// PanelEvents.h; o token real, quando provisionado, vive em
+// PanelSecrets.h (fora do Git — ver PanelSecrets.example.h).
+#if __has_include("PanelSecrets.h")
+#include "PanelSecrets.h"
+#endif
+#ifndef GAMEHUB_COMMAND_TOKEN
+#define GAMEHUB_COMMAND_TOKEN ""
+#endif
 
 // ---------------------------------------------------------------------------
 //  Rede: tarefa própria (a tela nunca espera o Pi)
@@ -17,6 +26,10 @@ static std::vector<String> imgWanted;
 static std::vector<ImgBytes> imgReady;      // baixadas, esperando a tela decodificar
 static volatile bool fetchNow = true;
 static volatile bool commandBusy = false;
+// Canal de eventos (eventsTask): saúde p/ a reserva periódica e carimbo da
+// última prova de que o cache é o estado atual (frescor p/ comandar).
+static volatile bool eventsHealthy = false;
+static volatile uint32_t eventsAliveAt = 0;
 static String commandFeedback;
 static volatile int customSaveResult = 0;  // widgets: 1 salvo, 2 conflito de revisão, 3 recusado
 static String activeConsoleJob;
@@ -90,8 +103,11 @@ static void feedback(const String& message) {
 static bool sendCommand(const String& path, const String& body) {
   // Offline gracioso: estado em cache não comanda nada; o comando não é
   // guardado para depois (a casa pode ter mudado quando o Pi voltar).
+  // Frescor: /api/panel recente OU long-polling provando que nada mudou
+  // desde a última leitura (reserva de 45 s não bloqueia comando à toa).
+  uint32_t freshAt = D.gotAt > eventsAliveAt ? D.gotAt : eventsAliveAt;
   if (!paneloffline::commandsAllowed(offlineTracker, WiFi.status() == WL_CONNECTED,
-                                     netOk, D.gotAt, millis())) {
+                                     netOk, freshAt, millis())) {
     feedback(offlineTracker.cause == paneloffline::Cause::Wifi
                  ? "Sem Wi-Fi. O comando não foi guardado."
                  : "Sem conexão atual com o Pi. O comando não foi guardado.");
@@ -192,6 +208,8 @@ static bool httpPost(const String& path, const String& body) {
   http.setConnectTimeout(3000);
   if (!http.begin(piBase() + path)) { feedback("Não foi possível contatar o Pi."); return false; }
   http.addHeader("Content-Type", "application/json");
+  if (panelevents::shouldSendToken(GAMEHUB_COMMAND_TOKEN))
+    http.addHeader(panelevents::TOKEN_HEADER, GAMEHUB_COMMAND_TOKEN);
   int code = http.POST(body);
   String reply = code > 0 ? http.getString() : "";
   http.end();
@@ -366,11 +384,12 @@ static void netTask(void*) {
       lastResolve = millis();
       resolvePi();
     }
-    // 2) resumo do Pi a cada 5 s (ou logo depois de um comando)
+    // 2) resumo do Pi: na hora após comando/evento; reserva periódica de
+    // 45 s com o canal de eventos são, 5 s sem ele (comportamento de hoje).
     xSemaphoreTake(dataMutex, portMAX_DELAY);
     bool monitorFast = D.monitorState=="preview" || D.monitorState=="applying" || D.monitorState=="starting" || D.monitorState=="confirm";
     xSemaphoreGive(dataMutex);
-    if (fetchNow || millis() - lastFetch > (monitorFast ? 1000 : 5000)) {
+    if (fetchNow || millis() - lastFetch > panelevents::reserveMs(eventsHealthy, monitorFast)) {
       fetchNow = false;
       lastFetch = millis();
       String body;
@@ -408,5 +427,63 @@ static void netTask(void*) {
       continue;
     }
     delay(50);
+  }
+}
+
+// Uma espera de long-polling em socket cru, para poder abortar no meio se
+// comando ou OTA começar (prioridade deles sobre o canal de eventos).
+// Leitura livre: sem token, como todo GET.
+static panelevents::Outcome eventsWaitOnce(long since, long& version) {
+  xSemaphoreTake(dataMutex, portMAX_DELAY);
+  String ip = cfgS.piIp;
+  xSemaphoreGive(dataMutex);
+  if (!ip.length()) return panelevents::Outcome::Failed;
+  WiFiClient c;
+  if (!c.connect(ip.c_str(), 8080, 3000)) { c.stop(); return panelevents::Outcome::Failed; }
+  c.printf("GET /api/events/wait?since=%ld&timeout=%d HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
+           since, panelevents::WAIT_TIMEOUT_S, ip.c_str());
+  String resp;
+  uint32_t deadline = millis() + (panelevents::WAIT_TIMEOUT_S + 4) * 1000;
+  while ((int32_t)(millis() - deadline) < 0) {
+    if (panelOta.uploading || commandBusy) { c.stop(); return panelevents::Outcome::Aborted; }
+    while (c.available()) {
+      char ch = (char)c.read();
+      if (resp.length() < 1024) resp += ch;
+    }
+    if (!c.connected() && !c.available()) break;
+    delay(20);
+  }
+  c.stop();
+  if (!resp.startsWith("HTTP/1.1 200") && !resp.startsWith("HTTP/1.0 200"))
+    return panelevents::Outcome::Failed;   // Pi antigo (404) entra no recuo
+  bool changed = false;
+  if (!panelevents::parseWait(resp.c_str(), version, changed))
+    return panelevents::Outcome::Failed;
+  return changed ? panelevents::Outcome::Changed : panelevents::Outcome::Timeout;
+}
+
+// Canal de eventos: versão nova -> fetchNow (a netTask busca /api/panel já,
+// como após comando). Falha -> recuo crescente e reserva volta a 5 s; o
+// selo offline e o cache continuam decididos pelas buscas de /api/panel.
+static void eventsTask(void*) {
+  panelevents::Tracker tracker;
+  for (;;) {
+    xSemaphoreTake(dataMutex, portMAX_DELAY);
+    bool queued = !cmdQueue.empty();
+    xSemaphoreGive(dataMutex);
+    if (!panelevents::shouldWait(tracker, millis(), WiFi.status() == WL_CONNECTED,
+                                 panelOta.uploading, commandBusy || queued)) {
+      delay(100);
+      continue;
+    }
+    long version = tracker.seen;
+    panelevents::Outcome outcome = eventsWaitOnce(tracker.seen, version);
+    bool fetch = panelevents::onResult(tracker, outcome, version, millis());
+    eventsHealthy = tracker.healthy;
+    eventsAliveAt = tracker.aliveAt;
+    if (fetch) fetchNow = true;
+    if (outcome == panelevents::Outcome::Changed ||
+        outcome == panelevents::Outcome::Timeout)
+      delay(50);
   }
 }

@@ -33,6 +33,7 @@
 #include "PanelCustomEdit.h"
 #include "PanelLightGrid.h"
 #include "PanelOffline.h"
+#include "PanelEvents.h"
 #include "PanelIdleAlert.h"
 #include "PanelHealth.h"
 #include "PanelAssetUpdate.h"
@@ -921,6 +922,9 @@ void setup() {
   // Roda também no modo configuração: ela só espera até o Wi-Fi de casa conectar.
   xTaskCreatePinnedToCore(commandTask, "commands", 12288, nullptr, 0, nullptr, 0);
   xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 0, nullptr, 0);
+  // Eventos por long-polling: prioridade igual, mas aborta a espera se
+  // comando/OTA começar — nunca segura a fila nem a atualização.
+  xTaskCreatePinnedToCore(eventsTask, "events", 8192, nullptr, 0, nullptr, 0);
   render();
 }
 

@@ -47,3 +47,6 @@ firmware/tests/zoom-*.png
 
 # Saída de compilação por versão
 build-2.*/
+
+# Token de comando da Guition (provisionado localmente, nunca versionar)
+firmware/Painel/PanelSecrets.h
