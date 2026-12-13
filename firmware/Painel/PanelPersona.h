@@ -27,6 +27,10 @@ static int uiStyle = 0;          // 0 atual, 1 Persona (sincronizado com a NVS)
 static bool night = false;       // vermelho contido
 static int idleStyle = 0;
 static panelpersona::Intensity intensity;
+// Retorno otimista dos interruptores Tuya: estado pretendido por
+// id+code até o /api/panel confirmar (ou o prazo vencer e voltar ao real).
+struct TuyaPending { String key; bool intendedOn; uint32_t at; };
+static std::vector<TuyaPending> tuyaPendings;
 static int sceneFlash = -1;
 static uint32_t sceneFlashAt = 0;
 static std::function<void()> persist;
@@ -204,7 +208,7 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
   // (sem sobreposição); o selo volta após o sumiço se ainda pendente.
   if (alpha == 0) {
     String status = panellights::statusText(it);
-    g26Text(status, x + 24, y + 64, F26_R18,
+    g26Text(status, x + 24, y + (h < 154 ? 58 : 64), F26_R18,
             known ? (it.stale && !it.pendingPhase ? AMBER : DIM) : AMBER,
             w - 118, middle_left);
   }
@@ -309,9 +313,72 @@ inline void home() {
   baseBar();
 }
 
+// Interruptores Tuya ("Casa (Tuya)" do visual atual): blocos grandes,
+// ligado em branco com texto vermelho, desligado vazado, power minimalista.
+// Item que o Pi não publica como luz (portão/fechadura etc.) é somente
+// leitura: aparece com o estado, sem botão de comando.
+inline void tuyaSection(const panelpersona::LightsLayout& lay) {
+  if (!lay.showTuya) return;
+  label("CASA (TUYA)", 300, lay.tuyaLabelY);
+  bool current = dataCurrentNow();
+  int bw = panelpersona::tuyaBlockW(lay.tuyaCols);
+  int shown = min((int)D.tuya.size(), 8);
+  for (int i = 0; i < shown; i++) {
+    const Tuya& t = D.tuya[i];
+    int x = 300 + (i % lay.tuyaCols) * (bw + 16);
+    int y = lay.tuyaY + (i / lay.tuyaCols) * (lay.tuyaBlockH + 12);
+    int h = lay.tuyaBlockH;
+    String key = t.id + "|" + t.code;
+    bool pending = false, intended = t.on;
+    uint32_t age = 0;
+    for (const auto& p : tuyaPendings)
+      if (p.key == key) { pending = true; intended = p.intendedOn; age = millis() - p.at; }
+    bool on = panelpersona::tuyaDisplayOn(t.on, pending, intended, age);
+    bool sending = panelpersona::tuyaStillPending(t.on, pending, intended, age);
+    bool canCmd = panelpersona::tuyaCommandable(t.light);
+    block(x, y, bw, h, on ? TEXT : SURF, on ? TEXT : BORDER);
+    uint32_t nameColor = on ? RED : canCmd && current ? TEXT : DIM;
+    uint32_t subColor = on ? RED : DIM;
+    g26Text(t.name, x + 22, y + h / 2 - 14, F26_P25, nameColor, bw - 92, middle_left);
+    String status = !canCmd ? String(on ? "Ligado · somente leitura" : "Desligado · somente leitura")
+                    : sending ? String("enviando…")
+                    : !current ? String(on ? "Ligado · cache" : "Desligado · cache")
+                               : String(on ? "Ligado" : "Desligado");
+    g26Text(status, x + 22, y + h / 2 + 16, F26_R18, subColor, bw - 92, middle_left);
+    powerSymbol(x + bw - 38, y + h / 2, 16, on ? RED : canCmd ? DIM : FAINT);
+    if (!canCmd) continue;   // somente leitura: nenhum comando sai daqui
+    String id = t.id, code = t.code;
+    bool target = !on;
+    addButton(x, y, bw, h, [id, code, key, target]() {
+      if (!dataCurrentNow()) {
+        toast("Sem conexão atual com o Pi. O comando não foi guardado.");
+        return;
+      }
+      // Otimista honesto: mostra o pretendido já; se o envio for
+      // recusado, desfaz; se o Pi não confirmar, o prazo volta ao real.
+      bool replaced = false;
+      for (auto& p : tuyaPendings)
+        if (p.key == key) { p.intendedOn = target; p.at = millis(); replaced = true; }
+      if (!replaced) tuyaPendings.push_back({key, target, millis()});
+      bool sent = sendCommand("/api/lights",
+          "{\"tuya\":" + jsonStr(id) +
+          (code.length() ? ",\"code\":\"" + code + "\"" : String("")) +
+          ",\"on\":" + String(target ? "true" : "false") + "}");
+      if (!sent) {
+        tuyaPendings.erase(std::remove_if(tuyaPendings.begin(), tuyaPendings.end(),
+            [&](const TuyaPending& p) { return p.key == key; }), tuyaPendings.end());
+      }
+      dirty = true;
+    });
+  }
+}
+
 inline void lightsPage() {
   label("LUZES", 300, 42);
-  g26Text(String((int)D.lights.size()) + " luzes", 1236, 42, F26_R18, DIM, 200, middle_right);
+  String count = D.lights.size() > 8
+      ? "8 de " + String((int)D.lights.size()) + " luzes"
+      : String((int)D.lights.size()) + " luzes";
+  g26Text(count, 1236, 42, F26_R18, DIM, 260, middle_right);
   if (lightDetailId.length()) {
     if (const LightItem* it = findLight(lightDetailId)) {
       int key = 100;
@@ -354,14 +421,14 @@ inline void lightsPage() {
     }
     lightDetailId = "";
   }
+  panelpersona::LightsLayout lay =
+      panelpersona::lightsLayout((int)D.lights.size(), (int)D.tuya.size());
   for (int i = 0; i < (int)D.lights.size() && i < 8; i++) {
-    int x = 300 + (i % 3) * 316, y = 84 + (i / 3) * 170;
-    if (i == 6) { x = 300; y = 424; }
-    if (i == 7) { x = 616; y = 424; }
-    lightBlock(x, y, 300, 154, D.lights[i], i, true);
+    int x = 300 + (i % 3) * 316;
+    int y = lay.gridY + (i / 3) * (lay.rowH + lay.rowGap);
+    lightBlock(x, y, 300, lay.rowH, D.lights[i], i, true);
   }
-  if (D.lights.size() > 8)
-    g26Text("Mais luzes na tela atual de Iluminação", 300, 610, F26_R18, DIM, 700, middle_left);
+  tuyaSection(lay);
   baseBar();
 }
 
