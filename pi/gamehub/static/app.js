@@ -66,7 +66,7 @@ function show(t) {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { idle(); show(b.dataset.tab); $("#" + b.dataset.tab).scrollTop = 0; });
 
 function render() {
-  ({ servidor: drawServer, cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
+  ({ servidor: drawServer, cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, futebol: drawFutebol, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
      config: drawConfig, detail: () => {}, board: drawBoard, summary: drawSummary })[tab]();
 }
 
@@ -961,7 +961,7 @@ async function poll() {
       lastVersion = r.version;
       S = r;
       statsCache = null;
-      if (!["config", "detail", "lights", "tv", "consoles", "servidor"].includes(tab)) render();
+      if (!["config", "detail", "lights", "tv", "consoles", "servidor", "futebol"].includes(tab)) render();
       else if (TV) drawBoard();
       if (TV) checkNewAchs();
     }
