@@ -159,7 +159,7 @@ bool confirmed(const String& k){if(confirmKey==k&&millis()-confirmAt<5000){confi
 struct Action{String path,body;};
 std::vector<Action> sent;std::vector<Button> buttons;
 bool sendCommand(const String& p,const String& b){sent.push_back({p,b});return true;}
-void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_back({x,y,w,h,fn});}
+void addButton(int x,int y,int w,int h,std::function<void()> fn,int skew=0){buttons.push_back({x,y,w,h,fn,0,skew});}
 
 #include "assets/GH25Icons.h"
 #include "PanelGfx26.h"
@@ -488,7 +488,7 @@ int main(int argc,char** argv){
   else if(scene=="iluminacao-7")tab=T_LUZES;
   else if(scene.rfind("persona-",0)==0){
     personaSim=true;
-    if(scene=="persona-home")tab=T_HOME;
+    if(scene=="persona-home"||scene=="persona-toque")tab=T_HOME;
     else if(scene=="persona-intensidade"){tab=T_HOME;panelpersona::intensityTouch(persona::intensity,1,70,millis());}
     else if(scene=="persona-luzes"){tab=T_LUZES;
       // Interruptores Tuya como o Pi publica (regressão: sumiam no Persona).
@@ -553,6 +553,15 @@ int main(int argc,char** argv){
   }
   else if(scene!="home"){std::cerr<<"cenario desconhecido\n";return 2;}
   if(scene=="iluminacao-7")drawLightsSim();else render();
+  if(scene=="persona-toque"){
+    // Mesmo desenho do firmware sobre o quadro pronto: destaque de toque
+    // numa cena e selo pendente num bloco de luz, os dois seguindo o
+    // paralelogramo (skew registrado no botao), sem retangulo reto.
+    for(auto& b:buttons)if(b.x==489&&b.y==104)
+      panelfeedback::drawPressHighlight({b.x,b.y,b.w,b.h,b.skew});
+    for(auto& b:buttons)if(b.x==300&&b.y==182&&b.h>50)
+      panelfeedback::drawPendingMark({b.x,b.y,b.w,b.h,b.skew},2);
+  }
   if(scene=="home-pendente"){
     // Mesmo desenho do firmware sobre o quadro pronto: borda do toque num
     // interruptor e selo "enviando..." no botao do comando.
@@ -599,6 +608,8 @@ int main(int argc,char** argv){
     // somente leitura, sem botão.
     if(!tuyaBtn(0)||tuyaBtn(1)||!tuyaBtn(2)||!tuyaBtn(3)||!tuyaBtn(4)||!tuyaBtn(5)){
       std::cerr<<"faixa Tuya sem os botoes esperados\n";bad++;}
+    for(auto& b:buttons)if(b.x>=300&&b.y>=lay.tuyaY&&b.y<714&&b.skew!=14){
+      std::cerr<<"botao Tuya sem diagonal Persona\n";bad++;break;}
     // Toque no Botão 2 (desligado) comanda com id+code, como no visual atual.
     sent.clear();
     int bx=300+(3%lay.tuyaCols)*(bw+16),by=lay.tuyaY+(3/lay.tuyaCols)*(lay.tuyaBlockH+12);
@@ -699,6 +710,26 @@ int main(int argc,char** argv){
   if(scene.rfind("persona-",0)==0&&scene!="persona-descanso"){
     int nav=0;for(auto& b:buttons)if(b.w==216&&b.h==54)nav++;
     if(nav!=12){std::cerr<<"lateral Persona deveria ter 12 destinos, tem "<<nav<<"\n";bad++;}
+  }
+  if(scene=="persona-toque"){
+    // Todo bloco tocavel do Persona carrega a diagonal; lateral 10,
+    // cenas/equipamentos/base 14, subareas da luz proporcional (>0).
+    int semSkew=0,nav10=0,cenas14=0;
+    for(auto& b:buttons){
+      if(b.skew<=0)semSkew++;
+      if(b.w==216&&b.h==54&&b.skew==10)nav10++;
+      if(b.y==104&&b.h==62&&b.skew==14)cenas14++;
+    }
+    if(semSkew){std::cerr<<"Persona com "<<semSkew<<" botoes sem diagonal\n";bad++;}
+    if(nav10!=12||cenas14!=5){std::cerr<<"diagonal lateral/cenas errada: "<<nav10<<"/"<<cenas14<<"\n";bad++;}
+  }
+  if(scene=="persona-cameras"){
+    // Pagina legada emoldurada continua reta; so a lateral inclina.
+    int retos=0,inclinados=0;
+    for(auto& b:buttons)(b.skew?inclinados:retos)++;
+    // A pagina de Cameras nao registra botoes no simulador; o que vale e
+    // nenhum botao de conteudo inclinado (legado reto) e a lateral em 10.
+    if(inclinados!=12){std::cerr<<"legado Persona deveria ser reto fora a lateral: "<<retos<<"/"<<inclinados<<"\n";bad++;}
   }
   if(scene=="persona-home"){
     sent.clear();
