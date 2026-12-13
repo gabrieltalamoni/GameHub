@@ -892,3 +892,46 @@ e 80.776 bytes (24%) de RAM global. Binário fora do Git em
 `build-guition-persona-toque/Painel.ino.bin`, incluindo a faixa Tuya.
 Sem push e sem OTA nesta etapa; aguarda aprovação da prévia e código
 da tela.
+
+### Football Hub (13/12/2026, local, sem publicar)
+
+Módulo novo de futebol, preservando o existente. Servidor:
+`pi/gamehub/football.py` (blueprint próprio, cache
+`football_cache.json` e favoritos `football_favorites.json` no
+diretório de dados, loop adaptativo com backoff, `events.bump()` só
+quando o dado visível muda, bloco compacto `football` no
+`/api/panel`, POSTs sob o token de comando). Fontes gratuitas:
+football-data.org v4 como primária licenciada (BSA/PL/PD/BL1/SA/FL1/
+CL, calendário/resultados/classificação/artilharia), token só pela
+variável `GAMEHUB_FOOTBALL_DATA_TOKEN` no ambiente do serviço, nunca
+no Git; sem token, fallback TheSportsDB (chave pública, só
+Brasileirão e Premier League verificados) e openfootball CC0 (só
+Premier League verificada), demais ligas indisponíveis honestas.
+Placar ao vivo só via ESPN não oficial, DESLIGADO por padrão
+(`GAMEHUB_FOOTBALL_LIVE_ESPN=1` liga, rotulado "fonte não oficial";
+termos da Disney proíbem automatizar — decisão do dono). Notícias
+RSS DW Brasil filtrada + Guardian, só manchete/resumo/fonte/link.
+Favoritos locais e notificações de início/gol/fim deduplicadas e
+desligáveis. Repositórios avaliados e fora do runtime: hudl/open-data
+(StatsBomb, histórico, licença própria com atribuição), soccerdata
+(scraper pesado, Apache-2.0 no código, dados sob termos de cada
+site) e mplsoccer (visualização MIT, sem dado próprio).
+Site: aba Futebol (`static/futebol.js`, busca própria, pt-BR).
+Guition Persona: lateral de 12 intacta; bloco FUTEBOL grande na
+página Jogos abrindo subpágina própria (destaque, próximos, recentes,
+classificação resumida, aviso, fonte/idade, voltar), lógica pura em
+`PanelFootball.h`; parse do bloco `football` defensivo e correção do
+parse de `playing`/`recent`, que nunca era preenchido.
+Validação automática local: suíte do Pi com 341 testes OK (17 novos
+de futebol, HTTP simulado), testes de host do firmware verdes
+(novo `test_panel_football.cpp`, 33 checagens), regressão visual com
+44 imagens idênticas (nova `persona-futebol`, `persona-jogos`
+regravada pelo bloco de entrada) e compilação arduino-cli/core
+esp32:esp32 3.3.12 com 2.607.920 bytes (82%) da partição e 81.000
+bytes (24%) de RAM global; binário fora do Git em
+`build-guition-football/Painel.ino.bin`. Sem push, sem publicar no Pi
+e sem OTA. Pendente do dono: criar a conta gratuita no
+football-data.org e definir o token no Pi, decidir o live ESPN,
+aprovar as prévias, publicar o servidor, OTA com código da tela
+preservando o slot de retorno, favoritar os times e confirmar
+fisicamente.
