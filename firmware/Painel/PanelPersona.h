@@ -23,9 +23,14 @@ static_assert(g26C(RED_DARK) == 0x8803, "vermelho noite Persona fora do RGB565 e
 static_assert(g26C(TEXT) == 0xF7BF, "texto Persona fora do RGB565 esperado");
 static_assert(g26C(SURF) == 0x10C4, "superficie Persona fora do RGB565 esperado");
 static_assert(g26C(AMBER) == 0xF4E1, "ambar Persona fora do RGB565 esperado");
+static_assert(g26C(0x3A3D42u) == 0x39E8, "grafite Persona fora do RGB565 esperado");
+static_assert(g26C(0x23262Bu) == 0x2125, "grafite escuro Persona fora do RGB565 esperado");
+static_assert(g26C(0x9AA3AFu) == 0x9D15, "grafite texto Persona fora do RGB565 esperado");
+static_assert(g26C(0x565E68u) == 0x52ED, "grafite borda Persona fora do RGB565 esperado");
 
 static int uiStyle = 0;          // 0 atual, 1 Persona (sincronizado com a NVS)
 static bool night = false;       // vermelho contido
+static int color = 0;            // 0 vermelho (padrao), 1 neutro grafite
 static int idleStyle = 0;
 static panelpersona::Intensity intensity;
 // Retorno otimista dos interruptores Tuya: estado pretendido por
@@ -41,7 +46,16 @@ static std::function<void()> backTo25;
 static std::function<void()> drawLegacyScaled;  // páginas internas atuais na moldura
 
 inline bool active() { return panelpersona::normalizeUi(uiStyle) == panelpersona::UiStyle::Persona; }
-inline uint32_t red() { return night ? RED_DARK : RED; }
+inline panelpersona::Palette pal() {
+  return panelpersona::palette(panelpersona::normalizeColor(color), night);
+}
+inline bool neutral() {
+  return panelpersona::normalizeColor(color) == panelpersona::PersonaColor::Neutral;
+}
+inline uint32_t accent() { return pal().accent; }              // lateral, cunha, preenchimento
+inline uint32_t accentOnWhite() { return pal().accentOnWhite; }  // texto no bloco ativo branco
+inline uint32_t accentText() { return pal().accentText; }      // identidade sobre fundo escuro
+inline uint32_t accentBorder() { return pal().accentBorder; }
 
 // Paralelogramo inclinado: cada linha desloca proporcionalmente.
 inline void para(int x, int y, int w, int h, int skew, uint32_t color, uint8_t a = 255) {
@@ -71,7 +85,7 @@ inline void sidebar() {
   // Coluna diagonal: 260 px no topo, 214 px na base.
   for (int y = 0; y < H; y++) {
     int w = 260 - 46 * y / H;
-    g26Fill(0, y, w, 1, red());
+    g26Fill(0, y, w, 1, accent());
   }
   g26Text("GAMEHUB", 22, 26, F26_P25, TEXT, 200, middle_left, 2);
   bool alive = serverAliveNow();
@@ -83,7 +97,7 @@ inline void sidebar() {
     bool on = i == activeIdx;
     if (on) para(x, y, 206, 54, 10, TEXT);
     g26Text(panelpersona::NAV_LABELS_DISPLAY[i], x + 18, y + 27, F26_P25,
-            on ? RED : TEXT, 184, middle_left, 1);
+            on ? accentOnWhite() : TEXT, 184, middle_left, 1);
     Tab dest = (Tab)panelpersona::NAV_TABS[i];
     addButton(x, y, 216, 54, [dest]() {
       if (dest == T_HOME) scenePicker = false;
@@ -136,7 +150,7 @@ inline void scenes() {
     int x = 300 + i * 189, y = 104, w = 175, h = 62;
     bool flash = sceneFlash == i && millis() - sceneFlashAt < 1500;
     block(x, y, w, h, flash ? TEXT : SURF, flash ? TEXT : BORDER);
-    g26Text(names[i], x + w / 2 + 7, y + h / 2, F26_P25, flash ? RED : TEXT, w - 24, middle_center, 1);
+    g26Text(names[i], x + w / 2 + 7, y + h / 2, F26_P25, flash ? accentOnWhite() : TEXT, w - 24, middle_center, 1);
     String id = i < 4 ? ids[i] : "";
     addButton(x, y, w, h, [i, id]() {
       sceneFlash = i; sceneFlashAt = millis();
@@ -288,7 +302,7 @@ inline void baseBar() {
   bool ready = g2Ready() && D.shutdownApi && D.shutdownCanStart;
   bool asking = confirmKey == "shutdown-all" && millis() - confirmAt < 5000;
   int x = 856, y = 714, w = 380, h = 56;
-  block(x, y, w, h, asking ? RED : BG, RED);
+  block(x, y, w, h, asking ? accent() : BG, accentBorder());
   g26Text(asking ? "Toque de novo para desligar tudo" : "DESLIGAR TUDO · 2 TOQUES",
           x + w / 2 + 7, y + h / 2, F26_P25, TEXT, w - 32, middle_center, asking ? 0 : 1);
   addButton(x, y, w, h, [ready]() {
@@ -340,15 +354,15 @@ inline void tuyaSection(const panelpersona::LightsLayout& lay) {
     bool sending = panelpersona::tuyaStillPending(t.on, pending, intended, age);
     bool canCmd = panelpersona::tuyaCommandable(t.light);
     block(x, y, bw, h, on ? TEXT : SURF, on ? TEXT : BORDER);
-    uint32_t nameColor = on ? RED : canCmd && current ? TEXT : DIM;
-    uint32_t subColor = on ? RED : DIM;
+    uint32_t nameColor = on ? accentOnWhite() : canCmd && current ? TEXT : DIM;
+    uint32_t subColor = on ? accentOnWhite() : DIM;
     g26Text(t.name, x + 22, y + h / 2 - 14, F26_P25, nameColor, bw - 92, middle_left);
     String status = !canCmd ? String(on ? "Ligado · somente leitura" : "Desligado · somente leitura")
                     : sending ? String("enviando…")
                     : !current ? String(on ? "Ligado · cache" : "Desligado · cache")
                                : String(on ? "Ligado" : "Desligado");
     g26Text(status, x + 22, y + h / 2 + 16, F26_R18, subColor, bw - 92, middle_left);
-    powerSymbol(x + bw - 38, y + h / 2, 16, on ? RED : canCmd ? DIM : FAINT);
+    powerSymbol(x + bw - 38, y + h / 2, 16, on ? accentOnWhite() : canCmd ? DIM : FAINT);
     if (!canCmd) continue;   // somente leitura: nenhum comando sai daqui
     String id = t.id, code = t.code;
     bool target = !on;
@@ -515,9 +529,9 @@ inline void footballEntry() {
   std::vector<panelfootball::MatchView> live, next, recent;
   panelfootball::Pick pick = fbPick(live, next, recent);
   bool isLive = pick.kind == panelfootball::Kind::Live;
-  block(x, y, w, h, SURF, isLive ? red() : BORDER);
-  para(x, y, 16, h, BLOCK_SKEW, red());   // cunha diagonal da identidade
-  g26Text("FUTEBOL", x + 56, y + 36, F26_P34, red(), 400, middle_left, 2);
+  block(x, y, w, h, SURF, isLive ? accentBorder() : BORDER);
+  para(x, y, 16, h, BLOCK_SKEW, accent());   // cunha diagonal da identidade
+  g26Text("FUTEBOL", x + 56, y + 36, F26_P34, accentText(), 400, middle_left, 2);
   String summary, sub;
   if (pick.kind == panelfootball::Kind::None) {
     summary = D.football.present && D.football.ok
@@ -552,7 +566,7 @@ inline void footballEntry() {
 inline void footballRow(int x, int y, int w, int h, const FootballMatch& m,
                         panelfootball::Kind kind) {
   bool isLive = kind == panelfootball::Kind::Live;
-  block(x, y, w, h, SURF, isLive || m.favorite ? red() : BORDER);
+  block(x, y, w, h, SURF, isLive || m.favorite ? accentBorder() : BORDER);
   panelfootball::MatchView v = fbView(m);
   char line[160], detail[96];
   panelfootball::matchLine(v, line, sizeof(line));
@@ -562,7 +576,7 @@ inline void footballRow(int x, int y, int w, int h, const FootballMatch& m,
   // Detalhe (quando/status) primeiro: é o que não pode truncar; a liga
   // vem depois e trunca se faltar espaço.
   String sub = String(detail) + (m.league.length() ? " · " + m.league : String(""));
-  g26Text(sub, x + 20, y + h / 2 + 17, F26_R18, isLive ? red() : DIM,
+  g26Text(sub, x + 20, y + h / 2 + 17, F26_R18, isLive ? accentText() : DIM,
           w - 40, middle_left);
 }
 inline void footballEmptyColumn(int x, int y, int w) {
@@ -581,7 +595,7 @@ inline void footballPage() {
   panelfootball::Pick pick = fbPick(live, next, recent);
   bool isLive = pick.kind == panelfootball::Kind::Live;
   // Destaque grande: ao vivo > favorito próximo > próximo > recente.
-  block(300, 84, 936, 168, SURF, isLive ? red() : BORDER);
+  block(300, 84, 936, 168, SURF, isLive ? accentBorder() : BORDER);
   if (pick.kind == panelfootball::Kind::None) {
     g26Text(D.football.present && D.football.ok ? "Nenhum jogo agora"
                                                 : "Sem leitura de futebol",
@@ -603,12 +617,12 @@ inline void footballPage() {
     String when = m.start > 0 ? hhmm(m.start) : String("");
     panelfootball::detailText(v, pick.kind, nowPi(), when.c_str(),
                               detail, sizeof(detail));
-    g26Text(panelfootball::kindLabel(pick.kind), 332, 118, F26_P25, red(),
+    g26Text(panelfootball::kindLabel(pick.kind), 332, 118, F26_P25, accentText(),
             460, middle_left, 2);
     if (m.league.length())
       g26Text(m.league, 1204, 118, F26_R18, DIM, 460, middle_right);
     g26Text(line, 768, 172, F26_P52, TEXT, 880, middle_center);
-    g26Text(detail, 768, 226, F26_R20, isLive ? red() : DIM, 860, middle_center);
+    g26Text(detail, 768, 226, F26_R20, isLive ? accentText() : DIM, 860, middle_center);
   }
   // Aviso recente publicado pelo Pi, quando houver.
   int colY = 280;
@@ -653,7 +667,7 @@ inline void footballPage() {
     int n = min((int)D.football.standings.size(), 6);
     for (int i = 0; i < n && y + 16 <= rowsBottom; i++, y += 36) {
       const FootballStandingRow& r = D.football.standings[i];
-      g26Text(String(r.pos), colX[2] + 20, y, F26_P25, i == 0 ? red() : DIM,
+      g26Text(String(r.pos), colX[2] + 20, y, F26_P25, i == 0 ? accentText() : DIM,
               36, middle_left);
       g26Text(r.team, colX[2] + 58, y, F26_R18, TEXT, 116, middle_left);
       g26Text(String(r.points) + " pts · " + String(r.played) + " j",
@@ -679,7 +693,7 @@ inline void jogosPage() {
   if (live) g = D.playing[0];
   else if (!D.recent.empty()) g = D.recent[0];
   block(300, 84, 936, 240, SURF, BORDER);
-  g26Text(live ? "JOGANDO AGORA" : "ÚLTIMO JOGO", 332, 124, F26_P25, RED, 500, middle_left, 2);
+  g26Text(live ? "JOGANDO AGORA" : "ÚLTIMO JOGO", 332, 124, F26_P25, accentText(), 500, middle_left, 2);
   g26Text(g.title.length() ? g.title : String("Nenhum jogo ainda"), 332, 190, F26_P52, TEXT, 860, middle_left);
   g26Text(g.title.length() ? pfName(g.pf) + (g.sub.length() ? " · " + g.sub : String("")) : String(""),
           332, 252, F26_R20, DIM, 860, middle_left);
@@ -699,7 +713,7 @@ inline void jogosPage() {
 inline void optionBlock(int x, int y, int w, const String& text, bool on,
                         std::function<void()> fn) {
   block(x, y, w, 72, on ? TEXT : SURF, on ? TEXT : BORDER);
-  g26Text(text, x + w / 2 + 7, y + 36, F26_P25, on ? RED : TEXT, w - 28, middle_center);
+  g26Text(text, x + w / 2 + 7, y + 36, F26_P25, on ? accentOnWhite() : TEXT, w - 28, middle_center);
   addButton(x, y, w, 72, fn, BLOCK_SKEW);
 }
 inline void configPage() {
@@ -711,12 +725,18 @@ inline void configPage() {
   optionBlock(632, 124, 300, "Persona", active(), []() {
     uiStyle = 1; if (persist) persist(); dirty = true; toast("Estilo Persona");
   });
-  g26Text("Vermelho", 300, 244, F26_P34, TEXT, 500, middle_left);
-  optionBlock(300, 272, 300, "Dia", !night, []() {
-    night = false; if (persist) persist(); dirty = true;
+  g26Text("Cor do Persona", 300, 244, F26_P34, TEXT, 500, middle_left);
+  optionBlock(300, 272, 300, "Vermelho", !neutral() && !night, []() {
+    color = 0; night = false; if (persist) persist(); dirty = true;
+    toast("Persona vermelho");
   });
-  optionBlock(632, 272, 300, "Noite contida", night, []() {
-    night = true; if (persist) persist(); dirty = true;
+  optionBlock(632, 272, 300, "Vermelho noite", !neutral() && night, []() {
+    color = 0; night = true; if (persist) persist(); dirty = true;
+    toast("Persona vermelho noite");
+  });
+  optionBlock(964, 272, 272, "Neutro grafite", neutral(), []() {
+    color = 1; if (persist) persist(); dirty = true;
+    toast("Persona neutro grafite");
   });
   g26Text("Descanso", 300, 392, F26_P34, TEXT, 500, middle_left);
   const char* names[4] = {"Grade", "Noite", "Fusão", "Persona"};
@@ -747,8 +767,8 @@ inline void configPage() {
 
 inline void idle() {
   g26Round(0, 0, W, H, 0, BG);
-  // Cunha vermelha contida na base, sem nada atrás do conteúdo.
-  for (int y = 700; y < H; y++) g26Fill(0, y, 420 - (y - 700) * 2, 1, red());
+  // Cunha da identidade contida na base, sem nada atrás do conteúdo.
+  for (int y = 700; y < H; y++) g26Fill(0, y, 420 - (y - 700) * 2, 1, accent());
   idle26::Data d = idle26::gather();
   g26Text(d.date, 72, 82, F26_P25, DIM, 700, middle_left, 2);
   g26Text(d.clock, 64, 250, F26_CLOCK, TEXT, 760, middle_left);

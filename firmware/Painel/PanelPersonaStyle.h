@@ -14,6 +14,27 @@ inline const char* uiLabel(UiStyle s) {
   return s == UiStyle::Persona ? "Persona" : "Atual";
 }
 
+// Cor de identidade do Persona: vermelho (padrão de quem já usa) ou
+// neutro grafite (aprovado pelo dono). Persistida na NVS; valor fora do
+// intervalo volta ao vermelho, sem mudar a tela de ninguém sozinho.
+enum class PersonaColor : int { Red = 0, Neutral = 1 };
+inline PersonaColor normalizeColor(int saved) {
+  return saved == 1 ? PersonaColor::Neutral : PersonaColor::Red;
+}
+inline const char* colorLabel(PersonaColor c) {
+  return c == PersonaColor::Neutral ? "Neutro grafite" : "Vermelho";
+}
+// Paleta da identidade: accent preenche a lateral/cunha, accentOnWhite é
+// o texto sobre o bloco ativo branco e accentText é a identidade legível
+// sobre o fundo escuro (grafite puro sumiria como texto).
+struct Palette { uint32_t accent, accentDark, accentOnWhite, accentText, accentBorder; };
+inline Palette palette(PersonaColor c, bool night) {
+  if (c == PersonaColor::Neutral)
+    return {0x3A3D42u, 0x23262Bu, 0x23262Bu, 0x9AA3AFu, 0x565E68u};
+  uint32_t red = night ? 0x8F031Bu : 0xD90429u;
+  return {red, 0x8F031Bu, 0xD90429u, red, red};
+}
+
 // Ordem aprovada da lateral de nomes enxuta. Os códigos são os valores do
 // enum Tab do Model.h, repetidos aqui para a lógica pura não depender dele:
 // HOME=11 CASA=0 LUZES=1 LEDS=2 PC=3 TV=4 JOGOS=5 CONSOLES=6 CAMERAS=10

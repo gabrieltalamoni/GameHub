@@ -759,10 +759,13 @@ static void drawLegacyScaledPersona() {
 static void syncPersona() {
   persona::uiStyle = cfgS.uiStyle;
   persona::night = cfgS.personaNight;
+  persona::color = cfgS.personaColor;
+  panelfeedback::setNeutralFeedback(persona::active() && persona::neutral());
   persona::idleStyle = cfgS.idleStyle;
   persona::persist = []() {
     cfgS.uiStyle = persona::uiStyle;
     cfgS.personaNight = persona::night;
+    cfgS.personaColor = persona::color;
     cfgS.idleStyle = persona::idleStyle;
     saveSettings();
   };

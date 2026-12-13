@@ -14,6 +14,15 @@ static constexpr uint32_t PRESS_COLOR = 0xC6FF00u;    // verde-limão da interfa
 static constexpr uint32_t PENDING_COLOR = 0x00CFEFu;  // ciano da interface 2.6
 static constexpr uint32_t PILL_BG = 0x17191Au;
 static constexpr uint32_t PILL_TEXT = 0xF5F5F5u;
+// Persona Neutro grafite: contorno/selo em cinza claro legível, sem o
+// verde-limão/ciano da 2.6. Quem sincroniza o estilo ajusta; o padrão
+// continua o da interface atual.
+static uint32_t pressColor = PRESS_COLOR;
+static uint32_t pendingColor = PENDING_COLOR;
+inline void setNeutralFeedback(bool neutral) {
+  pressColor = neutral ? 0xE8EBEEu : PRESS_COLOR;
+  pendingColor = neutral ? 0x9AA3AFu : PENDING_COLOR;
+}
 
 // Paralelogramo do Persona: preenchimento linha a linha e contorno nas
 // quatro arestas, mesma diagonal dos blocos (skew da base).
@@ -32,14 +41,14 @@ inline void paraStroke(const Rect& r, int pad, int t, uint32_t color) {
 
 inline void drawPressHighlight(const Rect& r) {
   if (r.w <= 0 || r.h <= 0) return;
-  if (r.skew) paraStroke(r, 2, 4, PRESS_COLOR);
-  else g26Stroke(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 12, 4, PRESS_COLOR);
+  if (r.skew) paraStroke(r, 2, 4, pressColor);
+  else g26Stroke(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 12, 4, pressColor);
 }
 
 inline void drawPendingMark(const Rect& r, int dots) {
   if (r.w <= 0 || r.h <= 0) return;
-  if (r.skew) paraStroke(r, 2, 3, PENDING_COLOR);
-  else g26Stroke(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 12, 3, PENDING_COLOR);
+  if (r.skew) paraStroke(r, 2, 3, pendingColor);
+  else g26Stroke(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 12, 3, pendingColor);
   // Selo no canto superior direito do botão, preso à tela.
   const char* labels[3] = {"enviando.", "enviando..", "enviando..."};
   const char* label = labels[dots < 0 ? 0 : dots > 2 ? 2 : dots];
@@ -52,10 +61,10 @@ inline void drawPendingMark(const Rect& r, int dots) {
   if (r.skew) {
     // Selo também inclinado no Persona, sem pílula reta por cima.
     paraFill(px, py, pw, ph, 8, PILL_BG, 245);
-    paraStroke({px, py, pw, ph, 8}, 0, 2, PENDING_COLOR);
+    paraStroke({px, py, pw, ph, 8}, 0, 2, pendingColor);
   } else {
     g26Round(px, py, pw, ph, 17, PILL_BG, 245);
-    g26Stroke(px, py, pw, ph, 17, 2, PENDING_COLOR);
+    g26Stroke(px, py, pw, ph, 17, 2, pendingColor);
   }
   g26Text(label, px + pw / 2, py + ph / 2, F26_M18, PILL_TEXT, pw - 12, middle_center);
 }

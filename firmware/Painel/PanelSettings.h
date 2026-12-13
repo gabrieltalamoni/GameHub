@@ -24,6 +24,7 @@ struct Settings {
   int    idleStyle = 0;            // descanso 2.6: 0 Grade, 1 Noite, 2 Fusão, 3 Persona
   int    uiStyle = 0;              // visual 2.6: 0 atual, 1 Persona (padrao atual)
   bool   personaNight = false;     // vermelho Persona contido a noite
+  int    personaColor = 0;         // cor Persona: 0 vermelho (padrao), 1 neutro grafite
 } cfgS;
 
 static Preferences prefs;
@@ -58,6 +59,7 @@ static void loadSettings() {
   cfgS.idleStyle = prefs.getInt("idleStyle", 0);
   cfgS.uiStyle = prefs.getInt("uiStyle", 0);
   cfgS.personaNight = prefs.getBool("personaNight", false);
+  cfgS.personaColor = prefs.getInt("personaColor", 0);
   prefs.end();
 }
 
@@ -113,5 +115,6 @@ static void saveSettings() {
   prefs.putInt("idleStyle", cfgS.idleStyle);
   prefs.putInt("uiStyle", cfgS.uiStyle);
   prefs.putBool("personaNight", cfgS.personaNight);
+  prefs.putInt("personaColor", cfgS.personaColor);
   prefs.end();
 }
