@@ -965,3 +965,24 @@ contorno inclinado e Football Hub locais. Sem push, sem publicar no
 Pi e sem OTA. Pendente: aprovação das prévias, OTA com código da tela
 preservando o slot de retorno e confirmação física da troca nas
 Configurações.
+
+### Football Hub: só Champions League e Palmeiras (13/12/2026)
+
+Pedido do dono após a instalação: aparecer somente UEFA Champions
+League e jogos do Palmeiras, seja Brasileirão, Paulista ou qualquer
+outra competição. Servidor e site ajustados; firmware não precisou
+mudar, porque o bloco do painel já vem filtrado do servidor.
+Verificação de fontes em 13/12/2026: TheSportsDB Champions League
+l=4480 com rodadas completas da temporada, mas tabela vazia sem
+token; Palmeiras por time id=134465, próximo jogo do Campeonato
+Paulista e último da Copa Intercontinental, truncado a um próximo e
+um último no gratuito. Com token football-data.org, Champions pela
+competição CL e Palmeiras descoberto por /teams?name=Palmeiras e
+/teams/{id}/matches, sempre filtrando o escopo. Notícias RSS e
+notificações filtradas para Palmeiras/Champions; favorito inicial
+Palmeiras sem escolha manual. Classificação/artilharia só da
+Champions; sem token, indisponível honesta. Suíte do Pi com 341
+testes OK. Publicado no Pi mesclando e preservando as mudanças
+v2.7/Bluetooth e o site Persona que já estavam lá, com backup
+datado de /opt/gamehub. Sem OTA nova. Pendente do dono: token
+football-data.org, decisão do live ESPN e confirmação física.
