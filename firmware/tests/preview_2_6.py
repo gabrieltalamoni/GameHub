@@ -54,7 +54,7 @@ SCENES = ["home", "home-apagada", "home-acesa", "home-eventos", "descanso-evento
           "personalizado", "personalizado-editar", "iluminacao-7", "home-offline-selo", "configuracoes-diagnostico",
           "configuracoes-arte", "cabecalho-aberto", "cabecalho-cache",
           "persona-home", "persona-toque", "persona-intensidade", "persona-luzes", "persona-detalhe",
-          "persona-casa", "persona-cameras", "persona-jogos", "persona-configuracoes",
+          "persona-casa", "persona-cameras", "persona-jogos", "persona-futebol", "persona-configuracoes",
           "persona-descanso", "persona-offline", "persona-luz-lenta",
           "persona-luz-aguardando", "persona-luz-falha", "persona-luz-cache"]
 

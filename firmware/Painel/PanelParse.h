@@ -268,5 +268,71 @@ static bool parsePanel(const String& body, PanelData& p) {
       p.consoles.push_back(item);
     }
   }
+  // Jogando agora/recentes: o Pi sempre publicou playing/recent no
+  // /api/panel, mas o parse nunca preenchia — a página Jogos vivia de
+  // "Nenhum jogo ainda". Defensivo: sem título não entra, listas curtas.
+  for (JsonObject g : doc["playing"].as<JsonArray>()) {
+    if (p.playing.size() >= 6) break;
+    String title = g["title"] | "";
+    if (!title.length()) continue;
+    p.playing.push_back({g["pf"] | "", g["name"] | "", title, g["sub"] | "",
+                         g["img"] | "", g["last"] | 0L, g["min"] | 0});
+  }
+  for (JsonObject g : doc["recent"].as<JsonArray>()) {
+    if (p.recent.size() >= 6) break;
+    String title = g["title"] | "";
+    if (!title.length()) continue;
+    p.recent.push_back({g["pf"] | "", g["name"] | "", title, g["sub"] | "",
+                        g["img"] | "", g["last"] | 0L, g["min"] | 0});
+  }
+  // Futebol (bloco compacto "football", somente leitura). Pi antigo não
+  // publica o bloco: present fica false e a página mostra sem leitura.
+  // Campo ausente/nulo vira default honesto (gol/minuto -1, sem placar
+  // inventado); partida sem os dois times não entra.
+  JsonObject fb = doc["football"];
+  if (!fb.isNull()) {
+    FootballData& f = p.football;
+    f.present = true;
+    f.ok = fb["ok"] | false;
+    f.at = fb["at"] | 0L;
+    f.source = fb["source"] | "";
+    if (!fb["age_s"].isNull()) f.ageS = fb["age_s"] | -1;
+    else if (f.at > 0 && p.piTime >= f.at) f.ageS = (int)(p.piTime - f.at);
+    if (f.ageS < -1) f.ageS = -1;
+    auto readMatches = [](JsonArray arr, std::vector<FootballMatch>& out, size_t cap) {
+      for (JsonObject m : arr) {
+        if (out.size() >= cap) break;
+        FootballMatch item;
+        item.league = m["league"] | "";
+        item.home = m["home"] | "";
+        item.away = m["away"] | "";
+        item.status = m["status"] | "";
+        if (!item.home.length() || !item.away.length()) continue;
+        item.homeGoals = m["home_goals"].isNull() ? -1 : constrain(m["home_goals"] | -1, -1, 99);
+        item.awayGoals = m["away_goals"].isNull() ? -1 : constrain(m["away_goals"] | -1, -1, 99);
+        item.minute = m["minute"].isNull() ? -1 : constrain(m["minute"] | -1, -1, 130);
+        item.start = m["start"] | 0L;
+        item.favorite = m["favorite"] | false;
+        out.push_back(item);
+      }
+    };
+    readMatches(fb["live"].as<JsonArray>(), f.live, 6);
+    readMatches(fb["next"].as<JsonArray>(), f.next, 8);
+    readMatches(fb["recent"].as<JsonArray>(), f.recent, 8);
+    JsonObject standings = fb["standings"];
+    f.standingsLeague = standings["league"] | "";
+    for (JsonObject row : standings["rows"].as<JsonArray>()) {
+      if (f.standings.size() >= 10) break;
+      String team = row["team"] | "";
+      if (!team.length()) continue;
+      f.standings.push_back({max(0, row["pos"] | 0), team,
+                             max(0, row["points"] | 0), max(0, row["played"] | 0)});
+    }
+    JsonObject notification = fb["notification"];
+    if (!notification.isNull()) {
+      f.notification = notification["text"] | "";
+      f.notificationAt = notification["at"] | 0L;
+    }
+  }
   return true;
 }

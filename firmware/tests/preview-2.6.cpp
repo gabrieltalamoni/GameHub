@@ -393,7 +393,37 @@ static void baseData(){
   lightNotify=[](const String& m){toast(m);};
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
-  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
+  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;persona::footballOpen=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
+}
+
+// Futebol de exemplo, claramente de simulação (fonte "simulação", times
+// fictícios): ao vivo, próximos com favorito, recentes, classificação e
+// aviso, como o bloco "football" do /api/panel passará a publicar.
+static void seedFootballSim(){
+  FootballData f;
+  f.present=true;f.ok=true;f.at=nowPi()-120;f.ageS=120;f.source="simulação";
+  FootballMatch live;live.league="Liga Exemplo";live.home="Estrela do Norte";
+  live.away="Porto Azul";live.homeGoals=2;live.awayGoals=1;live.minute=67;
+  live.status="2º tempo";f.live={live};
+  FootballMatch n1;n1.league="Liga Exemplo";n1.home="Vale Verde";n1.away="Serra Alta";
+  n1.start=nowPi()+3*3600;n1.status="agendado";
+  FootballMatch n2;n2.league="Copa Exemplo";n2.home="Estrela do Norte";n2.away="Rio Claro";
+  n2.start=nowPi()+26*3600;n2.status="agendado";n2.favorite=true;
+  FootballMatch n3;n3.league="Liga Exemplo";n3.home="Porto Azul";n3.away="Monte Belo";
+  n3.start=nowPi()+3*86400;n3.status="agendado";
+  f.next={n1,n2,n3};
+  FootballMatch r1;r1.league="Liga Exemplo";r1.home="Rio Claro";r1.away="Monte Belo";
+  r1.homeGoals=0;r1.awayGoals=0;r1.status="Encerrado";
+  FootballMatch r2;r2.league="Copa Exemplo";r2.home="Serra Alta";r2.away="Vale Verde";
+  r2.homeGoals=3;r2.awayGoals=2;r2.status="Encerrado";
+  f.recent={r1,r2};
+  f.standingsLeague="Liga Exemplo";
+  f.standings={{1,"Estrela do Norte",34,14},{2,"Porto Azul",31,14},
+               {3,"Vale Verde",28,14},{4,"Serra Alta",25,14},
+               {5,"Rio Claro",21,14},{6,"Monte Belo",18,14}};
+  f.notification="Gol do Estrela do Norte: 2 × 1 no Porto Azul";
+  f.notificationAt=nowPi()-600;
+  D.football=f;
 }
 
 int main(int argc,char** argv){
@@ -501,7 +531,8 @@ int main(int argc,char** argv){
     else if(scene=="persona-detalhe"){tab=T_LUZES;lightDetailId="ws";}
     else if(scene=="persona-casa"){tab=T_CASA;D.doors[1].open=true;}
     else if(scene=="persona-cameras")tab=T_CAMERAS;
-    else if(scene=="persona-jogos"){tab=T_JOGOS;Game g;g.title="Elden Ring";g.pf="ps5";g.sub="Explorando";D.playing={g};D.recent={g};}
+    else if(scene=="persona-jogos"){tab=T_JOGOS;Game g;g.title="Elden Ring";g.pf="ps5";g.sub="Explorando";D.playing={g};D.recent={g};seedFootballSim();}
+    else if(scene=="persona-futebol"){tab=T_JOGOS;seedFootballSim();persona::footballOpen=true;}
     else if(scene=="persona-configuracoes")tab=T_PANEL;
     else if(scene=="persona-descanso"){idleClock=true;idleStyleSim=3;}
     else if(scene=="persona-luz-lenta"||scene=="persona-luz-aguardando"||
@@ -746,6 +777,44 @@ int main(int argc,char** argv){
     sent.clear();
     for(auto& b:buttons)if(b.y==182&&b.h>100)b.fn();
     if(!sent.empty()){std::cerr<<"Persona offline gerou comando\n";bad++;}
+  }
+  if(scene=="persona-jogos"||scene=="persona-futebol"){
+    // Entrada FUTEBOL grande em Jogos e subpágina com voltar, os dois
+    // seguindo a diagonal Persona; futebol é somente leitura (nenhum
+    // comando sai daqui) e a lateral continua com 12 destinos.
+    auto findBtn=[&](int x,int y,int w,int h){
+      for(auto& b:buttons)if(b.x==x&&b.y==y&&b.w==w&&b.h==h)return &b;
+      return (Button*)nullptr;};
+    sent.clear();
+    if(scene=="persona-jogos"){
+      Button* entry=findBtn(300,542,936,148);
+      if(!entry||entry->skew!=14){std::cerr<<"bloco FUTEBOL ausente ou sem diagonal em Jogos\n";bad++;}
+      else entry->fn();
+      if(!persona::footballOpen){std::cerr<<"bloco FUTEBOL nao abriu a subpagina\n";bad++;}
+      render();
+    }
+    Button* back=findBtn(300,632,300,64);
+    if(!back||back->skew!=14){std::cerr<<"voltar do futebol ausente ou sem diagonal\n";bad++;}
+    int semSkew=0;for(auto& b:buttons)if(b.skew<=0)semSkew++;
+    if(semSkew){std::cerr<<"futebol com "<<semSkew<<" botoes sem diagonal\n";bad++;}
+    if(back)back->fn();
+    if(persona::footballOpen){std::cerr<<"voltar nao fechou o futebol\n";bad++;}
+    render();
+    if(!findBtn(300,542,936,148)){std::cerr<<"voltar nao retornou a Jogos\n";bad++;}
+    // Sem o bloco football (Pi antigo): entrada e subpágina honestas,
+    // navegação e lateral funcionando, sem placar inventado.
+    D.football=FootballData();render();
+    Button* entry2=findBtn(300,542,936,148);
+    if(!entry2){std::cerr<<"sem leitura sumiu a entrada FUTEBOL\n";bad++;}
+    else entry2->fn();
+    render();
+    int nav=0;for(auto& b:buttons)if(b.w==216&&b.h==54)nav++;
+    Button* back2=findBtn(300,632,300,64);
+    if(nav!=12||!back2||back2->skew!=14){
+      std::cerr<<"sem leitura quebrou lateral/voltar: nav="<<nav<<"\n";bad++;}
+    if(back2)back2->fn();
+    if(persona::footballOpen){std::cerr<<"sem leitura: voltar nao fechou\n";bad++;}
+    if(!sent.empty()){std::cerr<<"futebol gerou comando (deveria ser so leitura)\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;

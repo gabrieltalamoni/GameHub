@@ -9,6 +9,7 @@
 // Fundo liso sem nada atrás; cores pelo mesmo caminho g26 dos módulos.
 // Sem arte/logotipo/personagem protegido: só linguagem gráfica.
 #include "PanelPersonaStyle.h"
+#include "PanelFootball.h"
 
 namespace persona {
 
@@ -33,6 +34,7 @@ struct TuyaPending { String key; bool intendedOn; uint32_t at; };
 static std::vector<TuyaPending> tuyaPendings;
 static int sceneFlash = -1;
 static uint32_t sceneFlashAt = 0;
+static bool footballOpen = false;  // subpágina de futebol dentro de Jogos
 static std::function<void()> persist;
 static std::function<void()> previewIdle;
 static std::function<void()> backTo25;
@@ -459,6 +461,218 @@ inline void casaPage() {
   baseBar();
 }
 
+// Futebol Persona (somente leitura, sem comando a dispositivo): bloco
+// grande de entrada na página Jogos abrindo subpágina própria, sem novo
+// destino na lateral (12 destinos não comportam um 13º sem comprimir).
+// Sem o bloco "football" do Pi (Pi antigo/fonte fora), o estado é o
+// honesto de sem leitura — nunca placar inventado. Lógica pura em
+// PanelFootball.h; aqui só desenho e navegação.
+inline panelfootball::MatchView fbView(const FootballMatch& m) {
+  panelfootball::MatchView v;
+  v.league = m.league.c_str(); v.home = m.home.c_str();
+  v.away = m.away.c_str(); v.status = m.status.c_str();
+  v.homeGoals = m.homeGoals; v.awayGoals = m.awayGoals;
+  v.minute = m.minute; v.start = m.start; v.favorite = m.favorite;
+  return v;
+}
+inline panelfootball::Pick fbPick(std::vector<panelfootball::MatchView>& live,
+                                  std::vector<panelfootball::MatchView>& next,
+                                  std::vector<panelfootball::MatchView>& recent) {
+  live.clear(); next.clear(); recent.clear();
+  for (const auto& m : D.football.live) live.push_back(fbView(m));
+  for (const auto& m : D.football.next) next.push_back(fbView(m));
+  for (const auto& m : D.football.recent) recent.push_back(fbView(m));
+  return panelfootball::pickHighlight(live.data(), (int)live.size(),
+                                      next.data(), (int)next.size(),
+                                      recent.data(), (int)recent.size());
+}
+// Idade efetiva: a declarada na coleta mais o tempo desde a última
+// resposta do Pi — offline, o frescor continua envelhecendo na tela em
+// vez de congelar no valor da última coleta.
+inline int fbAgeS() {
+  int age = D.football.ageS;
+  if (age >= 0 && D.piTime > 0) {
+    long sinceFetch = nowPi() - D.piTime;
+    if (sinceFetch > 0) age += (int)sinceFetch;
+  }
+  return age;
+}
+inline String fbAge() {
+  char buf[96];
+  panelfootball::ageText(D.football.present, D.football.ok, fbAgeS(),
+                         buf, sizeof(buf));
+  return buf;
+}
+inline String fbSourceAge() {
+  String s = D.football.source.length() ? "Fonte: " + D.football.source + " · " : String("");
+  return s + fbAge();
+}
+
+// Entrada na página Jogos: faixa larga abaixo dos recentes (y=542..690,
+// base em 714) com o resumo do destaque ou o sem-leitura honesto.
+inline void footballEntry() {
+  const int x = 300, y = 542, w = 936, h = 148;
+  std::vector<panelfootball::MatchView> live, next, recent;
+  panelfootball::Pick pick = fbPick(live, next, recent);
+  bool isLive = pick.kind == panelfootball::Kind::Live;
+  block(x, y, w, h, SURF, isLive ? red() : BORDER);
+  para(x, y, 16, h, BLOCK_SKEW, red());   // cunha diagonal da identidade
+  g26Text("FUTEBOL", x + 56, y + 36, F26_P34, red(), 400, middle_left, 2);
+  String summary, sub;
+  if (pick.kind == panelfootball::Kind::None) {
+    summary = D.football.present && D.football.ok
+                  ? "Nenhum jogo publicado"
+                  : "Sem leitura de futebol";
+    sub = fbSourceAge() + " · toque para ver";
+  } else {
+    const panelfootball::MatchView& m =
+        pick.kind == panelfootball::Kind::Live ? live[pick.index]
+        : pick.kind == panelfootball::Kind::Next ? next[pick.index]
+                                                 : recent[pick.index];
+    char line[160], detail[96];
+    panelfootball::matchLine(m, line, sizeof(line));
+    String when = m.start > 0 ? hhmm(m.start) : String("");
+    panelfootball::detailText(m, pick.kind, nowPi(), when.c_str(),
+                              detail, sizeof(detail));
+    summary = String(panelfootball::kindLabel(pick.kind)) + " · " + line +
+              " · " + detail;
+    sub = (m.league[0] ? String(m.league) + " · " : String("")) + fbAge() +
+          " · toque para abrir";
+  }
+  g26Text(summary, x + 56, y + 84, F26_P34,
+          pick.kind == panelfootball::Kind::None ? DIM : TEXT, w - 170, middle_left);
+  g26Text(sub, x + 56, y + 120, F26_R18, DIM, w - 170, middle_left);
+  // Chevron desenhado: a condensada não tem o glifo ›.
+  g26Line(x + w - 66, y + h / 2 - 24, x + w - 40, y + h / 2, 6, DIM);
+  g26Line(x + w - 40, y + h / 2, x + w - 66, y + h / 2 + 24, 6, DIM);
+  addButton(x, y, w, h, []() { footballOpen = true; dirty = true; }, BLOCK_SKEW);
+}
+
+// Linha de partida nas colunas de próximos/recentes.
+inline void footballRow(int x, int y, int w, int h, const FootballMatch& m,
+                        panelfootball::Kind kind) {
+  bool isLive = kind == panelfootball::Kind::Live;
+  block(x, y, w, h, SURF, isLive || m.favorite ? red() : BORDER);
+  panelfootball::MatchView v = fbView(m);
+  char line[160], detail[96];
+  panelfootball::matchLine(v, line, sizeof(line));
+  String when = m.start > 0 ? hhmm(m.start) : String("");
+  panelfootball::detailText(v, kind, nowPi(), when.c_str(), detail, sizeof(detail));
+  g26Text(line, x + 20, y + h / 2 - 15, F26_P25, TEXT, w - 40, middle_left);
+  // Detalhe (quando/status) primeiro: é o que não pode truncar; a liga
+  // vem depois e trunca se faltar espaço.
+  String sub = String(detail) + (m.league.length() ? " · " + m.league : String(""));
+  g26Text(sub, x + 20, y + h / 2 + 17, F26_R18, isLive ? red() : DIM,
+          w - 40, middle_left);
+}
+inline void footballEmptyColumn(int x, int y, int w) {
+  block(x, y, w, 64, SURF, BORDER);
+  g26Text("Nada publicado", x + w / 2 + 7, y + 32, F26_R18, DIM, w - 40,
+          middle_center);
+}
+
+inline void footballPage() {
+  label("FUTEBOL", 300, 42);
+  bool stale = panelfootball::isStale(fbAgeS());
+  g26Text(fbSourceAge(), 1236, 42, F26_R18,
+          !D.football.present || !D.football.ok || stale ? AMBER : DIM,
+          560, middle_right);
+  std::vector<panelfootball::MatchView> live, next, recent;
+  panelfootball::Pick pick = fbPick(live, next, recent);
+  bool isLive = pick.kind == panelfootball::Kind::Live;
+  // Destaque grande: ao vivo > favorito próximo > próximo > recente.
+  block(300, 84, 936, 168, SURF, isLive ? red() : BORDER);
+  if (pick.kind == panelfootball::Kind::None) {
+    g26Text(D.football.present && D.football.ok ? "Nenhum jogo agora"
+                                                : "Sem leitura de futebol",
+            768, 152, F26_P52, DIM, 860, middle_center);
+    String why = !D.football.present
+                     ? "O Pi ainda não publica o bloco de futebol."
+                     : !D.football.ok
+                           ? "A fonte de futebol está indisponível agora."
+                           : "Sem jogo ao vivo, próximo ou recente publicado.";
+    g26Text(why, 768, 212, F26_R20, DIM, 860, middle_center);
+  } else {
+    const FootballMatch& m =
+        pick.kind == panelfootball::Kind::Live ? D.football.live[pick.index]
+        : pick.kind == panelfootball::Kind::Next ? D.football.next[pick.index]
+                                                 : D.football.recent[pick.index];
+    panelfootball::MatchView v = fbView(m);
+    char line[160], detail[96];
+    panelfootball::matchLine(v, line, sizeof(line));
+    String when = m.start > 0 ? hhmm(m.start) : String("");
+    panelfootball::detailText(v, pick.kind, nowPi(), when.c_str(),
+                              detail, sizeof(detail));
+    g26Text(panelfootball::kindLabel(pick.kind), 332, 118, F26_P25, red(),
+            460, middle_left, 2);
+    if (m.league.length())
+      g26Text(m.league, 1204, 118, F26_R18, DIM, 460, middle_right);
+    g26Text(line, 768, 172, F26_P52, TEXT, 880, middle_center);
+    g26Text(detail, 768, 226, F26_R20, isLive ? red() : DIM, 860, middle_center);
+  }
+  // Aviso recente publicado pelo Pi, quando houver.
+  int colY = 280;
+  if (D.football.notification.length()) {
+    block(300, 264, 936, 48, SURF, AMBER);
+    g26Text("AVISO", 332, 288, F26_P25, AMBER, 120, middle_left, 1);
+    g26Text(D.football.notification, 452, 288, F26_R18, TEXT, 760, middle_left);
+    colY = 332;
+  }
+  // Colunas: próximos, recentes (sem repetir o destaque) e classificação.
+  const int colX[3] = {300, 618, 936};
+  const int colW = 300, rowsY = colY + 26, rowsBottom = 616;
+  const char* headers[3] = {"PRÓXIMOS", "RECENTES", "CLASSIFICAÇÃO"};
+  for (int c = 0; c < 3; c++)
+    g26Text(headers[c], colX[c], colY, F26_P25, DIM, colW, middle_left, 1);
+  auto matchColumn = [&](int c, const std::vector<FootballMatch>& list,
+                         panelfootball::Kind kind) {
+    int shown = 0;
+    for (int i = 0; i < (int)list.size() && shown < 4; i++)
+      if (!(pick.kind == kind && pick.index == i)) shown++;
+    if (!shown) { footballEmptyColumn(colX[c], rowsY, colW); return; }
+    int rowH = panelfootball::columnRowH(rowsBottom - rowsY, shown, 8, 76);
+    int at = 0;
+    for (int i = 0; i < (int)list.size() && at < shown; i++) {
+      if (pick.kind == kind && pick.index == i) continue;
+      footballRow(colX[c], rowsY + at * (rowH + 8), colW, rowH, list[i], kind);
+      at++;
+    }
+  };
+  matchColumn(0, D.football.next, panelfootball::Kind::Next);
+  matchColumn(1, D.football.recent, panelfootball::Kind::Recent);
+  if (D.football.standings.empty()) {
+    footballEmptyColumn(colX[2], rowsY, colW);
+  } else {
+    block(colX[2], rowsY, colW, rowsBottom - rowsY, SURF, BORDER);
+    int y = rowsY + 22;
+    if (D.football.standingsLeague.length()) {
+      g26Text(D.football.standingsLeague, colX[2] + 20, y, F26_R18, DIM,
+              colW - 40, middle_left);
+      y += 30;
+    }
+    int n = min((int)D.football.standings.size(), 6);
+    for (int i = 0; i < n && y + 16 <= rowsBottom; i++, y += 36) {
+      const FootballStandingRow& r = D.football.standings[i];
+      g26Text(String(r.pos), colX[2] + 20, y, F26_P25, i == 0 ? red() : DIM,
+              36, middle_left);
+      g26Text(r.team, colX[2] + 58, y, F26_R18, TEXT, 116, middle_left);
+      g26Text(String(r.points) + " pts · " + String(r.played) + " j",
+              colX[2] + colW - 18, y, F26_R18, DIM, 102, middle_right);
+    }
+  }
+  // Voltar grande, com a mesma diagonal de todos os blocos Persona.
+  block(300, 632, 300, 64, SURF, BORDER);
+  g26Line(348, 650, 332, 664, 5, TEXT);   // chevron desenhado, sem glifo
+  g26Line(332, 664, 348, 678, 5, TEXT);
+  g26Text("VOLTAR AOS JOGOS", 472, 664, F26_P25, TEXT, 240, middle_center);
+  addButton(300, 632, 300, 64, []() { footballOpen = false; dirty = true; },
+            BLOCK_SKEW);
+  if (stale && D.football.present)
+    g26Text("Dado antigo — confira a fonte antes de confiar no placar.",
+            632, 664, F26_R18, AMBER, 600, middle_left);
+  baseBar();
+}
+
 inline void jogosPage() {
   label("JOGOS", 300, 42);
   Game g; bool live = !D.playing.empty();
@@ -478,6 +692,7 @@ inline void jogosPage() {
     g26Text(pfName(r.pf), x + 20, y + 104, F26_R18, pfColor(r.pf), 190, middle_left);
     g26Text(ago(r.last), x + 20, y + 136, F26_R18, DIM, 190, middle_left);
   }
+  footballEntry();
   baseBar();
 }
 
@@ -565,9 +780,11 @@ inline void render() {
       g26Text("Código OTA " + panelOta.code(), 768, 470, F26_P34, TEXT, 600, middle_center);
     return;
   }
+  if (tab != T_JOGOS) footballOpen = false;   // subpágina só vive em Jogos
   if (tab == T_HOME) home();
   else if (tab == T_LUZES) lightsPage();
   else if (tab == T_CASA || tab == T_CASA_MENU) casaPage();
+  else if (tab == T_JOGOS && footballOpen) footballPage();
   else if (tab == T_JOGOS) jogosPage();
   else if (tab == T_PANEL) configPage();
   else if (drawLegacyScaled) drawLegacyScaled();
