@@ -54,9 +54,10 @@ inline void paraStroke(int x, int y, int w, int h, int skew, uint32_t color, int
   g26Line(x, y, x + skew, y + h, t, color);
   g26Line(x + w, y, x + skew + w, y + h, t, color);
 }
+static constexpr int BLOCK_SKEW = 14;   // diagonal de todos os blocos Persona
 inline void block(int x, int y, int w, int h, uint32_t fill, uint32_t border) {
-  para(x, y, w, h, 14, fill);
-  paraStroke(x, y, w, h, 14, border, 2);
+  para(x, y, w, h, BLOCK_SKEW, fill);
+  paraStroke(x, y, w, h, BLOCK_SKEW, border, 2);
 }
 // Título de tela: condensada itálica em caixa alta com tracking.
 // Quem chama passa o literal já em caixa alta (acentos corretos).
@@ -85,7 +86,7 @@ inline void sidebar() {
     addButton(x, y, 216, 54, [dest]() {
       if (dest == T_HOME) scenePicker = false;
       g2Go(dest);
-    });
+    }, 10);
   }
 }
 
@@ -141,7 +142,7 @@ inline void scenes() {
       if (!dataCurrentNow()) { toast("Controle indisponível. Aguarde a atualização."); return; }
       if (sendCommand("/api/lights", String("{\"scene\":\"") + id + "\"}"))
         toast("Cena " + String(id) + "...");
-    });
+    }, BLOCK_SKEW);
   }
 }
 
@@ -185,14 +186,14 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
   bool canCmd = lightCanCommand(raw) || it.pendingPhase > 0;
   uint32_t col = lightColor(it);
   panelpersona::LightGeom g = panelpersona::lightGeom(w, h);
-  para(x, y, w, h, 14, SURF);
+  para(x, y, w, h, BLOCK_SKEW, SURF);
   int alpha = panelpersona::intensityVisible(intensity, key, millis())
                   ? panelpersona::intensityAlpha(intensity, millis()) : 0;
   if (alpha > 0) {
     int fw = panelpersona::fillWidth(w, intensity.percent);
     // Preenche proporcional dentro do paralelogramo, linha a linha.
     for (int row = 0; row < h; row++) {
-      int off = 14 * row / max(1, h - 1);
+      int off = BLOCK_SKEW * row / max(1, h - 1);
       g26Fill(x + off, y + row, fw, 1, col, (uint8_t)alpha);
     }
     // -10: a caixa do p52 é mais alta que a do B46; sem subir, a base dos
@@ -200,7 +201,7 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
     g26Text(String(intensity.percent) + "%", x + g.bodyW / 2, y + h / 2 - 10,
             F26_P52, TEXT, 220, middle_center);
   }
-  paraStroke(x, y, w, h, 14, known && it.on ? col : BORDER, known && it.on ? 3 : 2);
+  paraStroke(x, y, w, h, BLOCK_SKEW, known && it.on ? col : BORDER, known && it.on ? 3 : 2);
   // Nome menor na grade estreita para não truncar atrás do power.
   g26Text(it.name, x + 24, y + 26, w < 400 ? F26_P25 : F26_P34, TEXT,
           g.powerX - 32, middle_left);
@@ -223,8 +224,8 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
   g26Text("−", minusX + bw / 2 + 7, by + bh / 2, F26_P34, canAdjust ? TEXT : FAINT, 60, middle_center);
   block(plusX, by, bw, bh, canAdjust ? BG : SURF, canAdjust ? col : BORDER);
   g26Text("+", plusX + bw / 2 + 7, by + bh / 2, F26_P34, canAdjust ? TEXT : FAINT, 60, middle_center);
-  addButton(minusX, by, bw, bh, [raw, key]() { adjustLight(raw, -10, key); });
-  addButton(plusX, by, bw, bh, [raw, key]() { adjustLight(raw, 10, key); });
+  addButton(minusX, by, bw, bh, [raw, key]() { adjustLight(raw, -10, key); }, BLOCK_SKEW);
+  addButton(plusX, by, bw, bh, [raw, key]() { adjustLight(raw, 10, key); }, BLOCK_SKEW);
   addButton(x + g.powerX, y + g.powerY, g.powerW, g.powerH, [raw, key]() {
     LightItem shown = lightDisplay(raw, millis());
     if (!lightCanCommand(raw) && !shown.pendingPhase) {
@@ -236,13 +237,13 @@ inline void lightBlock(int x, int y, int w, int h, const LightItem& raw, int key
     auto cb = lightCallbacks();
     if (cb.onToggle) cb.onToggle(raw);
     dirty = true;
-  });
+  }, BLOCK_SKEW * g.powerH / h);
   // Corpo à esquerda do power: liga/desliga na Home; abre detalhe na grade.
   addButton(x, y, g.bodyW, g.bodyH, [raw, detail]() {
     auto cb = lightCallbacks();
     if (detail) { if (cb.onOpen) cb.onOpen(raw); }
     else if (cb.onToggle) cb.onToggle(raw);
-  });
+  }, BLOCK_SKEW * g.bodyH / h);
 }
 
 inline void equipment() {
@@ -272,7 +273,7 @@ inline void equipment() {
     g26Text(eq[i].name, x + 48, y + 34, F26_P25, TEXT, w - 64, middle_left);
     g26Text(eq[i].status, x + 24, y + 68, F26_R18, eq[i].color, w - 48, middle_left);
     auto action = eq[i].action;
-    addButton(x, y, w, h, [action]() { action(); });
+    addButton(x, y, w, h, [action]() { action(); }, BLOCK_SKEW);
   }
 }
 
@@ -294,7 +295,7 @@ inline void baseBar() {
     if (sendCommand("/api/shutdown/jobs", "{\"confirmed\":true}")) {
       g2Go(T_SHUTDOWN); shutdownResult = true; toast("Desligamento em andamento...");
     }
-  });
+  }, BLOCK_SKEW);
 }
 
 inline void home() {
@@ -369,7 +370,7 @@ inline void tuyaSection(const panelpersona::LightsLayout& lay) {
             [&](const TuyaPending& p) { return p.key == key; }), tuyaPendings.end());
       }
       dirty = true;
-    });
+    }, BLOCK_SKEW);
   }
 }
 
@@ -402,19 +403,19 @@ inline void lightsPage() {
             auto cb = lightCallbacks();
             if (cb.onColor) cb.onColor(item, ckey, cr, cg, cbl);
             dirty = true;
-          });
+          }, BLOCK_SKEW);
         }
       }
       block(300, 548, 300, 72, SURF, BORDER);
       g26Text("Voltar às luzes", 457, 584, F26_P25, TEXT, 280, middle_center);
-      addButton(300, 548, 300, 72, []() { lightDetailId = ""; dirty = true; });
+      addButton(300, 548, 300, 72, []() { lightDetailId = ""; dirty = true; }, BLOCK_SKEW);
       if (it->canEffects) {
         block(632, 548, 360, 72, SURF, BORDER);
         g26Text("Efeitos e mais controles", 819, 584, F26_P25, TEXT, 340, middle_center);
         addButton(632, 548, 360, 72, []() {
           auto cb = lightCallbacks();
           if (cb.onEffects) cb.onEffects();
-        });
+        }, BLOCK_SKEW);
       }
       baseBar();
       return;
@@ -484,7 +485,7 @@ inline void optionBlock(int x, int y, int w, const String& text, bool on,
                         std::function<void()> fn) {
   block(x, y, w, 72, on ? TEXT : SURF, on ? TEXT : BORDER);
   g26Text(text, x + w / 2 + 7, y + 36, F26_P25, on ? RED : TEXT, w - 28, middle_center);
-  addButton(x, y, w, 72, fn);
+  addButton(x, y, w, 72, fn, BLOCK_SKEW);
 }
 inline void configPage() {
   label("CONFIGURAÇÕES", 300, 42);

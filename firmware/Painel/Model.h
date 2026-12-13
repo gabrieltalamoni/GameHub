@@ -125,7 +125,7 @@ struct Cmd { String path, body; uint32_t queuedAt; uint32_t seq = 0; String ligh
 
 struct ImgBytes { String path; uint8_t* buf; size_t len; };
 
-struct Button { int x, y, w, h; std::function<void()> fn; int ox = 0; };   // ox: deslocamento da página antiga (2.6)
+struct Button { int x, y, w, h; std::function<void()> fn; int ox = 0; int skew = 0; };   // ox: página antiga; skew: diagonal Persona do bloco
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 

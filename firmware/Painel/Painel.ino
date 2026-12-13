@@ -318,7 +318,7 @@ static void card(int x, int y, int w, int h, const char* label = nullptr, uint32
 
 static std::vector<Button> buttons;
 
-static void addButton(int x, int y, int w, int h, std::function<void()> fn) { buttons.push_back({x, y, w, h, fn}); }
+static void addButton(int x, int y, int w, int h, std::function<void()> fn, int skew = 0) { buttons.push_back({x, y, w, h, fn, 0, skew}); }
 
 static void drawButton(int x, int y, int w, int h, const String& label, uint32_t bg, uint32_t fg,
                        std::function<void()> fn, const lgfx::IFont* f = F_M, uint32_t border = 0) {
@@ -1029,7 +1029,7 @@ void loop() {
         // atual, sem esperar o próximo render.
         for (auto& b : buttons)
           if (sx >= b.x && sx < b.x + b.w && sy >= b.y && sy < b.y + b.h) {
-            panelfeedback::startPress(pressMark, {b.x, b.y, b.w, b.h}, millis());
+            panelfeedback::startPress(pressMark, {b.x, b.y, b.w, b.h, b.skew}, millis());
             showFeedbackNow();
             break;
           }
@@ -1056,7 +1056,7 @@ void loop() {
             hitButton = true;
             panelhealth::noteTouchHit(health);
             tapX = sx - b.ox; tapY = sy;
-            lastPressedRect = {b.x, b.y, b.w, b.h}; lastPressedAt = millis();
+            lastPressedRect = {b.x, b.y, b.w, b.h, b.skew}; lastPressedAt = millis();
             Tab before = tab;
             b.fn(); dirty = true;
             // Se o toque virou comando, o selo aparece já, enquanto o quadro
