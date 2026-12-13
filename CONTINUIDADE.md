@@ -869,3 +869,26 @@ compilação arduino-cli/core esp32:esp32 3.3.12: 2.590.246 bytes
 (82%) da partição e 80.760 bytes (24%) de RAM global. Binário fora do
 Git em `build-guition-persona-tuya/Painel.ino.bin`. Sem push e sem
 OTA nesta etapa; aguarda aprovação da prévia e código da tela.
+
+### Persona: contorno de toque segue a diagonal (12/12/2026)
+
+Relato do dono: ao clicar num bloco Persona, o contorno de confirmação
+de toque ainda era retangular reto, sem seguir o itálico/diagonal.
+Causa: o destaque compartilhado (`PanelFeedbackDraw.h`) desenhava sempre
+retângulo arredondado e o botão registrado não guardava a inclinação do
+bloco. Correção: `Button` e `panelfeedback::Rect` ganharam `skew`
+(0 = reto, visual atual e 2.5 intactos); cada bloco Persona registra a
+diagonal dele (lateral 10, blocos 14, subáreas da luz proporcional à
+altura) e destaque, contorno pendente e selo "enviando…" desenham o
+paralelogramo com a mesma diagonal. Páginas legadas emolduradas no
+Persona continuam retas, como o conteúdo delas. Alvos, layout e cores
+inalterados. Validação: testes de host 15/15 arquivos (novas checagens
+de skew/cantos em `test_panel_feedback.cpp`), simulador com cenário novo
+`persona-toque` (destaque numa cena e selo num bloco de luz, checando
+que todo botão Persona tem diagonal e o legado não), regressão visual
+com 43 imagens idênticas (só `persona-toque.png` nova) e compilação
+arduino-cli/core esp32:esp32 3.3.12: 2.590.846 bytes (82%) da partição
+e 80.776 bytes (24%) de RAM global. Binário fora do Git em
+`build-guition-persona-toque/Painel.ino.bin`, incluindo a faixa Tuya.
+Sem push e sem OTA nesta etapa; aguarda aprovação da prévia e código
+da tela.
