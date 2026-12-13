@@ -59,13 +59,29 @@ TSDB_TABELA = {"table": [
      "intGoalsAgainst": "30", "intGoalDifference": "30", "strForm": "WWD"},
 ]}
 TSDB_PROXIMOS = {"events": [
-    {"strHomeTeam": "Flamengo", "strAwayTeam": "Botafogo",
-     "strTimestamp": "2026-12-14T21:00:00", "intHomeScore": None,
+    {"strHomeTeam": "Arsenal", "strAwayTeam": "Bayern Munich",
+     "strLeague": "UEFA Champions League",
+     "strTimestamp": "2027-01-19T21:00:00", "intHomeScore": None,
      "intAwayScore": None, "strStatus": "Not Started"}]}
 TSDB_PASSADOS = {"results": [
-    {"strHomeTeam": "Flamengo", "strAwayTeam": "Palmeiras",
-     "strTimestamp": "2026-12-12T21:00:00", "intHomeScore": "2",
+    {"strHomeTeam": "Real Madrid", "strAwayTeam": "Liverpool",
+     "strLeague": "UEFA Champions League",
+     "strTimestamp": "2026-12-09T21:00:00", "intHomeScore": "2",
      "intAwayScore": "1", "strStatus": "Match Finished"}]}
+TSDB_PALMEIRAS_PROXIMO = {"events": [
+    {"strHomeTeam": "Capivariano", "strAwayTeam": "Palmeiras",
+     "strLeague": "Brazilian Campeonato Paulista",
+     "strTimestamp": "2027-01-10T21:00:00", "intHomeScore": None,
+     "intAwayScore": None, "strStatus": "Not Started"},
+    {"strHomeTeam": "Flamengo", "strAwayTeam": "Botafogo",
+     "strLeague": "Brazilian Serie A",
+     "strTimestamp": "2027-01-11T21:00:00", "intHomeScore": None,
+     "intAwayScore": None, "strStatus": "Not Started"}]}
+TSDB_PALMEIRAS_ULTIMO = {"results": [
+    {"strHomeTeam": "Palmeiras", "strAwayTeam": "Mamelodi Sundowns",
+     "strLeague": "FIFA Intercontinental Cup",
+     "strTimestamp": "2026-12-12T21:00:00", "intHomeScore": "0",
+     "intAwayScore": "0", "strStatus": "Match Finished"}]}
 
 OPENFOOTBALL = {"name": "English Premier League 2026/27", "matches": [
     {"round": "Matchday 1", "date": "2026-08-15", "time": "16:00",
@@ -82,7 +98,7 @@ ESPN = {"events": [{
                                                "description": "In Progress"}},
     "competitions": [{"competitors": [
         {"homeAway": "home", "score": "2",
-         "team": {"displayName": "Sao Paulo", "shortDisplayName": "São Paulo"}},
+         "team": {"displayName": "Palmeiras", "shortDisplayName": "Palmeiras"}},
         {"homeAway": "away", "score": "1",
          "team": {"displayName": "Corinthians", "shortDisplayName": "Corinthians"}},
     ]}],
@@ -91,9 +107,9 @@ ESPN = {"events": [{
 DW_RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
          xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
- <item><title>Flamengo vence e lidera o Brasileirão</title>
+ <item><title>Palmeiras vence e lidera o Brasileirão</title>
   <link>https://www.dw.com/pt-br/flamengo/a-1</link>
-  <description>O time carioca fez 2 a 1 no campeonato brasileiro de futebol.</description>
+  <description>O Verdão fez 2 a 1 no campeonato brasileiro.</description>
   <dc:date>2026-12-13T12:00:00Z</dc:date></item>
  <item><title>Bolsa fecha em alta</title>
   <link>https://www.dw.com/pt-br/bolsa/a-2</link>
@@ -103,7 +119,7 @@ DW_RSS = """<?xml version="1.0" encoding="UTF-8"?>
 
 GUARDIAN_RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>Football</title>
- <item><title>Arsenal win again</title>
+ <item><title>Champions League: Arsenal win again</title>
   <link>https://www.theguardian.com/football/2026/dec/13/arsenal</link>
   <description>Match report summary.</description>
   <pubDate>Sun, 13 Dec 2026 10:00:00 GMT</pubDate></item>
@@ -171,12 +187,24 @@ class FootballTests(unittest.TestCase):
             return Resposta(texto=DW_RSS)
         if "theguardian.com" in url:
             return Resposta(texto=GUARDIAN_RSS)
-        if "/competitions/BSA/matches" in url:
+        if "/competitions/CL/matches" in url:
             return Resposta(FD_PARTIDAS)
-        if "/competitions/BSA/standings" in url:
+        if "/competitions/CL/standings" in url:
             return Resposta(FD_CLASSIFICACAO)
-        if "/competitions/BSA/scorers" in url:
+        if "/competitions/CL/scorers" in url:
             return Resposta(FD_ARTILHARIA)
+        if "/teams?name=" in url:
+            return Resposta({"teams": [
+                {"id": 1769, "name": "SE Palmeiras",
+                 "shortName": "Palmeiras"}]})
+        if "/teams/1769/matches" in url:
+            return Resposta({"matches": [{
+                "id": 21, "utcDate": "2027-01-10T21:00:00Z",
+                "status": "TIMED",
+                "competition": {"name": "Campeonato Paulista"},
+                "homeTeam": {"shortName": "Capivariano"},
+                "awayTeam": {"shortName": "Palmeiras"},
+                "score": {"fullTime": {"home": None, "away": None}}}]})
         if url.endswith("/matches"):
             return Resposta({"matches": []})
         if url.endswith("/standings"):
@@ -188,13 +216,13 @@ class FootballTests(unittest.TestCase):
     # ---- normalização -------------------------------------------------------
 
     def test_normalizacao_football_data(self):
-        liga = football.LIGA_POR_CODIGO["BSA"]
+        liga = football.LIGA_POR_CODIGO["CL"]
         partidas = football.normalizar_fd_partidas(FD_PARTIDAS, liga)
         self.assertEqual([p["status"] for p in partidas],
                          ["encerrado", "ao_vivo", "agendado", "adiado"])
         self.assertEqual(partidas[1]["minuto"], 67)
         self.assertIsNone(partidas[2]["placar_mandante"])
-        self.assertEqual(partidas[0]["liga_nome"], "Brasileirão Série A")
+        self.assertEqual(partidas[0]["liga_nome"], "UEFA Champions League")
         tabela = football.aplicar_forma(
             football.normalizar_fd_classificacao(FD_CLASSIFICACAO, liga), partidas)
         self.assertEqual(tabela[0]["pontos"], 70)
@@ -205,14 +233,14 @@ class FootballTests(unittest.TestCase):
         self.assertEqual(artilharia[0]["gols"], 18)
 
     def test_normalizacao_espn_e_openfootball(self):
-        liga = football.LIGA_POR_CODIGO["BSA"]
+        liga = football.LIGA_POR_CODIGO["PAL"]
         partidas = football.normalizar_espn(ESPN, liga)
         self.assertEqual(partidas[0]["status"], "ao_vivo")
         self.assertEqual(partidas[0]["minuto"], 67)
         self.assertEqual(partidas[0]["placar_mandante"], 2)
         self.assertEqual(partidas[0]["fonte"], "ESPN (fonte não oficial)")
 
-        liga_pl = football.LIGA_POR_CODIGO["PL"]
+        liga_pl = {"codigo": "PL", "nome": "Premier League"}
         partidas = football.normalizar_openfootball(OPENFOOTBALL, liga_pl)
         tabela = football.aplicar_forma(
             football.classificacao_dos_resultados(partidas), partidas)
@@ -227,28 +255,39 @@ class FootballTests(unittest.TestCase):
         self.instalar_http(self.roteador_fd)
         resumo = football.refresh(now=AGORA, force=True)
         self.assertTrue(resumo["ok"])
-        self.assertEqual(resumo["ligas_ok"], 7)
+        self.assertEqual(resumo["ligas_ok"], 2)
         cabecalhos = [h for url, h, _ in self.chamadas if "football-data" in url]
         self.assertTrue(cabecalhos)
         self.assertTrue(all(h.get("X-Auth-Token") == "token-de-teste"
                             for h in cabecalhos))
         dados = football.payload(now=AGORA)
-        bsa = next(l for l in dados["ligas"] if l["codigo"] == "BSA")
+        bsa = next(l for l in dados["ligas"] if l["codigo"] == "CL")
         self.assertTrue(bsa["disponivel"])
         self.assertEqual(bsa["fonte"], "football-data.org")
         self.assertTrue(bsa["artilharia_disponivel"])
+        pal = next(l for l in dados["ligas"] if l["codigo"] == "PAL")
+        self.assertTrue(pal["disponivel"])
+        self.assertEqual(pal["proximas"][0]["liga_nome"],
+                         "Campeonato Paulista")
+        self.assertEqual([l["codigo"] for l in dados["ligas"]], ["CL", "PAL"])
         self.assertEqual(len(dados["ao_vivo"]), 1)
         self.assertTrue(dados["token_configurado"])
         self.assertNotIn("token-de-teste", json.dumps(dados))
 
-    def test_fallback_thesportsdb_sem_token_e_ligas_sem_fonte(self):
+    def test_fallback_thesportsdb_sem_token_so_champions_e_palmeiras(self):
         def roteador(url, headers, params):
             if "lookuptable" in url:
-                return Resposta(TSDB_TABELA)
+                return Resposta(texto="")  # tabela CL vazia na fonte real
             if "eventsnextleague" in url:
                 return Resposta(TSDB_PROXIMOS)
             if "eventspastleague" in url:
                 return Resposta(TSDB_PASSADOS)
+            if "eventsround" in url:
+                return Resposta({"events": []})
+            if "eventsnext.php" in url:
+                return Resposta(TSDB_PALMEIRAS_PROXIMO)
+            if "eventslast.php" in url:
+                return Resposta(TSDB_PALMEIRAS_ULTIMO)
             if "rss" in url or "theguardian" in url:
                 return Resposta(texto=RSS_VAZIO)
             return Resposta(status=404)
@@ -256,31 +295,32 @@ class FootballTests(unittest.TestCase):
         football.refresh(now=AGORA, force=True)
         dados = football.payload(now=AGORA)
         por_codigo = {l["codigo"]: l for l in dados["ligas"]}
-        self.assertTrue(por_codigo["BSA"]["disponivel"])
-        self.assertEqual(por_codigo["BSA"]["fonte"], "TheSportsDB")
-        self.assertTrue(por_codigo["PL"]["disponivel"])
-        self.assertIsNone(por_codigo["BSA"]["artilharia"])
-        self.assertIn("indisponível", por_codigo["BSA"]["artilharia_motivo"])
-        # Sem token e sem fallback verificado: indisponível honesto.
-        self.assertFalse(por_codigo["PD"]["disponivel"])
-        self.assertIn("Sem token", por_codigo["PD"]["erro"])
+        self.assertEqual(list(por_codigo), ["CL", "PAL"])
+        self.assertTrue(por_codigo["CL"]["disponivel"])
+        self.assertEqual(por_codigo["CL"]["fonte"], "TheSportsDB")
+        self.assertEqual(por_codigo["CL"]["classificacao"], [])
+        self.assertIn("indisponível",
+                      por_codigo["CL"]["classificacao_motivo"])
+        self.assertIsNone(por_codigo["CL"]["artilharia"])
+        pal = por_codigo["PAL"]
+        self.assertTrue(pal["disponivel"])
+        self.assertEqual(pal["proximas"][0]["liga_nome"],
+                         "Campeonato Paulista")
+        self.assertEqual(pal["recentes"][0]["liga_nome"],
+                         "Copa Intercontinental da FIFA")
+        # Flamengo x Botafogo da fonte não entra: só Palmeiras.
+        todos = dados["proximas"] + dados["recentes"]
+        self.assertFalse(any(p["mandante"] == "Flamengo" for p in todos))
         self.assertFalse(dados["token_configurado"])
+        self.assertEqual(dados["favoritos"],
+                         [{"time": "Palmeiras", "liga": "PAL"}])
 
-    def test_fallback_openfootball_quando_thesportsdb_falha(self):
-        def roteador(url, headers, params):
-            if "thesportsdb" in url:
-                return Resposta(status=500)
-            if "openfootball" in url:
-                self.assertIn("/en.1.json", url)
-                return Resposta(OPENFOOTBALL)
-            return Resposta(texto=RSS_VAZIO)
-        self.instalar_http(roteador)
+    def test_sem_fonte_indisponivel_honesto(self):
+        self.instalar_http(lambda url, h, p: Resposta(status=500))
         football.refresh(now=AGORA, force=True)
         dados = football.payload(now=AGORA)
-        pl = next(l for l in dados["ligas"] if l["codigo"] == "PL")
-        self.assertTrue(pl["disponivel"])
-        self.assertEqual(pl["fonte"], "openfootball (CC0)")
-        self.assertEqual(pl["classificacao"][0]["pontos"], 4)
+        self.assertTrue(all(not l["disponivel"] for l in dados["ligas"]))
+        self.assertTrue(all(l["erro"] for l in dados["ligas"]))
 
     # ---- cache, idade e falha -----------------------------------------------
 
@@ -293,7 +333,7 @@ class FootballTests(unittest.TestCase):
         self.instalar_http(lambda url, h, p: Resposta(status=503))
         football.refresh(now=AGORA + 3600, force=True)
         dados = football.payload(now=AGORA + 3600)
-        bsa = next(l for l in dados["ligas"] if l["codigo"] == "BSA")
+        bsa = next(l for l in dados["ligas"] if l["codigo"] == "CL")
         self.assertTrue(bsa["disponivel"])               # dado bom mantido
         self.assertTrue(bsa["desatualizado"])            # com selo
         self.assertEqual(bsa["idade_segundos"], 3600)
@@ -303,7 +343,7 @@ class FootballTests(unittest.TestCase):
         football._carregar(force=True)                   # relê do disco
         dados = football.payload(now=AGORA + 3600)
         self.assertTrue(next(l for l in dados["ligas"]
-                             if l["codigo"] == "BSA")["disponivel"])
+                             if l["codigo"] == "CL")["disponivel"])
 
     def test_sem_dado_e_indisponivel_honesto(self):
         self.instalar_http(lambda url, h, p: Resposta(status=503))
@@ -317,26 +357,28 @@ class FootballTests(unittest.TestCase):
 
     # ---- favoritos e notificações -------------------------------------------
 
-    def test_favoritos_persistidos(self):
-        lista, ativo = football.alternar_favorito("Flamengo", "BSA")
+    def test_favoritos_persistidos_e_padrao_palmeiras(self):
+        self.assertEqual(football.favoritos(),
+                         [{"time": "Palmeiras", "liga": "PAL"}])
+        lista, ativo = football.alternar_favorito("Arsenal", "CL")
         self.assertTrue(ativo)
-        self.assertEqual(lista, [{"time": "Flamengo", "liga": "BSA"}])
+        self.assertIn({"time": "Arsenal", "liga": "CL"}, lista)
         self.assertTrue(Path(self.tmp.name, "football_favorites.json").exists())
         football._carregar(force=True)
-        self.assertEqual(football.favoritos(),
-                         [{"time": "Flamengo", "liga": "BSA"}])
-        # Mesmo time com prefixo de outra fonte alterna o mesmo favorito.
-        lista, ativo = football.alternar_favorito("CR Flamengo", "BSA")
+        self.assertIn({"time": "Arsenal", "liga": "CL"}, football.favoritos())
+        lista, ativo = football.alternar_favorito("Arsenal", "CL")
         self.assertFalse(ativo)
-        self.assertEqual(lista, [])
+        # Remover o Palmeiras não o recria na releitura.
+        football.alternar_favorito("Palmeiras", "PAL")
+        football._carregar(force=True)
+        self.assertEqual(football.favoritos(), [])
 
     def test_notificacao_de_gol_deduplicada_e_bump_so_quando_muda(self):
         os.environ["GAMEHUB_FOOTBALL_DATA_TOKEN"] = "token-de-teste"
-        football.alternar_favorito("Flamengo", "BSA")
         estado_jogo = {"status": "IN_PLAY", "home": 0, "away": 0}
 
         def roteador(url, headers, params):
-            if "/competitions/BSA/matches" in url:
+            if "/competitions/CL/matches" in url:
                 return Resposta({"matches": [{
                     "id": 9, "utcDate": "2026-12-13T14:00:00Z",
                     "status": estado_jogo["status"], "minute": 30,
@@ -421,13 +463,13 @@ class FootballTests(unittest.TestCase):
         self.assertEqual(football.intervalo_proximo(AGORA),
                          football.INTERVALO_SEM_JOGO)
         estado = football._carregar()
-        estado["ligas"]["BSA"] = {"partidas": [
-            football._partida(football.LIGA_POR_CODIGO["BSA"], "Flamengo",
+        estado["ligas"]["PAL"] = {"partidas": [
+            football._partida(football.LIGA_POR_CODIGO["PAL"], "Flamengo",
                               "Palmeiras", None, None, "agendado",
                               "2026-12-13T21:00:00Z", None, "teste")]}
         self.assertEqual(football.intervalo_proximo(AGORA),
                          football.INTERVALO_DIA_DE_JOGO)
-        estado["ligas"]["BSA"]["partidas"][0]["status"] = "ao_vivo"
+        estado["ligas"]["PAL"]["partidas"][0]["status"] = "ao_vivo"
         # Live desligado: mesmo com jogo ao vivo na fonte atrasada, 30 min.
         self.assertEqual(football.intervalo_proximo(AGORA),
                          football.INTERVALO_DIA_DE_JOGO)
@@ -448,8 +490,8 @@ class FootballTests(unittest.TestCase):
         football.refresh(now=AGORA, force=True, escopo="noticias")
         itens = football.payload(now=AGORA)["noticias"]["itens"]
         titulos = [i["titulo"] for i in itens]
-        self.assertIn("Flamengo vence e lidera o Brasileirão", titulos)
-        self.assertIn("Arsenal win again", titulos)
+        self.assertIn("Palmeiras vence e lidera o Brasileirão", titulos)
+        self.assertIn("Champions League: Arsenal win again", titulos)
         self.assertNotIn("Bolsa fecha em alta", titulos)   # filtro DW
         self.assertTrue(all(i["link"].startswith("https://") for i in itens))
         self.assertEqual({i["fonte"] for i in itens},
@@ -467,10 +509,10 @@ class FootballTests(unittest.TestCase):
         self.assertIn("ligas", resposta.get_json())
 
         resposta = cliente.post("/api/football/favorites",
-                                json={"time": "Flamengo", "liga": "BSA"})
+                                json={"time": "Arsenal", "liga": "CL"})
         self.assertTrue(resposta.get_json()["favorito"])
         resposta = cliente.post("/api/football/favorites",
-                                json={"time": "Flamengo", "liga": "XXX"})
+                                json={"time": "Flamengo", "liga": "BSA"})
         self.assertEqual(resposta.status_code, 400)
 
         resposta = cliente.post("/api/football/notifications",
@@ -505,7 +547,7 @@ class FootballTests(unittest.TestCase):
             self.assertIsNone(command_token.check())
 
     def test_panel_block_limitado_e_sem_segundos_volateis(self):
-        liga = football.LIGA_POR_CODIGO["BSA"]
+        liga = football.LIGA_POR_CODIGO["CL"]
         partidas = []
         for i in range(6):
             partidas.append(football._partida(
@@ -517,9 +559,9 @@ class FootballTests(unittest.TestCase):
             partidas.append(football._partida(
                 liga, f"Futuro {i}", f"Rival {i}", None, None, "agendado",
                 f"2026-12-{14 + i:02d}T21:00:00Z", None, "teste"))
-        football.alternar_favorito("Futuro 5", "BSA")   # favorito por último no relógio
+        football.alternar_favorito("Futuro 5", "CL")   # favorito por último no relógio
         estado = football._carregar()
-        estado["ligas"]["BSA"] = {
+        estado["ligas"]["CL"] = {
             "fonte": "football-data.org", "partidas": partidas,
             "classificacao": [
                 {"posicao": i + 1, "time": f"Time {i}", "pontos": 70 - i,
@@ -528,7 +570,8 @@ class FootballTests(unittest.TestCase):
                  "forma": ["V", "E"]} for i in range(10)],
             "artilharia": [], "atualizado_em": AGORA - 600,
             "desatualizado": False, "erro": ""}
-        estado["notificacoes"] = [{"id": "x", "tipo": "gol",
+        estado["notificacoes"] = [{"id": "x", "tipo": "gol", "liga": "CL",
+                                   "mandante": "Casa", "visitante": "Fora",
                                    "texto": "Gol! Casa 1 x 0 Fora",
                                    "criado_em": AGORA - 300}]
         bloco = football.panel_block(now=AGORA)
@@ -541,7 +584,7 @@ class FootballTests(unittest.TestCase):
         self.assertEqual(bloco["proximos"][0]["mandante"], "Futuro 5")
         self.assertTrue(bloco["proximos"][0]["favorito"])
         self.assertEqual(len(bloco["recentes"]), 3)
-        self.assertEqual(bloco["classificacao"]["liga"], "Brasileirão Série A")
+        self.assertEqual(bloco["classificacao"]["liga"], "UEFA Champions League")
         self.assertEqual(len(bloco["classificacao"]["linhas"]), 5)
         self.assertEqual(bloco["notificacao"]["tipo"], "gol")
         self.assertEqual(bloco["fonte"], "football-data.org")
@@ -550,7 +593,7 @@ class FootballTests(unittest.TestCase):
         self.assertEqual(bloco["next"], bloco["proximos"])
         self.assertEqual(bloco["recent"], bloco["recentes"])
         self.assertEqual(bloco["source"], bloco["fonte"])
-        self.assertEqual(bloco["standings"]["league"], "Brasileirão Série A")
+        self.assertEqual(bloco["standings"]["league"], "UEFA Champions League")
         self.assertEqual(bloco["standings"]["rows"][0]["team"], "Time 0")
         self.assertEqual(bloco["notification"]["text"],
                          "Gol! Casa 1 x 0 Fora")

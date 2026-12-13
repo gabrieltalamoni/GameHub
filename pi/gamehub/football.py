@@ -9,21 +9,25 @@ Fontes (nesta ordem):
    o repositório é público). Limite do plano gratuito: 10 pedidos/min e
    placar atrasado em relação ao tempo real.
 2. Sem token, fallback sem chave: TheSportsDB (chave pública gratuita
-   "123"; só Premier League l=4328 e Brasileirão l=4351 foram verificados;
-   dados colaborativos, truncados e sem ao vivo) e openfootball
-   football.json (CC0; só o arquivo en.1, da Premier League, foi
-   verificado — outros códigos de arquivo não são presumidos).
-   Ligas sem fallback verificado ficam "indisponível" sem token, sem
-   inventar dado.
+   "123"; Champions League l=4480 e Palmeiras por time id=134465 foram
+   verificados em 13/12/2026 — próximo jogo do Palmeiras já era do
+   Paulista e o último, da Copa Intercontinental; dados colaborativos,
+   truncados no plano gratuito e sem ao vivo). A tabela da Champions
+   não veio da TheSportsDB na verificação: fica indisponível honesta
+   sem token, sem inventar dado.
 3. Ao vivo: a única fonte em tempo real conhecida é o scoreboard não
    oficial da ESPN, cujos termos proíbem automatizar. Por isso vem
    DESLIGADO por padrão e só liga com GAMEHUB_FOOTBALL_LIVE_ESPN=1 no
    ambiente do serviço, sempre rotulado "fonte não oficial", com consulta
    educada (só ligas com jogo hoje/ao vivo, a cada 60 s) e parada com
    backoff em 403/429.
-4. Notícias: RSS da DW Brasil filtrado por palavras-chave de futebol e
-   RSS do Guardian (futebol). Só manchete, resumo do feed, fonte e link;
-   consulta a cada 30 min.
+4. Notícias: RSS da DW Brasil e do Guardian, filtrados só para
+   Palmeiras e Champions League. Só manchete, resumo do feed, fonte e
+   link; consulta a cada 30 min.
+
+Escopo definido pelo dono (13/12/2026): somente UEFA Champions League
+e partidas do Palmeiras em qualquer competição. Nenhuma outra liga ou
+clube é exibido, mesmo que uma fonte o traga.
 
 Cache em disco (store.save_json "football_cache.json") com dado e carimbo
 por liga/fonte: falha mantém o último dado bom com idade e selo de
@@ -61,22 +65,16 @@ TIMEOUT = 8
 
 # codigo football-data.org -> nome pt-BR, slug ESPN, id TheSportsDB
 # verificado (ou None), arquivo openfootball verificado (ou None).
+# Escopo do dono: só Champions League e Palmeiras (qualquer competição).
+# "PAL" é a seção do Palmeiras, não uma liga: cada partida guarda o nome
+# real da competição (Brasileirão, Paulista, Copa do Brasil etc.).
 LIGAS = [
-    {"codigo": "BSA", "nome": "Brasileirão Série A", "espn": "bra.1",
-     "thesportsdb": "4351", "openfootball": None},
-    {"codigo": "PL", "nome": "Premier League (Inglaterra)", "espn": "eng.1",
-     "thesportsdb": "4328", "openfootball": "en.1"},
-    {"codigo": "PD", "nome": "La Liga (Espanha)", "espn": "esp.1",
-     "thesportsdb": None, "openfootball": None},
-    {"codigo": "BL1", "nome": "Bundesliga (Alemanha)", "espn": "ger.1",
-     "thesportsdb": None, "openfootball": None},
-    {"codigo": "SA", "nome": "Serie A (Itália)", "espn": "ita.1",
-     "thesportsdb": None, "openfootball": None},
-    {"codigo": "FL1", "nome": "Ligue 1 (França)", "espn": "fra.1",
-     "thesportsdb": None, "openfootball": None},
-    {"codigo": "CL", "nome": "Liga dos Campeões", "espn": "uefa.champions",
+    {"codigo": "CL", "nome": "UEFA Champions League", "espn": "uefa.champions",
+     "thesportsdb": "4480", "openfootball": None},
+    {"codigo": "PAL", "nome": "Palmeiras", "espn": "bra.1",
      "thesportsdb": None, "openfootball": None},
 ]
+PALMEIRAS_TSDB_ID = "134465"  # verificado em searchteams.php (13/12/2026)
 LIGA_POR_CODIGO = {liga["codigo"]: liga for liga in LIGAS}
 
 FD_BASE = "https://api.football-data.org/v4"
@@ -204,10 +202,10 @@ def _id_partida(liga, mandante, visitante, inicio_iso):
 
 
 def _partida(liga, mandante, visitante, placar_m, placar_v, status,
-             inicio_iso, minuto, fonte):
+             inicio_iso, minuto, fonte, competicao=None):
     return {
         "id": _id_partida(liga["codigo"], mandante, visitante, inicio_iso),
-        "liga": liga["codigo"], "liga_nome": liga["nome"],
+        "liga": liga["codigo"], "liga_nome": competicao or liga["nome"],
         "mandante": mandante or "?", "visitante": visitante or "?",
         "placar_mandante": placar_m, "placar_visitante": placar_v,
         "status": status, "inicio": inicio_iso or "",
@@ -240,6 +238,47 @@ def _int_ou_none(valor):
         return None
 
 
+_COMPETICOES_PT = {
+    "brazilian campeonato paulista": "Campeonato Paulista",
+    "brazilian serie a": "Brasileirão Série A",
+    "brazilian serie b": "Brasileirão Série B",
+    "brazilian copa do brasil": "Copa do Brasil",
+    "copa do brasil": "Copa do Brasil",
+    "conmebol libertadores": "Copa Libertadores",
+    "copa libertadores": "Copa Libertadores",
+    "fifa intercontinental cup": "Copa Intercontinental da FIFA",
+    "uefa champions league": "UEFA Champions League",
+    "campeonato brasileiro serie a": "Brasileirão Série A",
+}
+
+
+def nome_competicao(nome, padrao=""):
+    limpo = re.sub(r"\s+", " ", str(nome or "")).strip()
+    return _COMPETICOES_PT.get(_sem_acento(limpo).lower(), limpo or padrao)
+
+
+def eh_palmeiras(nome):
+    return "palmeiras" in chave_time(nome).split()
+
+
+def partida_no_escopo(partida):
+    """Só Champions League ou jogo do Palmeiras, em qualquer competição."""
+    if partida.get("liga") == "CL":
+        return True
+    return eh_palmeiras(partida.get("mandante")) or eh_palmeiras(
+        partida.get("visitante"))
+
+
+def _filtrar_escopo(partidas, liga):
+    if liga["codigo"] == "PAL":
+        return [p for p in partidas if eh_palmeiras(p["mandante"])
+                or eh_palmeiras(p["visitante"])]
+    if liga["codigo"] == "CL":
+        return [p for p in partidas
+                if "champions" in _sem_acento(p["liga_nome"]).lower()]
+    return []
+
+
 # ---- football-data.org ------------------------------------------------------
 
 _FD_STATUS = {
@@ -254,6 +293,10 @@ def normalizar_fd_partidas(dados, liga):
     partidas = []
     for m in dados.get("matches") or []:
         placar = ((m.get("score") or {}).get("fullTime") or {})
+        competicao = nome_competicao(
+            (m.get("competition") or {}).get("name"), liga["nome"])
+        if liga["codigo"] == "CL":
+            competicao = "UEFA Champions League"
         partidas.append(_partida(
             liga,
             (m.get("homeTeam") or {}).get("shortName")
@@ -262,8 +305,9 @@ def normalizar_fd_partidas(dados, liga):
             or (m.get("awayTeam") or {}).get("name"),
             _int_ou_none(placar.get("home")), _int_ou_none(placar.get("away")),
             _FD_STATUS.get(m.get("status"), "agendado"),
-            m.get("utcDate") or "", _int_ou_none(m.get("minute")), FONTE_FD))
-    return partidas
+            m.get("utcDate") or "", _int_ou_none(m.get("minute")), FONTE_FD,
+            competicao=competicao))
+    return _filtrar_escopo(partidas, liga)
 
 
 def normalizar_fd_classificacao(dados, liga):
@@ -332,10 +376,14 @@ def normalizar_tsdb_partidas(dados, liga):
             status = "encerrado"
         else:
             status = "agendado"
+        competicao = nome_competicao(ev.get("strLeague"), liga["nome"])
+        if liga["codigo"] == "CL":
+            competicao = "UEFA Champions League"
         partidas.append(_partida(
             liga, ev.get("strHomeTeam"), ev.get("strAwayTeam"),
-            pm, pv, status, inicio, None, FONTE_TSDB))
-    return partidas
+            pm, pv, status, inicio, None, FONTE_TSDB,
+            competicao=competicao))
+    return _filtrar_escopo(partidas, liga)
 
 
 def normalizar_tsdb_classificacao(dados, liga):
@@ -465,21 +513,26 @@ def normalizar_espn(dados, liga):
             minuto = int(achado.group(1)) if achado else None
         nome = lambda c: ((c.get("team") or {}).get("shortDisplayName")
                           or (c.get("team") or {}).get("displayName"))
+        competicao = nome_competicao(
+            ((ev.get("league") or {}).get("name")), liga["nome"])
+        if liga["codigo"] == "CL":
+            competicao = "UEFA Champions League"
+        elif liga["codigo"] == "PAL" and competicao == "Palmeiras":
+            competicao = "Brasileirão Série A"
         partidas.append(_partida(
             liga, nome(casa), nome(fora),
             _int_ou_none(casa.get("score")) if status != "agendado" else None,
             _int_ou_none(fora.get("score")) if status != "agendado" else None,
-            status, ev.get("date") or "", minuto, FONTE_ESPN))
-    return partidas
+            status, ev.get("date") or "", minuto, FONTE_ESPN,
+            competicao=competicao))
+    return _filtrar_escopo(partidas, liga)
 
 
 # ---- Notícias (RSS) ----------------------------------------------------------
 
 _PALAVRAS_FUTEBOL = re.compile(
-    r"\b(futebol|brasileir[aã]o|copa do mundo|copa do brasil|libertadores|"
-    r"sele[çc][aã]o|champions|premier league|la liga|bundesliga|serie a|"
-    r"ligue 1|gol|gols|goleiro|artilheiro|campeonato brasileiro|"
-    r"torcida|est[aá]dio|treinador|t[eé]cnico da sele)\b", re.IGNORECASE)
+    r"\b(palmeiras|verd[aã]o|champions league|liga dos campe[õo]es|"
+    r"uefa champions)\b", re.IGNORECASE)
 
 
 def _texto_limpo(texto, limite=280):
@@ -551,10 +604,18 @@ def _carregar(force=False):
         if _favorites is None or force:
             dados = store.load_json("football_favorites.json", {})
             dados = dados if isinstance(dados, dict) else {}
+            favoritos_salvos = [
+                f for f in dados.get("favoritos") or []
+                if isinstance(f, dict) and f.get("time")
+                and f.get("liga") in LIGA_POR_CODIGO]
+            # Favorito inicial do dono: Palmeiras, sem escolha manual.
+            # A marca evita recriar se ele remover depois.
+            if not favoritos_salvos and not dados.get("padrao_aplicado"):
+                favoritos_salvos = [{"time": "Palmeiras", "liga": "PAL"}]
             _favorites = {
-                "favoritos": [f for f in dados.get("favoritos") or []
-                              if isinstance(f, dict) and f.get("time") and f.get("liga")],
+                "favoritos": favoritos_salvos,
                 "notificacoes_ligadas": bool(dados.get("notificacoes_ligadas", True)),
+                "padrao_aplicado": True,
             }
         return _state
 
@@ -567,6 +628,7 @@ def _salvar_cache():
 
 def _salvar_favoritos():
     with _lock:
+        _favorites["padrao_aplicado"] = True
         os.makedirs(store.DATA_DIR, exist_ok=True)
         store.save_json("football_favorites.json", _favorites)
 
@@ -580,8 +642,14 @@ def favoritos():
 def _eh_favorito(partida, lista=None):
     lista = favoritos() if lista is None else lista
     times = {chave_time(partida["mandante"]), chave_time(partida["visitante"])}
-    return any(f["liga"] == partida["liga"] and chave_time(f["time"]) in times
-               for f in lista)
+    for f in lista:
+        if chave_time(f["time"]) not in times:
+            continue
+        # Palmeiras favorito vale em qualquer competição; outro favorito
+        # só dentro da Champions League.
+        if eh_palmeiras(f["time"]) or f["liga"] == partida["liga"] == "CL":
+            return True
+    return False
 
 
 def alternar_favorito(time_nome, liga_codigo):
@@ -633,6 +701,28 @@ def _fd_get(caminho):
 
 def _coletar_fd(liga):
     codigo = liga["codigo"]
+    if codigo == "PAL":
+        # Descobre o id do Palmeiras na fonte em vez de presumir número.
+        dados_times = _fd_get("/teams?name=Palmeiras")
+        time_id = None
+        for t in dados_times.get("teams") or []:
+            if eh_palmeiras(t.get("shortName") or t.get("name")):
+                time_id = t.get("id")
+                break
+        if not time_id:
+            raise FootballError(
+                "Palmeiras não encontrado na football-data.org.")
+        partidas = normalizar_fd_partidas(
+            _fd_get(f"/teams/{time_id}/matches"), liga)
+        return {"fonte": FONTE_FD, "partidas": partidas,
+                "classificacao": [],
+                "classificacao_motivo": (
+                    "Sem tabela única: o Palmeiras aparece em várias "
+                    "competições; a classificação exibida é a da "
+                    "Champions League."),
+                "artilharia": None,
+                "artilharia_motivo": (
+                    "Artilharia exibida só da Champions League.")}
     partidas = normalizar_fd_partidas(
         _fd_get(f"/competitions/{codigo}/matches"), liga)
     classificacao = aplicar_forma(normalizar_fd_classificacao(
@@ -644,25 +734,73 @@ def _coletar_fd(liga):
     except FootballError as exc:
         motivo = f"Artilharia indisponível agora: {exc}"
     return {"fonte": FONTE_FD, "partidas": partidas,
-            "classificacao": classificacao, "artilharia": artilharia,
-            "artilharia_motivo": motivo}
+            "classificacao": classificacao, "classificacao_motivo": "",
+            "artilharia": artilharia, "artilharia_motivo": motivo}
 
 
-def _coletar_tsdb(liga):
+def _temporada_tsdb(now=None):
+    dt = datetime.fromtimestamp(now or time.time(), timezone.utc)
+    inicio = dt.year if dt.month >= 7 else dt.year - 1
+    return f"{inicio}-{inicio + 1}"
+
+
+def _coletar_tsdb(liga, now=None):
+    if liga["codigo"] == "PAL":
+        partidas = []
+        for endpoint in ("eventsnext.php", "eventslast.php"):
+            dados = _get_json(f"{TSDB_BASE}/{endpoint}",
+                              params={"id": PALMEIRAS_TSDB_ID})
+            partidas += normalizar_tsdb_partidas(dados, liga)
+        partidas = list({p["id"]: p for p in partidas}.values())
+        if not partidas:
+            raise FootballError(
+                "TheSportsDB não trouxe jogos do Palmeiras agora.")
+        return {"fonte": FONTE_TSDB, "partidas": partidas,
+                "classificacao": [],
+                "classificacao_motivo": (
+                    "Sem tabela única: o Palmeiras aparece em várias "
+                    "competições; a classificação exibida é a da "
+                    "Champions League."),
+                "artilharia": None,
+                "artilharia_motivo": (
+                    "Artilharia exibida só da Champions League.")}
     liga_id = liga["thesportsdb"]
-    classificacao = normalizar_tsdb_classificacao(
-        _get_json(f"{TSDB_BASE}/lookuptable.php", params={"l": liga_id}), liga)
+    classificacao, motivo_tabela = [], ""
+    try:
+        classificacao = normalizar_tsdb_classificacao(
+            _get_json(f"{TSDB_BASE}/lookuptable.php",
+                      params={"l": liga_id}), liga)
+    except FootballError:
+        classificacao = []
+    if not classificacao:
+        motivo_tabela = (
+            "Classificação da Champions League indisponível na fonte "
+            "gratuita sem token; com o token da football-data.org ela "
+            "aparece aqui.")
     partidas = []
     for endpoint in ("eventsnextleague.php", "eventspastleague.php"):
         dados = _get_json(f"{TSDB_BASE}/{endpoint}", params={"id": liga_id})
         partidas += normalizar_tsdb_partidas(dados, liga)
-    # Deduplica por id canônico (próximos e passados podem se sobrepor).
+    # Rodadas completas da temporada (o next/past gratuito é truncado).
+    for rodada in range(1, 9):
+        try:
+            dados = _get_json(f"{TSDB_BASE}/eventsround.php",
+                              params={"id": liga_id, "r": rodada,
+                                      "s": _temporada_tsdb(now)})
+        except FootballError:
+            continue
+        partidas += normalizar_tsdb_partidas(dados, liga)
     partidas = list({p["id"]: p for p in partidas}.values())
+    if not partidas:
+        raise FootballError(
+            "TheSportsDB não trouxe jogos da Champions League agora.")
     return {"fonte": FONTE_TSDB, "partidas": partidas,
             "classificacao": aplicar_forma(classificacao, partidas),
+            "classificacao_motivo": motivo_tabela,
             "artilharia": None,
-            "artilharia_motivo": ("Artilharia indisponível sem o token "
-                                  "gratuito da football-data.org.")}
+            "artilharia_motivo": ("Artilharia da Champions League "
+                                  "indisponível sem o token gratuito da "
+                                  "football-data.org.")}
 
 
 def _coletar_openfootball(liga, now=None):
@@ -678,25 +816,19 @@ def _coletar_openfootball(liga, now=None):
 
 
 def _coletar_liga(liga, now=None):
-    """Primária com token; fallback sem chave só sem token."""
-    if token():
-        return _coletar_fd(liga)
+    """Primária com token; fallback TheSportsDB sem token ou em falha."""
     erros = []
-    if liga["thesportsdb"]:
+    if token():
         try:
-            return _coletar_tsdb(liga)
+            return _coletar_fd(liga)
         except FootballError as exc:
             erros.append(str(exc))
-    if liga["openfootball"]:
-        try:
-            return _coletar_openfootball(liga, now)
-        except FootballError as exc:
-            erros.append(str(exc))
-    if erros:
-        raise FootballError(" ".join(erros))
-    raise FootballError(
-        "Sem token da football-data.org e sem fonte gratuita verificada "
-        "para esta liga.")
+    try:
+        return _coletar_tsdb(liga, now)
+    except FootballError as exc:
+        erros.append(str(exc))
+    raise FootballError(" ".join(erros) or
+                        "Fonte gratuita indisponível para este escopo.")
 
 
 def _coletar_noticias():
@@ -707,7 +839,8 @@ def _coletar_noticias():
     except FootballError as exc:
         erros.append(str(exc))
     try:
-        itens += normalizar_rss(_get_text(GUARDIAN_RSS), "The Guardian")
+        itens += normalizar_rss(_get_text(GUARDIAN_RSS), "The Guardian",
+                                filtrar_futebol=True)
     except FootballError as exc:
         erros.append(str(exc))
     if not itens and erros:
@@ -771,12 +904,16 @@ def _coletar_live(now):
 def _todas_partidas(estado):
     """Partidas das ligas com o ao vivo (quando ligado) por cima."""
     por_id = {}
-    for bloco in estado["ligas"].values():
+    for codigo, bloco in estado["ligas"].items():
+        if codigo not in LIGA_POR_CODIGO:
+            continue  # cache antigo de ligas fora do escopo
         for p in bloco.get("partidas") or []:
-            por_id[p["id"]] = p
+            if partida_no_escopo(p):
+                por_id[p["id"]] = p
     if live_enabled():
         for p in (estado.get("live") or {}).get("partidas") or []:
-            por_id[p["id"]] = p
+            if partida_no_escopo(p):
+                por_id[p["id"]] = p
     return list(por_id.values())
 
 
@@ -887,6 +1024,9 @@ def _refresh(now=None, force=False, escopo="completo"):
               "notificacoes_novas": 0}
 
     if escopo in ("completo", "ligas"):
+        with _lock:
+            estado["ligas"] = {k: v for k, v in estado["ligas"].items()
+                               if k in LIGA_POR_CODIGO}
         for liga in LIGAS:
             codigo = liga["codigo"]
             try:
@@ -902,6 +1042,7 @@ def _refresh(now=None, force=False, escopo="completo"):
                     else:
                         estado["ligas"][codigo] = {
                             "fonte": "", "partidas": [], "classificacao": [],
+                            "classificacao_motivo": "",
                             "artilharia": None,
                             "artilharia_motivo": ("Artilharia indisponível sem "
                                                   "o token gratuito da "
@@ -1051,17 +1192,19 @@ def loop():
 
 FONTES = [
     {"nome": FONTE_FD, "url": "https://www.football-data.org",
-     "atribuicao": "Dados de ligas e classificação: football-data.org "
-                   "(plano gratuito, placar atrasado)."},
-    {"nome": f"{FONTE_TSDB} / {FONTE_OPENFOOTBALL}",
-     "url": "https://www.thesportsdb.com",
-     "atribuicao": "Sem token: TheSportsDB (colaborativo, truncado, sem "
-                   "ao vivo) e openfootball football.json (CC0, só "
-                   "Premier League verificada)."},
+     "atribuicao": "Champions League e jogos do Palmeiras: "
+                   "football-data.org (plano gratuito, placar atrasado), "
+                   "quando o token está configurado."},
+    {"nome": FONTE_TSDB, "url": "https://www.thesportsdb.com",
+     "atribuicao": "Sem token: TheSportsDB (colaborativo, truncado no "
+                   "gratuito, sem ao vivo e sem tabela da Champions). "
+                   "Palmeiras por time, em qualquer competição que a "
+                   "fonte trouxer (Paulista incluído na verificação)."},
     {"nome": "DW Brasil / The Guardian",
      "url": "https://www.dw.com/pt-br",
-     "atribuicao": "Manchetes dos feeds RSS da DW Brasil (filtradas por "
-                   "futebol) e do Guardian; texto completo no link."},
+     "atribuicao": "Manchetes dos feeds RSS da DW Brasil e do Guardian, "
+                   "filtradas só para Palmeiras e Champions League; "
+                   "texto completo no link."},
 ]
 
 
@@ -1125,6 +1268,7 @@ def payload(now=None):
             "erro": bloco.get("erro") or "",
             "ao_vivo": ao_vivo, "proximas": proximas, "recentes": recentes,
             "classificacao": bloco.get("classificacao") or [],
+            "classificacao_motivo": bloco.get("classificacao_motivo") or "",
             "artilharia": bloco.get("artilharia"),
             "artilharia_disponivel": bloco.get("artilharia") is not None,
             "artilharia_motivo": bloco.get("artilharia_motivo") or "",
@@ -1150,6 +1294,7 @@ def payload(now=None):
         "live_rotulo": ROTULO_LIVE if live_enabled() else "",
         "live_aviso": "" if live_enabled() else AVISO_LIVE_DESLIGADO,
         "live_erro": bloco_live.get("erro") or "" if live_enabled() else "",
+        "escopo": "UEFA Champions League e Palmeiras (qualquer competição)",
         "ligas": ligas_saida,
         "ao_vivo": [p for p in todas if p["status"] == "ao_vivo"],
         "proximas": sorted(
@@ -1160,7 +1305,9 @@ def payload(now=None):
             (p for p in todas if p["status"] == "encerrado"),
             key=lambda p: p["inicio"], reverse=True)[:30],
         "noticias": {
-            "itens": bloco_noticias.get("itens") or [],
+            "itens": [i for i in bloco_noticias.get("itens") or []
+                      if _PALAVRAS_FUTEBOL.search(
+                          f"{i.get('titulo', '')} {i.get('resumo', '')}")],
             "atualizado_em": int(bloco_noticias.get("atualizado_em") or 0),
             "idade_segundos": _idade(bloco_noticias.get("atualizado_em") or 0, agora),
             "desatualizado": _desatualizado(bloco_noticias, agora)
@@ -1169,7 +1316,11 @@ def payload(now=None):
             "fonte": "DW Brasil / The Guardian (RSS)",
         },
         "favoritos": lista_favoritos,
-        "notificacoes": list(estado.get("notificacoes") or []),
+        "notificacoes": [n for n in estado.get("notificacoes") or []
+                         if n.get("liga") in LIGA_POR_CODIGO
+                         and (n.get("liga") == "CL"
+                              or eh_palmeiras(n.get("mandante"))
+                              or eh_palmeiras(n.get("visitante")))],
         "notificacoes_ligadas": notificacoes_ligadas(),
         "fontes": fontes,
     }
@@ -1202,7 +1353,8 @@ def panel_block(now=None):
     agora = time.time() if now is None else now
     dados = payload(now=agora)
     classificacao = {"liga": "", "codigo": "", "linhas": []}
-    for liga in dados["ligas"]:
+    for liga in sorted(dados["ligas"],
+                       key=lambda l: l["codigo"] != "CL"):
         if liga["classificacao"]:
             classificacao = {
                 "liga": liga["nome"], "codigo": liga["codigo"],
