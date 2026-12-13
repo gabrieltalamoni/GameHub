@@ -935,3 +935,33 @@ football-data.org e definir o token no Pi, decidir o live ESPN,
 aprovar as prévias, publicar o servidor, OTA com código da tela
 preservando o slot de retorno, favoritar os times e confirmar
 fisicamente.
+
+### Persona Neutro grafite selecionável (13/12/2026, local, sem OTA)
+
+Pedido do dono após ver as variantes neutras: cor de identidade do
+Persona selecionável nas Configurações, linha "Cor do Persona" com
+Vermelho (padrão de quem já usa), Vermelho noite e Neutro grafite,
+persistida na NVS (`personaColor`, padrão 0; valor inválido volta ao
+vermelho) e trocável sem OTA nos dois sentidos. Paleta pura em
+`PanelPersonaStyle.h` (`palette()`): grafite 0x3A3D42 na lateral,
+cunha do descanso e preenchimentos, texto grafite escuro sobre o bloco
+ativo branco, cinza claro 0x9AA3AF como identidade legível sobre o
+fundo escuro e borda 0x565E68; cores-chave travadas por `static_assert`
+no RGB565. Vale para lateral, cenas, faixa Tuya, Futebol, Jogos,
+Configurações e descanso Persona; contorno de toque e selo pendente
+inclinados em cinza claro no neutro (verde-limão/ciano continuam no
+visual atual e no Persona vermelho). Visual atual e interface 2.5
+intactos. Validação automática local: testes de host verdes (34
+checagens em `test_panel_persona.cpp`, 9 novas de paleta/contraste;
+`test_panel_home_v2.cpp` segue fora neste Linux por incompatibilidade
+pré-existente), simulador com 3 cenas novas (`persona-neutro-home`,
+`persona-neutro-luzes`, `persona-neutro-configuracoes`), regressão
+visual com 47 imagens (só `persona-configuracoes` regravada pela linha
+da cor, mais as 3 novas) e compilação arduino-cli/core esp32:esp32
+3.3.12 com 2.608.932 bytes (82%) da partição e 81.008 bytes (24%) de
+RAM global; binário fora do Git em
+`build-guition-persona-neutro/Painel.ino.bin`, incluindo faixa Tuya,
+contorno inclinado e Football Hub locais. Sem push, sem publicar no
+Pi e sem OTA. Pendente: aprovação das prévias, OTA com código da tela
+preservando o slot de retorno e confirmação física da troca nas
+Configurações.
