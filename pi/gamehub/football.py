@@ -104,6 +104,7 @@ INTERVALO_SEM_JOGO = 6 * 3600
 INTERVALO_NOTICIAS = 30 * 60
 INTERVALO_MANUAL_MINIMO = 180
 FD_INTERVALO_MINIMO = 6.1  # 10 pedidos/min do plano gratuito, com folga
+TSDB_INTERVALO_MINIMO = 1.1  # TheSportsDB gratuita limita rajadas (429)
 BACKOFF_TETO = 6 * 3600
 MAX_NOTIFICACOES = 50
 MAX_EVENTOS_VISTOS = 500
@@ -113,6 +114,7 @@ _refreshing = False
 _state = None          # cache carregado do disco (dict)
 _favorites = None      # {"favoritos": [...], "notificacoes_ligadas": bool}
 _last_fd_request = 0.0
+_last_tsdb_request = 0.0
 _last_manual_refresh = 0.0
 _live_blocked_until = 0.0
 _live_failures = 0
@@ -136,6 +138,13 @@ def http_get(url, headers=None, params=None):
 
 
 def _get_json(url, headers=None, params=None):
+    global _last_tsdb_request
+    if "thesportsdb.com" in url:
+        espera = TSDB_INTERVALO_MINIMO - (time.monotonic()
+                                          - _last_tsdb_request)
+        if _last_tsdb_request and espera > 0:
+            sleep(espera)
+        _last_tsdb_request = time.monotonic()
     try:
         resp = http_get(url, headers=headers, params=params)
     except Exception as exc:  # rede fora, DNS, timeout
@@ -848,8 +857,10 @@ def _coletar_noticias():
     vistos, unicos = set(), []
     for item in sorted(itens, key=lambda i: i["publicado_em"], reverse=True):
         chave = item["link"]
-        if chave not in vistos:
+        titulo_chave = _sem_acento(item["titulo"]).lower()
+        if chave not in vistos and titulo_chave not in vistos:
             vistos.add(chave)
+            vistos.add(titulo_chave)
             unicos.append(item)
     return unicos[:20]
 
@@ -1027,7 +1038,7 @@ def _refresh(now=None, force=False, escopo="completo"):
         with _lock:
             estado["ligas"] = {k: v for k, v in estado["ligas"].items()
                                if k in LIGA_POR_CODIGO}
-        for liga in LIGAS:
+        for liga in sorted(LIGAS, key=lambda l: l["codigo"] != "PAL"):
             codigo = liga["codigo"]
             try:
                 coletado = _coletar_liga(liga, agora)

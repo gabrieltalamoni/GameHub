@@ -156,6 +156,7 @@ class FootballTests(unittest.TestCase):
         for chave in self.env_antigo:
             os.environ.pop(chave, None)
         football._last_fd_request = 0.0
+        football._last_tsdb_request = 0.0
         football._last_manual_refresh = 0.0
         football._live_blocked_until = 0.0
         football._live_failures = 0
