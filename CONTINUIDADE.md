@@ -835,3 +835,37 @@ escala 0,776 e que a menor fração legítima 1/67), sem tolerância na
 comparação e sem regravar referência. Validação: regressão visual com
 42 imagens idênticas no compilador local e também com FMA forçado.
 Sem push nesta etapa; o dono importa o bundle e faz o push da correção.
+
+### Persona: interruptores Tuya de volta na página Luzes (12/12/2026)
+
+Regressão relatada pelo dono: no estilo Persona ele não achava os
+Botões 1 a 4 nem o led mesa videogame. Causa: o Pi publica os
+interruptores Tuya em `/api/panel` normalmente e o visual atual os
+mostra no rodapé "Casa (Tuya)" da página Luzes, mas a página Luzes
+própria do Persona não incluía esse rodapé. Correção só no Persona:
+faixa "CASA (TUYA)" abaixo da grade, blocos grandes com nome, estado e
+power minimalista, ligado em branco com texto vermelho e desligado
+vazado, comando igual ao visual atual (`/api/lights` com
+tuya/id/code/on), retorno otimista com selo "enviando…" até o painel
+confirmar (prazo de 15 s volta ao estado real) e bloqueio sem dado
+atual. Item que o Pi não publica como luz (ex.: Garagem) aparece
+somente leitura, sem botão de comando — portões/fechaduras seguem
+somente leitura. Layout: com 1-2 fileiras de luzes a grade mantém o
+bloco cheio; com 7-8 luzes a grade usa bloco compacto (power e −/+
+sem sobreposição) para a faixa caber inteira acima da barra da base;
+até 8 itens Tuya (3 colunas, 4 quando passam de 6). Auditoria das
+demais páginas Persona: sem outra perda de comando do mesmo tipo —
+LEDs do PC, PC, TV, Consoles, Câmeras, Histórico e Desligamento
+continuam acessíveis pela lateral nas páginas atuais emolduradas;
+perdas restantes são de informação/atalho já conhecidas (Casa sem
+energia/tomadas, movimento e previsão; Home sem cena "acesas"/ligar
+tudo; Configurações sem brilho/arte/diagnóstico, que seguem no visual
+atual). Validação: testes de host 15/15 arquivos (novas checagens de
+layout, somente-leitura e otimista em `test_panel_persona.cpp`),
+simulador com cenário `persona-luzes` semeando os 6 itens Tuya e
+checando comando do Botão 2 e ausência de botão na Garagem, regressão
+visual com 42 imagens idênticas (só `persona-luzes.png` regravada) e
+compilação arduino-cli/core esp32:esp32 3.3.12: 2.590.246 bytes
+(82%) da partição e 80.760 bytes (24%) de RAM global. Binário fora do
+Git em `build-guition-persona-tuya/Painel.ino.bin`. Sem push e sem
+OTA nesta etapa; aguarda aprovação da prévia e código da tela.
