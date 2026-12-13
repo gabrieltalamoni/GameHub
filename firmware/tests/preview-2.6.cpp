@@ -318,6 +318,7 @@ static void render(){
   updateDoorIndicator();
   buttons.clear();g26Use(frameMap);
   persona::uiStyle=personaSim?1:0;persona::idleStyle=idleStyleSim;
+  panelfeedback::setNeutralFeedback(personaSim&&persona::neutral());
   persona::persist=[](){idleStyleSim=persona::idleStyle;};
   persona::previewIdle=[](){idleClock=true;dirty=true;};
   persona::backTo25=[](){};
@@ -393,7 +394,7 @@ static void baseData(){
   lightNotify=[](const String& m){toast(m);};
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
-  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;persona::footballOpen=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
+  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;persona::color=0;panelfeedback::setNeutralFeedback(false);persona::footballOpen=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
 }
 
 // Futebol de exemplo, claramente de simulação (fonte "simulação", times
@@ -519,6 +520,15 @@ int main(int argc,char** argv){
   else if(scene.rfind("persona-",0)==0){
     personaSim=true;
     if(scene=="persona-home"||scene=="persona-toque")tab=T_HOME;
+    else if(scene=="persona-neutro-home"){tab=T_HOME;persona::color=1;}
+    else if(scene=="persona-neutro-luzes"){tab=T_LUZES;persona::color=1;
+      D.tuya={{"tuya-led","led mesa videogame",false,true,""},
+              {"tuya-garagem","Garagem",true,false,""},
+              {"tuya-sw","Botão 1",true,true,"switch_1"},
+              {"tuya-sw","Botão 2",false,true,"switch_2"},
+              {"tuya-sw","Botão 3",false,true,"switch_3"},
+              {"tuya-sw","Botão 4",false,true,"switch_4"}};}
+    else if(scene=="persona-neutro-configuracoes"){tab=T_PANEL;persona::color=1;}
     else if(scene=="persona-intensidade"){tab=T_HOME;panelpersona::intensityTouch(persona::intensity,1,70,millis());}
     else if(scene=="persona-luzes"){tab=T_LUZES;
       // Interruptores Tuya como o Pi publica (regressão: sumiam no Persona).

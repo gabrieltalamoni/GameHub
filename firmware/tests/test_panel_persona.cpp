@@ -27,6 +27,34 @@ int main() {
         std::strcmp(NAV_LABELS_DISPLAY[9], "HISTÓRICO") == 0 &&
         std::strcmp(NAV_LABELS_DISPLAY[11], "CONFIGURAÇÕES") == 0);
   check("menus acendem destino pai", navIndexForTab(12) == 1 && navIndexForTab(13) == 4);
+  // Cor do Persona: vermelho é o padrão de quem já usa; neutro grafite
+  // só entra por escolha salva, lixo volta ao vermelho.
+  check("cor padrao e vermelho", normalizeColor(0) == PersonaColor::Red);
+  check("1 e neutro grafite", normalizeColor(1) == PersonaColor::Neutral);
+  check("lixo volta ao vermelho", normalizeColor(9) == PersonaColor::Red &&
+        normalizeColor(-1) == PersonaColor::Red);
+  check("rotulos da cor", std::strcmp(colorLabel(PersonaColor::Red), "Vermelho") == 0 &&
+        std::strcmp(colorLabel(PersonaColor::Neutral), "Neutro grafite") == 0);
+  Palette red = palette(PersonaColor::Red, false);
+  Palette redNight = palette(PersonaColor::Red, true);
+  Palette neu = palette(PersonaColor::Neutral, false);
+  Palette neuNight = palette(PersonaColor::Neutral, true);
+  check("paleta vermelha intacta", red.accent == 0xD90429u &&
+        red.accentOnWhite == 0xD90429u && redNight.accent == 0x8F031Bu);
+  check("paleta neutra grafite", neu.accent == 0x3A3D42u &&
+        neu.accentOnWhite == 0x23262Bu && neu.accentText == 0x9AA3AFu &&
+        neu.accentBorder == 0x565E68u);
+  check("neutro ignora noite contida", neu.accent == neuNight.accent &&
+        neu.accentText == neuNight.accentText);
+  auto lum = [](uint32_t c) {
+    return 0.2126 * ((c >> 16) & 255) + 0.7152 * ((c >> 8) & 255) +
+           0.0722 * (c & 255);
+  };
+  check("contraste neutro: texto branco na lateral grafite",
+        lum(0xF5F7FAu) - lum(neu.accent) > 150);
+  check("contraste neutro: ativo escuro no branco e identidade no fundo",
+        lum(0xF5F7FAu) - lum(neu.accentOnWhite) > 180 &&
+        lum(neu.accentText) - lum(0x05070Du) > 100);
   check("cameras e historico na lateral", navIndexForTab(10) == 8 && navIndexForTab(8) == 9);
 
   Intensity s;
