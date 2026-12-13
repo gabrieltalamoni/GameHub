@@ -70,6 +70,47 @@ int main() {
     geomOk = geomOk && g.bodyW > 120 && g.bodyH > 60;
   }
   check("power grande sem sobrepor -/+ nem corpo", geomOk);
+  // Bloco compacto da grade com faixa Tuya: power sem sobrepor −/+.
+  {
+    LightGeom g = lightGeom(300, 132);
+    check("power compacto sem sobrepor -/+",
+          !rectsOverlap(g.powerX, g.powerY, g.powerW, g.powerH,
+                        g.minusX, g.btnY, g.btnW, g.btnH) &&
+          !rectsOverlap(g.powerX, g.powerY, g.powerW, g.powerH,
+                        g.plusX, g.btnY, g.btnW, g.btnH) &&
+          g.powerY + g.powerH < g.btnY && g.btnH >= 44);
+  }
+
+  // Interruptores Tuya (regressão: sumiram da página Luzes Persona).
+  check("tuya luz comanda, sem luz e somente leitura",
+        tuyaCommandable(true) && !tuyaCommandable(false));
+  check("tuya otimista mostra pretendido e volta ao real",
+        tuyaDisplayOn(false, true, true, 100) &&
+        tuyaStillPending(false, true, true, 100) &&
+        !tuyaStillPending(true, true, true, 100) &&
+        tuyaDisplayOn(false, true, true, TUYA_PENDING_MS) == false &&
+        !tuyaStillPending(false, true, true, TUYA_PENDING_MS));
+  {
+    // 4 luzes + 6 Tuya (caso do dono): grade cheia + faixa 3x2 grande.
+    LightsLayout l = lightsLayout(4, 6);
+    int tuyaBottom = l.tuyaY + 2 * l.tuyaBlockH + 12;
+    check("layout 4 luzes + 6 tuya cabe sem apertar",
+          l.showTuya && l.rowH == 154 && l.tuyaCols == 3 && l.tuyaRows == 2 &&
+          tuyaBlockW(l.tuyaCols) >= 290 && l.tuyaBlockH >= 64 &&
+          tuyaBottom <= 700);
+    // 7-8 luzes + 6 Tuya: grade compacta, faixa inteira acima da base.
+    LightsLayout l7 = lightsLayout(7, 6);
+    int bottom7 = l7.tuyaY + 2 * l7.tuyaBlockH + 12;
+    check("layout 7 luzes + 6 tuya cabe compacto",
+          l7.rowH == 132 && l7.tuyaBlockH >= 56 && bottom7 <= 700 &&
+          l7.tuyaY > l7.gridY + 3 * l7.rowH);
+    // Sem Tuya, layout é o de sempre; 8 Tuya viram 4 colunas.
+    LightsLayout l0 = lightsLayout(7, 0);
+    LightsLayout l8 = lightsLayout(4, 8);
+    check("sem tuya nao muda; 8 tuya em 4 colunas",
+          !l0.showTuya && l0.rowH == 154 && l8.tuyaCols == 4 &&
+          tuyaBlockW(4) >= 210);
+  }
   std::printf("falhas: %d\n", failures);
   return failures ? 1 : 0;
 }

@@ -490,7 +490,14 @@ int main(int argc,char** argv){
     personaSim=true;
     if(scene=="persona-home")tab=T_HOME;
     else if(scene=="persona-intensidade"){tab=T_HOME;panelpersona::intensityTouch(persona::intensity,1,70,millis());}
-    else if(scene=="persona-luzes")tab=T_LUZES;
+    else if(scene=="persona-luzes"){tab=T_LUZES;
+      // Interruptores Tuya como o Pi publica (regressão: sumiam no Persona).
+      D.tuya={{"tuya-led","led mesa videogame",false,true,""},
+              {"tuya-garagem","Garagem",true,false,""},
+              {"tuya-sw","Botão 1",true,true,"switch_1"},
+              {"tuya-sw","Botão 2",false,true,"switch_2"},
+              {"tuya-sw","Botão 3",false,true,"switch_3"},
+              {"tuya-sw","Botão 4",false,true,"switch_4"}};}
     else if(scene=="persona-detalhe"){tab=T_LUZES;lightDetailId="ws";}
     else if(scene=="persona-casa"){tab=T_CASA;D.doors[1].open=true;}
     else if(scene=="persona-cameras")tab=T_CAMERAS;
@@ -579,6 +586,33 @@ int main(int argc,char** argv){
     if(sent.size()!=1||sent[0].path!="/api/display/scenes/widgets"||
        sent[0].body.indexOf("\"base_revision\":7")<0){
       std::cerr<<"salvar nao enviou a composicao com revisao base\n";bad++;}
+  }
+  if(scene=="persona-luzes"){
+    // Faixa Tuya: 7 luzes (grade compacta) + 6 itens, layout do estilo.
+    auto lay=panelpersona::lightsLayout((int)D.lights.size(),(int)D.tuya.size());
+    int bw=panelpersona::tuyaBlockW(lay.tuyaCols);
+    auto tuyaBtn=[&](int i){
+      int x=300+(i%lay.tuyaCols)*(bw+16),y=lay.tuyaY+(i/lay.tuyaCols)*(lay.tuyaBlockH+12);
+      for(auto& b:buttons)if(b.x==x&&b.y==y&&b.w==bw&&b.h==lay.tuyaBlockH)return true;
+      return false;};
+    // Botões 1-4 e led mesa videogame comandáveis; Garagem (sem luz)
+    // somente leitura, sem botão.
+    if(!tuyaBtn(0)||tuyaBtn(1)||!tuyaBtn(2)||!tuyaBtn(3)||!tuyaBtn(4)||!tuyaBtn(5)){
+      std::cerr<<"faixa Tuya sem os botoes esperados\n";bad++;}
+    // Toque no Botão 2 (desligado) comanda com id+code, como no visual atual.
+    sent.clear();
+    int bx=300+(3%lay.tuyaCols)*(bw+16),by=lay.tuyaY+(3/lay.tuyaCols)*(lay.tuyaBlockH+12);
+    for(auto& b:buttons)if(b.x==bx&&b.y==by)b.fn();
+    if(sent.size()!=1||sent[0].path!="/api/lights"||
+       sent[0].body.indexOf("\"tuya\":\"tuya-sw\"")<0||
+       sent[0].body.indexOf("\"code\":\"switch_2\"")<0||
+       sent[0].body.indexOf("\"on\":true")<0){
+      std::cerr<<"Botao 2 nao enviou o comando Tuya esperado\n";bad++;}
+    // Otimista: re-render mostra pretendido pendente sem novo comando.
+    render();sent.clear();
+    if(!persona::tuyaPendings.empty()&&
+       !panelpersona::tuyaStillPending(false,true,true,0)){
+      std::cerr<<"pendente Tuya nao ficou registrado\n";bad++;}
   }
   if(scene=="iluminacao-7"){
     if(buttons.size()!=21){std::cerr<<"grade deveria ter 21 botoes (7 blocos x 3), tem "<<buttons.size()<<"\n";bad++;}
