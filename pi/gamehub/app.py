@@ -40,6 +40,7 @@ import backup as backup_mod
 import home_report
 import events as events_mod
 import command_token
+import football
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -50,6 +51,7 @@ app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_pat
 app.register_blueprint(pixel_display.bp)
 app.register_blueprint(panel_assets.bp)   # arte 2.6 da Guition, somente leitura
 app.register_blueprint(events_mod.bp)     # eventos SSE/long-poll; /api/panel segue igual
+app.register_blueprint(football.bp)       # Football Hub; coleta em thread própria
 app.before_request(command_token.check)   # token opcional, desligado por padrão
 
 @app.after_request
@@ -680,6 +682,7 @@ def api_panel():
                     for d in tuya.remotes_status(cfg).get("devices", [])],
         "preset": (cfg.get("display") or {}).get("preset", ""),
         "display_scenes": display_scenes.panel_block(scenes_doc, "guition", event=scene_event),
+        "football": football.panel_block(),
     })
 
 
@@ -1107,6 +1110,7 @@ def main():
         lambda: cfg["display"]["rest_from"] if cfg["display"].get("rest_enabled") else None)).start()
     lights.party_refresh(cfg)
     threading.Thread(target=party_loop, daemon=True).start()
+    threading.Thread(target=football.loop, daemon=True).start()
     app.run(host="0.0.0.0", port=8080, threaded=True)
 
 

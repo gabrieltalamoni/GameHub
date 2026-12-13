@@ -47,6 +47,13 @@ class PanelAPITests(unittest.TestCase):
                                                              "event": event or "", "source": "auto",
                                                              "scenes": []}),
             "scenes_doc": {},
+            "football": types.SimpleNamespace(
+                panel_block=lambda: {"ok": False, "at": 0, "idade_min": None,
+                                     "ao_vivo": [], "proximos": [], "recentes": [],
+                                     "classificacao": {"liga": "", "codigo": "",
+                                                       "linhas": []},
+                                     "notificacao": None, "fonte": "",
+                                     "live_ativo": False}),
             "scene_events": scene_events,
             "scene_event_tracker": scene_events.EventTracker(),
             "scene_event_lock": threading.Lock(),
@@ -106,6 +113,12 @@ class PanelAPITests(unittest.TestCase):
         self.assertEqual(result['home_status']['at'],123)
         self.namespace['tuya'].state['ok']=True
         self.assertTrue(self.namespace['api_panel']()['home_status']['ok'])
+
+    def test_bloco_football_publicado_no_painel(self):
+        bloco = self.namespace["api_panel"]()["football"]
+        self.assertFalse(bloco["ok"])
+        self.assertEqual(bloco["ao_vivo"], [])
+        self.assertIsNone(bloco["notificacao"])
 
     def test_evento_jogar_publicado_apos_histerese(self):
         # PS5 ligado no estado simulado: a primeira leitura só arma o
