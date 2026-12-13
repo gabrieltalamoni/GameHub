@@ -1,6 +1,6 @@
 // GameHub: Football Hub. Busca própria em /api/football, só com a aba
 // visível e em intervalo próprio; o poll geral não redesenha esta aba.
-let futebolData = null, futebolLoading = false, futebolLiga = "BSA";
+let futebolData = null, futebolLoading = false, futebolLiga = "CL";
 let futebolMensagem = "";
 
 const futebolDataHora = iso => {
@@ -80,7 +80,7 @@ async function futebolPost(caminho, corpo) {
 function renderFutebol() {
   const d = futebolData;
   if (!d) return;
-  if (!d.ligas.some(l => l.codigo === futebolLiga)) futebolLiga = d.ligas[0]?.codigo || "BSA";
+  if (!d.ligas.some(l => l.codigo === futebolLiga)) futebolLiga = d.ligas[0]?.codigo || "CL";
   const liga = d.ligas.find(l => l.codigo === futebolLiga) || d.ligas[0] || {};
   const favoritos = new Set((d.favoritos || []).map(f => f.liga + "|" + f.time.toLowerCase()));
   const ehFavorito = (time, codigo) => favoritos.has(codigo + "|" + String(time).toLowerCase());
@@ -90,8 +90,9 @@ function renderFutebol() {
     : `<p class="futebol-aviso dim">${esc(d.live_aviso)}</p>`;
   const semToken = d.token_configurado ? ""
     : `<p class="futebol-aviso dim">Sem o token gratuito da football-data.org
-       (variável GAMEHUB_FOOTBALL_DATA_TOKEN no Pi): só Brasileirão e Premier
-       League vêm das fontes sem chave, e a artilharia fica indisponível.</p>`;
+       (variável GAMEHUB_FOOTBALL_DATA_TOKEN no Pi): Champions League e
+       Palmeiras vêm da TheSportsDB, truncada no gratuito e sem tabela da
+       Champions nem artilharia.</p>`;
 
   const classificacao = liga.classificacao && liga.classificacao.length
     ? `<div class="futebol-tabela"><table>
@@ -107,7 +108,8 @@ function renderFutebol() {
             data-futebol-fav="${esc(l.time)}" data-liga="${esc(liga.codigo)}"
             aria-label="Alternar favorito ${esc(l.time)}">${ehFavorito(l.time, liga.codigo) ? "★" : "☆"}</button></td>
         </tr>`).join("")}</tbody></table></div>`
-    : `<p class="dim">Classificação indisponível para esta liga agora.${
+    : `<p class="dim">${esc(liga.classificacao_motivo ||
+        "Classificação indisponível agora.")}${
         liga.erro ? " " + esc(liga.erro) : ""}</p>`;
 
   const artilharia = liga.artilharia_disponivel && liga.artilharia && liga.artilharia.length
@@ -135,6 +137,7 @@ function renderFutebol() {
   $("#futebol").innerHTML = `
     <div class="futebol-topo">
       <div><h2>⚽ Futebol</h2>
+      <p class="dim">Só UEFA Champions League e Palmeiras, em qualquer competição.</p>
       <p class="dim">Atualizado ${futebolIdade(d.idade_segundos)}${
         d.ligas.some(l => l.desatualizado && l.disponivel)
           ? " · parte dos dados está desatualizada (último dado bom mantido)" : ""}</p></div>
@@ -151,7 +154,7 @@ function renderFutebol() {
       ${futebolLista(d.proximas.slice(0, 12), "Nenhum jogo próximo nas fontes agora.")}</div>
     <div class="card futebol-card"><h3>Resultados recentes</h3>
       ${futebolLista(d.recentes.slice(0, 12), "Nenhum resultado recente nas fontes agora.")}</div>
-    <div class="card futebol-card"><h3>Classificação e artilharia</h3>
+    <div class="card futebol-card"><h3>Champions League e Palmeiras</h3>
       <div class="futebol-ligas">${d.ligas.map(l =>
         `<button class="futebol-liga${l.codigo === futebolLiga ? " on" : ""}"
            data-futebol-liga="${esc(l.codigo)}">${esc(l.nome)}</button>`).join("")}</div>
@@ -167,14 +170,14 @@ function renderFutebol() {
             <span class="dim">(${esc((d.ligas.find(l => l.codigo === f.liga) || {}).nome || f.liga)})</span>
             <button class="futebol-fav on" data-futebol-fav="${esc(f.time)}" data-liga="${esc(f.liga)}"
               aria-label="Remover favorito ${esc(f.time)}">★</button></p>`).join("")
-        : `<p class="dim">Nenhum favorito. Toque na estrela de um time na
-           classificação ou num jogo.</p>`}
+        : `<p class="dim">Nenhum favorito. O Palmeiras é o favorito inicial;
+           toque na estrela de um time da Champions para acompanhar também.</p>`}
       <h4>Notificações de favoritos</h4>
       <button class="btn futebol-botao" id="futebol-notificacoes">
         ${d.notificacoes_ligadas ? "Desligar notificações" : "Ligar notificações"}</button>
       ${notificacoes}
     </div>
-    <div class="card futebol-card"><h3>Notícias</h3>
+    <div class="card futebol-card"><h3>Notícias do Palmeiras e da Champions</h3>
       <p class="dim">Atualizado ${futebolIdade(d.noticias.idade_segundos)}${
         d.noticias.desatualizado && d.noticias.itens.length ? " · desatualizado" : ""}</p>
       ${noticias}</div>
