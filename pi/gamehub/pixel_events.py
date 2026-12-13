@@ -113,8 +113,7 @@ def start(snapshot):
     def write():
         while True:
             try:
-                if not lights.state["partylight"].get("busy") or not display.cfg["power"]:
-                    display.tick(transport)
+                display.tick(transport)
             except Exception:log.exception("Pixel Display: fila de saída")
             time.sleep(.5)
     for name,fn in (("pixel-events",observe),("pixel-ble",write)):

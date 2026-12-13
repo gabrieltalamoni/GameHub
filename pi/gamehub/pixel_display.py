@@ -177,11 +177,16 @@ class Display:
                 previous["until"]=None
                 previous["stale"]=self.clock()+600
             self.showing=None
+            if self.failures: ble_radio.record("ipixel","retentativa")
             adapter=self.cfg["adapter"]
             wake=bool(item and (self.last is None or self.last[0]!=epoch))
             self.report="Enviando"
         try:
-            transport(addr,adapter,item,wake,lambda:self.power_epoch==epoch)
+            priority = (ble_radio.POWER if wake or item is None else
+                        ble_radio.BACKGROUND if ambient or item.get("serial") else
+                        ble_radio.MANUAL if source is self.cfg["manual"] else ble_radio.NORMAL)
+            with ble_radio.priority(priority):
+                transport(addr,adapter,item,wake,lambda:self.power_epoch==epoch)
         except Exception as exc:
             with self.lock:
                 if epoch==self.power_epoch:
@@ -223,7 +228,9 @@ async def deliver(address, adapter, item, wake, current):
     client=AsyncClient(device)
     delivered=False
     try:
+        started=time.monotonic()
         await client.connect()
+        ble_radio.record("ipixel","conexão",seconds=time.monotonic()-started)
         info=client.get_device_info()
         if (info.width,info.height)!=(64,16):raise ValueError("Dimensões divergentes")
         if not current():return
@@ -248,7 +255,9 @@ async def deliver(address, adapter, item, wake, current):
                     image = pixel_art.compose(*(item[k] for k in ("message","gif","color")))
                 if current():
                     # Em pypixelcolor 0.5.0, a sessão permite personalizar o plano de escrita.
+                    started=time.monotonic()
                     await client._session.execute_command(compact_gif_plan, image)
+                    ble_radio.record("ipixel","GIF confirmado",bytes=len(image),seconds=time.monotonic()-started)
         delivered=True
     finally:
         try:await client.disconnect()
@@ -258,9 +267,12 @@ async def deliver(address, adapter, item, wake, current):
 
 def transport(*args):
     async def send():
-        async with ble_radio.turn(args[1]):
+        item=args[2]
+        priority=ble_radio.requested_priority()
+        async with ble_radio.turn(args[1],device="ipixel",operation="conteúdo" if item else "apagar",
+                                  priority=priority,timeout=25) as adapter:
             if args[-1]():
-                await asyncio.wait_for(deliver(*args),40)
+                await asyncio.wait_for(deliver(args[0],adapter,*args[2:]),40)
     asyncio.run(send())
 
 

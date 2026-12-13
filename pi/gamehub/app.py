@@ -32,6 +32,8 @@ import temperature_history
 import system_control
 import network_monitor
 import camera
+import ble_radio
+import ble_host
 import pixel_display
 import pixel_events
 import panel_assets
@@ -750,13 +752,26 @@ def api_console_job_status(job_id):
     return jsonify(consoles.job_status(job_id))
 
 
+@app.get("/api/system/bluetooth")
+def api_system_bluetooth():
+    report=ble_radio.diagnostics()
+    report.update(ble_host.host_status())
+    report["jbl"]=partylight.status()
+    report["strips"]=[{"id":d["id"],"name":d["name"]} for d in lights._ws_devices()]
+    report["pixel"]={"configured":bool(pixel_display.display.cfg["address"]),"status":pixel_display.display.report}
+    return jsonify(report)
+
+
 @app.get("/api/system/health")
 def api_system_health():
     integrations = [{"platform": pf, "ok": bool(p.get("ok")), "error": p.get("error") or "",
                      "configured": bool(p.get("configured"))}
                     for pf, p in state.get("profiles", {}).items()]
-    response = jsonify({**system_control.status(),
-                        **server_health.collect(integrations, backup_mod.status()),
+    health = server_health.collect(integrations, backup_mod.status())
+    ble_radio.observe_power(health.get("power_flags"))
+    response = jsonify({"server_version": "2.7.0", "bluetooth_version": "2.0",
+                        **system_control.status(),
+                        **health,
                         "command_token_enabled": command_token.enabled(),
                         "events_version": events_mod.version(),
                         "lights_telemetry": lights.telemetry()})
@@ -1091,6 +1106,11 @@ lights.on_scene = _scene_extras
 
 
 def main():
+    try:
+        ble_radio.configure(store.load_json("bluetooth-manager.json",{}))
+    except ValueError as exc:
+        log.error("Configuração Bluetooth recusada: %s",exc)
+        ble_radio.configure({"adapter":"configuração inválida"})
     pixel_events.start(lambda: (state, cfg, scenes_doc))
     consoles.start(cfg)
     threading.Thread(target=network_monitor.loop, args=(lambda: cfg,), daemon=True).start()
