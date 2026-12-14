@@ -950,7 +950,12 @@ void setup() {
   lightNotify = [](const String& message) { toast(message); };
   startWifi();
   lastInteractionAt=millis();
-  panelOta.setup(web,[](){return !commandBusy && !panelasset::busy(assetUpdate);},[](){dirty=true; if(panelOta.uploading)render();});
+  // Token compilado (PanelSecrets.h, fora do Git) também protege a OTA
+  // pelo navegador; vazio deixa o endpoint indisponível, sem quebrar o
+  // caminho do código da tela.
+  panelOta.setup(web,[](){return !commandBusy && !panelasset::busy(assetUpdate);},
+                 [](){dirty=true; if(panelOta.uploading)render();},
+                 GAMEHUB_COMMAND_TOKEN);
   web.on("/", handleRoot);
   web.on("/save", HTTP_POST, handleSave);
   web.on("/api/status", HTTP_GET, []() {
