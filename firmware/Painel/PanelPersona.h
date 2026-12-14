@@ -10,6 +10,7 @@
 // Sem arte/logotipo/personagem protegido: só linguagem gráfica.
 #include "PanelPersonaStyle.h"
 #include "PanelFootball.h"
+#include "PanelPhase1.h"
 
 namespace persona {
 
@@ -449,6 +450,8 @@ inline void lightsPage() {
   baseBar();
 }
 
+inline void phase1Strip();  // definida abaixo da Casa
+
 inline void casaPage() {
   label("CASA", 300, 42);
   int y = 84;
@@ -471,8 +474,50 @@ inline void casaPage() {
     g26Text(!d.online ? "Sem leitura" : d.open ? "Aberto" : "Fechado",
             x + 20, y + 78, F26_R18, alert ? AMBER : DIM, 190, middle_left);
   }
-  g26Text("Portões e fechaduras: somente leitura", 300, 566, F26_R18, DIM, 700, middle_left);
+  g26Text("Portões e fechaduras: somente leitura", 300, 552, F26_R18, DIM, 700, middle_left);
+  phase1Strip();
   baseBar();
+}
+
+// Fase 1 na Casa: faixa larga somente leitura (sem botão, sem comando)
+// com energia estimada — sempre rotulada estimada, separada do medido —
+// e o estado da luz adaptativa. Bloco ausente no Pi = "sem leitura".
+// Fundo liso, diagonal e paleta do Persona (vermelho ou neutro).
+inline void phase1Strip() {
+  const int x = 300, y = 580, w = 936, h = 112;
+  block(x, y, w, h, SURF, BORDER);
+  para(x, y, 16, h, BLOCK_SKEW, accent());
+  const Phase1Data& ph = D.phase1;
+  // Energia estimada (esquerda).
+  g26Text("ENERGIA ESTIMADA", x + 56, y + 30, F26_P25, accentText(), 420,
+          middle_left, 2);
+  if (ph.energyPresent) {
+    g26Text(num(ph.wattsNow, 0) + " W agora · " + num(ph.todayKwh, 2) +
+                " kWh hoje",
+            x + 56, y + 68, F26_P34, TEXT, 440, middle_left);
+    g26Text("mês " + num(ph.monthKwh, 1) + " kWh · estimativa, não medido",
+            x + 56, y + 96, F26_R18, DIM, 440, middle_left);
+  } else {
+    g26Text("Sem leitura", x + 56, y + 68, F26_P34, DIM, 440, middle_left);
+    g26Text("o Pi ainda não publica a estimativa", x + 56, y + 96, F26_R18,
+            DIM, 440, middle_left);
+  }
+  // Luz adaptativa (direita).
+  int rx = x + 512;
+  g26Text("LUZ ADAPTATIVA", rx, y + 30, F26_P25, accentText(), 380,
+          middle_left, 2);
+  String state = panelphase1::adaptiveLabel(
+      ph.adaptivePresent, ph.adaptiveEnabled, ph.adaptiveObserveOnly,
+      ph.adaptivePaused);
+  g26Text(state, rx, y + 68, F26_P34,
+          ph.adaptivePresent ? TEXT : DIM, 380, middle_left);
+  String detail;
+  if (!ph.adaptivePresent) detail = "o Pi ainda não publica o estado";
+  else if (panelphase1::targetOk(ph.adaptiveBri, ph.adaptiveTempK))
+    detail = String("alvo ") + ph.adaptiveBri + "% · " + ph.adaptiveTempK +
+             " K" + (ph.adaptiveNight ? " · noite" : "");
+  else detail = "alvo —";
+  g26Text(detail, rx, y + 96, F26_R18, DIM, 380, middle_left);
 }
 
 // Futebol Persona (somente leitura, sem comando a dispositivo): bloco

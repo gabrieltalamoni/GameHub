@@ -81,6 +81,17 @@ struct FootballData {
   String notification;     // aviso recente publicado pelo Pi ("" = nenhum)
   long notificationAt = 0;
 };
+// Fase 1 (blocos energy_estimate/adaptive_lights do /api/panel, somente
+// leitura). present=false = Pi antigo sem o bloco: a tela mostra
+// "sem leitura" em vez de inventar número. Estimado é sempre rotulado
+// como estimado, separado do medido das tomadas.
+struct Phase1Data {
+  bool energyPresent = false;
+  float wattsNow = 0, todayKwh = 0, monthKwh = 0, sessionKwh = 0;
+  bool adaptivePresent = false, adaptiveEnabled = false;
+  bool adaptiveObserveOnly = true, adaptiveNight = false, adaptivePaused = false;
+  int adaptiveBri = -1, adaptiveTempK = 0;
+};
 struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
@@ -142,6 +153,7 @@ struct PanelData {
   bool energyHasData = false, energyTodayHasData = false;
   std::vector<Game> playing, recent;
   FootballData football;
+  Phase1Data phase1;
 };
 
 struct Cmd { String path, body; uint32_t queuedAt; uint32_t seq = 0; String lightId; };

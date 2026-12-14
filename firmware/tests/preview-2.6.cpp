@@ -365,6 +365,11 @@ static void baseData(){
   D.wOk=true;D.wAt=nowPi()-60;D.wTemp=27;D.wText="Garoa";D.city="Tambaú";D.days.push_back({"2026-12-02","Garoa",31,19,60});
   D.plugs={{"PC",true,true,182,2.08f},{"TV",true,true,89,.44f},{"Consoles",true,true,12,.12f}};
   D.energyTodayHasData=true;D.energyToday=1.13f;D.tarifa=1.16f;
+  // Fase 1 simulada (só prévia): estimativa e adaptativo em observação.
+  D.phase1.energyPresent=true;D.phase1.wattsNow=214;D.phase1.todayKwh=1.87f;
+  D.phase1.monthKwh=42.3f;D.phase1.sessionKwh=0.64f;
+  D.phase1.adaptivePresent=true;D.phase1.adaptiveEnabled=true;
+  D.phase1.adaptiveObserveOnly=true;D.phase1.adaptiveBri=70;D.phase1.adaptiveTempK=4000;
   D.doors={{"Janela 1",true,false,false,0,0},{"Janela 2",true,false,false,0,0},{"Janela 3",true,false,false,0,0},{"Portão",true,false,true,0,0}};
   D.hasMotion=true;D.motionName="Escada";D.lastSeen=nowPi()-3420;
   D.cobOk=D.wsOk=D.ceilingConfigured=D.ceilingOk=true;

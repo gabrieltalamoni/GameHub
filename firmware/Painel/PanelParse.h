@@ -334,5 +334,31 @@ static bool parsePanel(const String& body, PanelData& p) {
       f.notificationAt = notification["at"] | 0L;
     }
   }
+  // Fase 1: energia estimada e luz adaptativa (somente leitura). Pi
+  // antigo não publica os blocos: present fica false e a Casa mostra
+  // "sem leitura". Valores fora da faixa são cortados, não exibidos crus.
+  JsonObject ee = doc["energy_estimate"];
+  if (!ee.isNull()) {
+    Phase1Data& ph = p.phase1;
+    ph.energyPresent = true;
+    auto nonNeg = [](float v, float cap) {
+      return isfinite(v) && v > 0 ? min(v, cap) : 0.0f;
+    };
+    ph.wattsNow = nonNeg(ee["watts_now"] | 0.0f, 100000.0f);
+    ph.todayKwh = nonNeg(ee["today_kwh"] | 0.0f, 100000.0f);
+    ph.monthKwh = nonNeg(ee["month_kwh"] | 0.0f, 1000000.0f);
+    ph.sessionKwh = nonNeg(ee["session_kwh"] | 0.0f, 100000.0f);
+  }
+  JsonObject ad = doc["adaptive_lights"];
+  if (!ad.isNull()) {
+    Phase1Data& ph = p.phase1;
+    ph.adaptivePresent = true;
+    ph.adaptiveEnabled = ad["enabled"] | false;
+    ph.adaptiveObserveOnly = ad["observe_only"] | true;
+    ph.adaptiveNight = ad["night_mode"] | false;
+    ph.adaptivePaused = ad["paused"] | false;
+    ph.adaptiveBri = ad["target_bri"].isNull() ? -1 : (ad["target_bri"] | -1);
+    ph.adaptiveTempK = ad["target_temp_k"] | 0;
+  }
   return true;
 }
