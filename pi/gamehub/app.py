@@ -33,6 +33,8 @@ import adaptive_lights
 import guition_ota
 import temperature_history
 import system_control
+import hdmi
+import subprocess
 import network_monitor
 import camera
 import ble_radio
@@ -910,6 +912,25 @@ def api_console_job_start():
 @app.route("/api/consoles/jobs/<job_id>", methods=["GET"])
 def api_console_job_status(job_id):
     return jsonify(consoles.job_status(job_id))
+
+
+@app.route("/api/system/hdmi", methods=["GET", "POST"])
+def api_system_hdmi():
+    target = None
+    if request.method == "POST":
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not isinstance(data.get("on"), bool):
+            return jsonify(ok=False, message="Informe ligar ou desligar o HDMI."), 400
+        target = data["on"]
+    try:
+        on = hdmi.control(target)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return jsonify(ok=False, message="HDMI indisponível. Confira o monitor e o painel do Pi."), 503
+    if target is not None and target != on:
+        return jsonify(ok=False, on=on, message="O Pi não confirmou a alteração."), 409
+    response = jsonify(ok=True, on=on)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/api/system/bluetooth")

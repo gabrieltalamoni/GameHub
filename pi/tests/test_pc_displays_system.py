@@ -142,4 +142,39 @@ class PiRebootTests(unittest.TestCase):
         self.assertEqual(client.post('/api/system/reboot',json={'confirmed':True,'token':system_control.status()['token']}).status_code,200)
         self.mock_timer.return_value.start.assert_called_once()
 
+class HdmiTests(unittest.TestCase):
+    def test_hdmi_control(self):
+        import hdmi
+        with patch.object(hdmi, "_randr") as randr:
+            randr.return_value = '[{"name":"HDMI-A-1","enabled":false}]'
+            self.assertFalse(hdmi.control(False))
+            self.assertEqual(randr.call_args_list[0].args, ("--output", "HDMI-A-1", "--off"))
+            self.assertEqual(randr.call_args_list[1].args, ("--json",))
+            randr.return_value = '[]'
+            with self.assertRaises(OSError):
+                hdmi.control()
+
+    def test_hdmi_api(self):
+        import command_token, hdmi, os, subprocess
+        from flask import Flask, jsonify, request
+        path = ROOT / "app.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "api_system_hdmi")
+        app = Flask(__name__)
+        app.before_request(command_token.check)
+        exec(compile(ast.Module(body=[fn], type_ignores=[]), str(path), "exec"), locals().copy())
+        client = app.test_client()
+        url = "/api/system/hdmi"
+        with patch.object(hdmi, "control", return_value=True) as control, patch.dict(os.environ, GAMEHUB_COMMAND_TOKEN="teste"):
+            self.assertTrue(client.get(url).json["on"])
+            control.assert_called_once_with(None)
+            self.assertEqual(client.post(url, json={"on": False}).status_code, 401)
+            headers = {"X-GameHub-Token": "teste"}
+            self.assertEqual(client.post(url, json={"on": "false"}, headers=headers).status_code, 400)
+            control.assert_called_once_with(None)
+            self.assertEqual(client.post(url, json={"on": False}, headers=headers).status_code, 409)
+            control.side_effect = subprocess.TimeoutExpired("wlr-randr", 3)
+            self.assertEqual(client.get(url).status_code, 503)
+
+
 if __name__=='__main__':unittest.main()

@@ -45,6 +45,13 @@
   <section id="stats" class="tab"></section>
   <section id="servidor" class="tab">
     <h2>Servidor GameHub</h2>
+    <div class="card" id="server-hdmi">
+      <div>
+        <h3>Monitor do Raspberry Pi</h3>
+        <span id="server-hdmi-status" role="status">Consultando HDMI…</span>
+      </div>
+      <button class="btn" id="server-hdmi-action" disabled>HDMI</button>
+    </div>
     <p><a class="btn" href="/pixel-display">GameHub Pixel Display</a></p>
     <div class="card"><h3>Raspberry Pi</h3><dl id="server-health"></dl><h3>Bluetooth</h3><pre id="server-bluetooth" style="white-space:pre-wrap" aria-live="polite">Aguardando diagnóstico…</pre>
       <button class="btn" id="server-read">Atualizar diagnóstico</button></div>

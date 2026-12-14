@@ -482,4 +482,10 @@ body:not(.tv) :is(h1,h2,h3), #tabs nav button, #tabs::before {
 .adaptive-nums { display: inline-flex; gap: .5em; }
 .adaptive-nums input { width: 7.5em; padding: .5em; border-radius: 8px;
   border: 1px solid #333a4a; background: var(--bg); color: var(--text); font: inherit; }
+#server-hdmi { display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; }
+#servidor #server-hdmi h3 { margin:0 0 .35rem; }
+#server-hdmi-status { color:var(--dim); }
+#server-hdmi-status[data-on="true"] { color:var(--ok); }
+#servidor #server-hdmi-action { min-height:48px; min-width:10rem; margin:0; }
+@media (max-width:540px) { #server-hdmi-action { flex:1; } }
 #server-ota-file { display: block; margin: .6em 0; color: var(--text); }

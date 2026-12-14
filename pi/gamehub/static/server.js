@@ -4,6 +4,7 @@ const serverNode = id => document.getElementById("server-" + id);
 async function drawServer() {
   if (serverReading || tab !== "servidor") return;
   serverReading = true;
+  updateHdmi();
   try {
     const response = await fetch("/api/system/health", {cache:"no-store", signal:AbortSignal.timeout(8000)});
     if (!response.ok) throw Error();
@@ -38,6 +39,44 @@ async function drawServer() {
     serverNode("reboot").disabled = !serverToken || serverSending;
   }
 }
+let hdmiBusy = false;
+const hdmiButton = serverNode("hdmi-action");
+const hdmiStatus = serverNode("hdmi-status");
+async function updateHdmi(target) {
+  if (hdmiBusy) return;
+  const writing = typeof target === "boolean";
+  hdmiBusy = true;
+  if (writing) {
+    hdmiButton.disabled = true;
+    hdmiStatus.textContent = target ? "Ligando HDMI…" : "Desligando HDMI…";
+  }
+  try {
+    const options = {cache:"no-store", signal:AbortSignal.timeout(9000)};
+    if (writing) {
+      options.method = "POST";
+      options.headers = {"Content-Type":"application/json"};
+      options.body = JSON.stringify({on:target});
+    }
+    const response = await fetch("/api/system/hdmi", options);
+    const data = await response.json();
+    if (!response.ok || typeof data.on !== "boolean") {
+      throw new Error(data.message || "HDMI indisponível.");
+    }
+    hdmiStatus.dataset.on = String(data.on);
+    hdmiStatus.textContent = data.on ? "HDMI ligado" : "HDMI desligado · Servidor online";
+    hdmiButton.textContent = data.on ? "Desligar HDMI" : "Ligar HDMI";
+    hdmiButton.onclick = () => updateHdmi(!data.on);
+  } catch (error) {
+    delete hdmiStatus.dataset.on;
+    hdmiStatus.textContent = error.name === "Error" ? error.message : "Sem confirmação do Pi.";
+    hdmiButton.textContent = "Consultar HDMI";
+    hdmiButton.onclick = () => updateHdmi();
+  } finally {
+    hdmiButton.disabled = false;
+    hdmiBusy = false;
+  }
+}
+
 async function serverAction(reboot) {
   if (serverSending || (reboot && (!serverToken || !confirm("Reiniciar o Raspberry Pi agora? O GameHub ficará indisponível durante a inicialização.")))) return;
   serverSending = true;

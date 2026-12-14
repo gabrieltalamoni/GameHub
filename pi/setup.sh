@@ -7,6 +7,8 @@ APP=/opt/gamehub
 DATA=/var/lib/gamehub
 USER_NAME=gamehub
 
+command -v wlr-randr >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y wlr-randr
+
 # O ambiente conserva acesso aos pacotes Debian e isola as bibliotecas dos consoles.
 python3 -c "import venv, cryptography" 2>/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y python3-venv python3-cryptography
 if ! test -x /opt/gamehub-venv/bin/python; then

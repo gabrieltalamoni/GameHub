@@ -1055,3 +1055,8 @@ perfis de potência e decidir ligar o adaptativo (antes em observação).
 ## 14/12/2026 — Merge do PR 10 (master 2.7 + Neutro/Football/Fase 1)
 
 Conflitos resolvidos preservando os dois lados: Bluetooth Manager 2.0/Persona 2.7 da master e Persona Neutro, Football Hub (só Champions + Palmeiras), faixa Tuya, contorno inclinado e Fase 1 da branch. Na página Luzes, a paginação da master foi combinada com a faixa CASA (TUYA): 8 luzes por página quando há Tuya (9 sem), faixa presente em todas as páginas e controles Anterior/Próxima grandes no cabeçalho quando há mais de uma página. A OTA da Fase 1 já foi instalada na Guition em app1 (anterior preservada) e confirmada fisicamente pelo dono em 14/12/2026; o registro acima de firmware "não instalado" é histórico anterior a essa instalação. Luz adaptativa segue desligada/em observação, exigência global de token segue desligada e portões/fechaduras seguem somente leitura. Push deste merge é pelo PC do dono via bundle.
+
+## 14/12/2026 — HDMI do monitor do Raspberry pelo site
+
+Servidor > Monitor do Raspberry Pi lê e comanda /api/system/hdmi (GET e POST JSON com on booleano, sujeito ao token de comandos). Usa wlr-randr na sessão Wayland do usuário gamehub, saída HDMI-A-1. Estado de sessão, o quiosque volta ligado no boot. tv_casa continua desativado para a TCL. No Pi, pacote Debian wlr-randr instalado e backup anterior em /var/backups/gamehub-hdmi-20261214-102541.tgz. Para ligar manualmente pelo SSH como gamehub: XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 wlr-randr --output HDMI-A-1 --on
+Validação em 390 e 1366 px, ciclo real pelo site encerrado com HDMI ligado e 392 testes no Pi (um ignorado).
