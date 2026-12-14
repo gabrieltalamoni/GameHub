@@ -55,6 +55,14 @@
       <button class="btn" id="server-reboot" disabled>Reiniciar Pi</button>
       <p id="server-message" role="status"></p>
     </div>
+    <div class="card"><h3>Atualizar a Guition (OTA pelo navegador)</h3>
+      <p class="dim">Envia o firmware (.bin) pelo Pi, só com o token de comando
+        salvo neste navegador — sem precisar ir até a tela da placa.
+        A janela com código na tela continua disponível como alternativa.</p>
+      <input type="file" id="server-ota-file" accept=".bin">
+      <button class="btn" id="server-ota-send">Enviar firmware</button>
+      <p id="server-ota-status" role="status">Verificando disponibilidade…</p>
+    </div>
     <div class="card"><h3>Token de comando</h3>
       <p class="dim">Guardado só neste navegador e enviado nos comandos quando
         o Pi passar a exigir. O valor salvo nunca é exibido.</p>

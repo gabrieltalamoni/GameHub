@@ -140,3 +140,47 @@ async function drawBluetooth() {
     view.textContent=lines.join("\n");
   } catch {view.textContent="Diagnóstico Bluetooth indisponível.";}
 }
+
+// OTA da Guition pelo navegador: o token salvo (token.js) vai no POST;
+// sem token salvo o Pi recusa, como deve ser neste caminho.
+let otaPolling = false;
+async function drawOta() {
+  try {
+    const r = await fetch("/api/system/guition-ota", {cache:"no-store", signal:AbortSignal.timeout(8000)});
+    if (!r.ok) throw Error();
+    const d = await r.json(), job = d.job;
+    let text;
+    if (job && (job.phase === "enviando" || job.phase === "aguardando")) {
+      text = (job.message || "Enviando…") + " " + job.progress + "%";
+      if (!otaPolling) { otaPolling = true;
+        const timer = setInterval(async () => {
+          await drawOta();
+          const status = serverNode("ota-status").textContent;
+          if (!status.includes("%") || status.includes("100%")) { clearInterval(timer); otaPolling = false; }
+        }, 2000); }
+    } else if (job && job.phase === "concluido") text = "OTA concluída: " + job.message;
+    else if (job && job.phase === "erro") text = "OTA falhou: " + job.error;
+    else if (!d.available) text = "Indisponível: " + (d.reasons || []).join(" ");
+    else text = "Pronto. Limite de " + Math.round(d.max_bytes/1048576) + " MiB" +
+      (GameHubToken.has() ? "." : " — salve o token de comando abaixo antes de enviar.");
+    serverNode("ota-status").textContent = text;
+    serverNode("ota-send").disabled = !d.available || !!(job && (job.phase === "enviando" || job.phase === "aguardando"));
+  } catch { serverNode("ota-status").textContent = "Estado do OTA indisponível."; }
+}
+serverNode("ota-send").onclick = async () => {
+  const file = serverNode("ota-file").files[0];
+  if (!file) { serverNode("ota-status").textContent = "Escolha o arquivo .bin primeiro."; return; }
+  if (!confirm("Enviar " + file.name + " para a Guition agora? A placa vai gravar e reiniciar.")) return;
+  const form = new FormData();
+  form.append("firmware", file);
+  serverNode("ota-send").disabled = true;
+  serverNode("ota-status").textContent = "Enviando ao Pi…";
+  try {
+    const r = await fetch("/api/system/guition-ota", {method:"POST", body:form,
+      signal:AbortSignal.timeout(120000)});
+    const out = await r.json();
+    serverNode("ota-status").textContent = out.message || (r.ok ? "Envio iniciado." : "Envio recusado.");
+  } catch { serverNode("ota-status").textContent = "Sem confirmação do Pi. Verifique o estado antes de repetir."; }
+  drawOta();
+};
+drawOta();

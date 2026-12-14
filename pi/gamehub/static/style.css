@@ -465,3 +465,21 @@ body:not(.tv) :is(h1,h2,h3), #tabs nav button, #tabs::before {
   padding: .5em 0 1em; font-size: .9em; }
 @media (max-width: 640px) { .futebol-topo { flex-direction: column; }
   #futebol .futebol-botao { width: 100%; } }
+
+/* Fase 1: medido × estimado, luz adaptativa e OTA */
+.estimate-card { margin-top: 1em; }
+.estimate-measured b { color: #ffb45a !important; }
+.estimate-estimated { margin-top: 1em; }
+.estimate-estimated > div { outline: 1px dashed #68baff66; }
+.estimate-estimated b { color: #68baff !important; }
+.estimate-badge { color: var(--gold); border: 1px solid var(--gold); border-radius: 1em;
+  padding: 0 .5em; font-size: .8em; white-space: nowrap; }
+.estimate-table { overflow-x: auto; }
+.estimate-table input[type=number] { width: 6em; }
+.estimate-table input[type=text] { width: 8em; }
+.estimate-table input, .estimate-table select { padding: .5em; border-radius: 8px;
+  border: 1px solid #333a4a; background: var(--bg); color: var(--text); font: inherit; }
+.adaptive-nums { display: inline-flex; gap: .5em; }
+.adaptive-nums input { width: 7.5em; padding: .5em; border-radius: 8px;
+  border: 1px solid #333a4a; background: var(--bg); color: var(--text); font: inherit; }
+#server-ota-file { display: block; margin: .6em 0; color: var(--text); }
