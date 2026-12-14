@@ -28,6 +28,7 @@ import tv
 import weather
 import partylight
 import energy_history
+import energy_estimate
 import temperature_history
 import system_control
 import network_monitor
@@ -259,6 +260,7 @@ def api_state():
         data["pc"] = pc.status(cfg)
         data["temperature_history"] = temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"])
         data["energy_history"] = energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0))
+        data["energy_estimate"] = energy_estimate.service.panel_block()
         data["shutdown"] = shutdown_all.status(cfg)
         return jsonify(data)
 
@@ -685,6 +687,7 @@ def api_panel():
         "preset": (cfg.get("display") or {}).get("preset", ""),
         "display_scenes": display_scenes.panel_block(scenes_doc, "guition", event=scene_event),
         "football": football.panel_block(),
+        "energy_estimate": energy_estimate.service.panel_block(),
     })
 
 
@@ -697,6 +700,94 @@ def api_report():
 @app.route("/api/energy")
 def api_energy():
     return jsonify(energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)))
+
+
+def energy_states():
+    """Estados confiáveis para a estimativa, só do que o app já coleta.
+
+    Sem leitura (luz sem resposta, TV desconectada, console desconhecido,
+    PC offline que pode estar suspenso) o estado vai como não confiável e
+    não integra consumo. Portões/fechaduras nunca entram (somente leitura
+    e fora da estimativa). Retorna (estados, ids das tomadas com medição,
+    jogando)."""
+    with store.lock:
+        playing = any(p.get("now_playing") for p in state.get("profiles", {}).values())
+    states = {}
+    for item in lights.panel_list():
+        states[item["id"]] = {"name": item["name"], "kind": item["kind"],
+                              "on": bool(item["on"]) if item["ok"] else None,
+                              "reliable": bool(item["ok"]), "bri": item.get("bri")}
+    for d in tuya.state.get("devices", []):
+        if d.get("kind") != "switch" or d.get("meter"):
+            continue
+        kind = "tuya_light" if d.get("light") else "tuya_switch"
+        if d.get("gangs"):
+            for g in d["gangs"]:
+                states[f"tuya:{d['id']}:{g['code']}"] = {
+                    "name": g["name"], "kind": "tuya_light",
+                    "on": bool(g["on"]) if d.get("online") else None,
+                    "reliable": bool(d.get("online")), "bri": None}
+        else:
+            states[f"tuya:{d['id']}"] = {
+                "name": d["name"], "kind": kind,
+                "on": bool(d["on"]) if d.get("online") and d.get("on") is not None else None,
+                "reliable": bool(d.get("online") and d.get("on") is not None),
+                "bri": d.get("bri")}
+    pc_st = pc.status(cfg)
+    states["pc"] = {"name": "PC", "kind": "pc",
+                    "on": True if pc_st.get("online") else None,
+                    "reliable": bool(pc_st.get("online")), "gaming": playing}
+    tv_st = tv.status()
+    tv_known = bool(tv_st.get("connected") and tv_st.get("on") is not None)
+    states["tv"] = {"name": tv_st.get("name") or "TV", "kind": "tv",
+                    "on": bool(tv_st.get("on")) if tv_known else None,
+                    "reliable": tv_known,
+                    "standby": bool(tv_known and not tv_st.get("on")),
+                    "gaming": playing}
+    for key, item in consoles.status().items():
+        power = item.get("power")
+        states[f"console:{key}"] = {
+            "name": item.get("name") or key, "kind": "console",
+            "on": True if power == "on" else False if power in ("standby", "off") else None,
+            "reliable": power in ("on", "standby", "off"),
+            "standby": power == "standby", "gaming": power == "on"}
+    measured_ids = {d["id"] for d in tuya.state.get("devices", [])
+                    if d.get("meter") and d.get("id")}
+    return states, measured_ids, playing
+
+
+def energy_estimate_snapshot():
+    states, measured_ids, _ = energy_states()
+    tarifa = cfg.get("tarifa", 0)
+    measured = energy_history.period_totals(tuya.state["devices"], tarifa)
+    return energy_estimate.service.snapshot(states, measured_ids, measured, tarifa)
+
+
+@app.route("/api/energy/estimate", methods=["GET"])
+def api_energy_estimate():
+    return jsonify(energy_estimate_snapshot())
+
+
+@app.route("/api/energy/profiles", methods=["POST"])
+def api_energy_profiles():
+    try:
+        energy_estimate.service.update_profiles(request.get_json(silent=True))
+    except ValueError as e:
+        return jsonify(ok=False, message=str(e)), 400
+    return jsonify(ok=True, message="Perfis de estimativa salvos.",
+                   **energy_estimate_snapshot())
+
+
+def energy_estimate_loop():
+    """Amostra leve a cada minuto; só lê estados já coletados, sem comandar
+    nem consultar nuvem/BLE por conta própria."""
+    while True:
+        try:
+            states, measured_ids, playing = energy_states()
+            energy_estimate.service.sample(states, measured_ids, playing)
+        except Exception:
+            log.exception("estimativa de energia")
+        time.sleep(60)
 
 
 @app.route("/api/tv", methods=["GET"])
@@ -1131,6 +1222,7 @@ def main():
     lights.party_refresh(cfg)
     threading.Thread(target=party_loop, daemon=True).start()
     threading.Thread(target=football.loop, daemon=True).start()
+    threading.Thread(target=energy_estimate_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=8080, threaded=True)
 
 

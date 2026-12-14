@@ -54,6 +54,11 @@ class PanelAPITests(unittest.TestCase):
                                                        "linhas": []},
                                      "notificacao": None, "fonte": "",
                                      "live_ativo": False}),
+            "energy_estimate": types.SimpleNamespace(
+                service=types.SimpleNamespace(
+                    panel_block=lambda: {"version": 1, "watts_now": 0,
+                                         "today_kwh": 0, "month_kwh": 0,
+                                         "playing": False, "session_kwh": 0})),
             "scene_events": scene_events,
             "scene_event_tracker": scene_events.EventTracker(),
             "scene_event_lock": threading.Lock(),

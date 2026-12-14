@@ -14,7 +14,7 @@ from flask import jsonify, request
 COMMAND_PREFIXES = ("/api/lights", "/api/tv", "/api/pc", "/api/consoles",
                     "/api/shutdown", "/api/display", "/api/system/reboot",
                     "/api/camera/config", "/api/network/config", "/api/config",
-                    "/api/football")
+                    "/api/football", "/api/energy")
 EXEMPT = ("/api/pc/hello",)  # app do Windows; autenticar exige atualizar o app antes
 
 def enabled():
