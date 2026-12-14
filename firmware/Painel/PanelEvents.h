@@ -40,6 +40,10 @@ static constexpr uint32_t BACKOFF_MIN_MS = 1000;
 static constexpr uint32_t BACKOFF_MAX_MS = 30000;
 static constexpr uint32_t ABORT_RETRY_MS = 1000;   // após abortar p/ comando/OTA
 static constexpr const char* TOKEN_HEADER = "X-GameHub-Token";
+// Identificação da placa nas consultas ao Pi: o servidor aprende o IP da
+// Guition para a OTA pelo navegador (guition_ota.py). Não é credencial.
+static constexpr const char* PANEL_HEADER = "X-GameHub-Panel";
+static constexpr const char* PANEL_ID = "guition";
 
 inline bool shouldSendToken(const char* token) { return token && token[0] != '\0'; }
 

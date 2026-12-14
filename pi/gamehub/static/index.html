@@ -12,6 +12,7 @@
     <button data-tab="tv">TV</button>
     <button data-tab="lights">Luzes</button>
     <button data-tab="consoles">Consoles</button>
+    <button data-tab="futebol">Futebol</button>
     <button data-tab="shutdown">Cenas</button>
     <button data-tab="temperatures">Histórico</button>
     <button data-tab="cameras">Câmeras</button>
@@ -31,6 +32,7 @@
   <section id="tv" class="tab"></section>
   <section id="lights" class="tab"></section>
   <section id="consoles" class="tab"></section>
+  <section id="futebol" class="tab"></section>
   <section id="shutdown" class="tab"></section>
   <section id="temperatures" class="tab"></section>
   <section id="cameras" class="tab"></section>
@@ -52,6 +54,14 @@
       <button class="btn" id="server-sync">Sincronizar perfis de jogos</button>
       <button class="btn" id="server-reboot" disabled>Reiniciar Pi</button>
       <p id="server-message" role="status"></p>
+    </div>
+    <div class="card"><h3>Atualizar a Guition (OTA pelo navegador)</h3>
+      <p class="dim">Envia o firmware (.bin) pelo Pi, só com o token de comando
+        salvo neste navegador — sem precisar ir até a tela da placa.
+        A janela com código na tela continua disponível como alternativa.</p>
+      <input type="file" id="server-ota-file" accept=".bin">
+      <button class="btn" id="server-ota-send">Enviar firmware</button>
+      <p id="server-ota-status" role="status">Verificando disponibilidade…</p>
     </div>
     <div class="card"><h3>Token de comando</h3>
       <p class="dim">Guardado só neste navegador e enviado nos comandos quando
@@ -83,6 +93,7 @@
 <script src="/static/network.js"></script>
 <script src="/static/cameras.js"></script>
 <script src="/static/server.js"></script>
+<script src="/static/futebol.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

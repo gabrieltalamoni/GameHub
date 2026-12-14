@@ -19,6 +19,10 @@ int main() {
   check("sem token nao envia cabecalho", !shouldSendToken("") && !shouldSendToken(nullptr));
   check("com token envia cabecalho", shouldSendToken("token-ficticio"));
   check("cabecalho e X-GameHub-Token", std::strcmp(TOKEN_HEADER, "X-GameHub-Token") == 0);
+  // Identificação p/ o Pi aprender o IP da Guition (OTA pelo navegador).
+  check("cabecalho de painel e X-GameHub-Panel: guition",
+        std::strcmp(PANEL_HEADER, "X-GameHub-Panel") == 0 &&
+        std::strcmp(PANEL_ID, "guition") == 0);
 
   // Parse da resposta de /api/events/wait.
   long v = -9; bool changed = false;

@@ -152,3 +152,54 @@ def intraday(devices, now=None, buckets=48, step=INTRADAY_STEP):
     return {"date": today, "from": midnight, "to": end, "step": step,
             "points": points, "complete": complete,
             "has_data": len(valid) >= 2, "samples": len(valid)}
+
+
+def period_totals(devices, tarifa=0, now=None):
+    """Totais medidos de hoje e do mês corrente, por tomada e no geral.
+
+    Lê só o SQLite local (retenção de KEEP_DAYS). Mês sem registro completo
+    continua rotulado por has_data/days_with_data: ausência não vira zero."""
+    now = time.time() if now is None else now
+    today = day_at(now)
+    month = today[:7]
+    try:
+        with _lock, database() as con:
+            rows = con.execute(
+                "SELECT device_id, day, kwh FROM energy_daily WHERE day >= ?",
+                (month + "-01",)).fetchall()
+            names = dict(con.execute("SELECT id, name FROM energy_devices").fetchall())
+    except Exception as e:
+        log.warning("energia: %s", e)
+        rows, names = [], {}
+    plugs = {d["id"]: d for d in devices if d.get("meter") and d.get("id")}
+    per = {}
+    for device_id, day, kwh in rows:
+        row = per.setdefault(device_id, {"today_kwh": 0.0, "month_kwh": 0.0,
+                                         "today_has_data": False, "days": set()})
+        row["month_kwh"] += float(kwh or 0)
+        row["days"].add(day)
+        if day == today:
+            row["today_kwh"] = float(kwh or 0)
+            row["today_has_data"] = True
+    out = []
+    for device_id in list(plugs) + [i for i in per if i not in plugs]:
+        row = per.get(device_id) or {"today_kwh": 0.0, "month_kwh": 0.0,
+                                     "today_has_data": False, "days": set()}
+        d = plugs.get(device_id) or {}
+        out.append({"id": device_id,
+                    "name": d.get("name") or names.get(device_id) or "Tomada",
+                    "online": bool(d.get("online")), "present": bool(d),
+                    "today_kwh": round(row["today_kwh"], 3),
+                    "month_kwh": round(row["month_kwh"], 3),
+                    "today_cost": round(row["today_kwh"] * tarifa, 2),
+                    "month_cost": round(row["month_kwh"] * tarifa, 2),
+                    "today_has_data": row["today_has_data"],
+                    "days_with_data": len(row["days"])})
+    today_kwh = round(sum(x["today_kwh"] for x in out), 3)
+    month_kwh = round(sum(x["month_kwh"] for x in out), 3)
+    return {"today": today, "month": month, "tarifa": tarifa, "devices": out,
+            "today_kwh": today_kwh, "month_kwh": month_kwh,
+            "today_cost": round(today_kwh * tarifa, 2),
+            "month_cost": round(month_kwh * tarifa, 2),
+            "has_data": any(x["days_with_data"] for x in out),
+            "today_has_data": any(x["today_has_data"] for x in out)}

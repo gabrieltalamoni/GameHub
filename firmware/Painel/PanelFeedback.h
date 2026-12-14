@@ -19,7 +19,17 @@
 
 namespace panelfeedback {
 
-struct Rect { int x = 0, y = 0, w = 0, h = 0; };
+struct Rect { int x = 0, y = 0, w = 0, h = 0; int skew = 0; };  // skew: diagonal Persona (0 = retângulo)
+
+struct Point { int x = 0, y = 0; };
+// Cantos do contorno expandido: com skew, a base desloca o mesmo tanto
+// que o bloco Persona, então o destaque acompanha o paralelogramo.
+inline void outlineCorners(const Rect& r, int pad, Point out[4]) {
+  out[0] = {r.x - pad, r.y - pad};
+  out[1] = {r.x + r.w + pad, r.y - pad};
+  out[2] = {r.x + r.skew + r.w + pad, r.y + r.h + pad};
+  out[3] = {r.x + r.skew - pad, r.y + r.h + pad};
+}
 
 // Tempo que o destaque fica após soltar, se nenhum quadro completo vier antes.
 static constexpr uint32_t PRESS_MS = 600;

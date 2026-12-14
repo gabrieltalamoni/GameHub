@@ -212,7 +212,8 @@ static bool probeServer(const String& ip, uint32_t timeoutMs) {
   if (!ip.length()) return false;
   WiFiClient c;
   if (!c.connect(ip.c_str(), 8080, timeoutMs)) { c.stop(); return false; }
-  c.print(String("GET /api/panel HTTP/1.1\r\nHost: ") + ip + "\r\nConnection: close\r\n\r\n");
+  c.print(String("GET /api/panel HTTP/1.1\r\nHost: ") + ip +
+          "\r\nX-GameHub-Panel: guition\r\nConnection: close\r\n\r\n");
   uint32_t until = millis() + timeoutMs;
   while (millis() < until && !c.available()) delay(10);
   String line;
@@ -246,6 +247,7 @@ static bool httpGet(const String& path, String& out) {
   http.setTimeout(6000);
   http.setConnectTimeout(3000);
   if (!http.begin(piBase() + path)) return false;
+  http.addHeader(panelevents::PANEL_HEADER, panelevents::PANEL_ID);
   int code = http.GET();
   if (code == 200) out = http.getString();
   http.end();
@@ -272,6 +274,7 @@ static int httpPost(const String& path, const String& body,
     return 0;
   }
   http.addHeader("Content-Type", "application/json");
+  http.addHeader(panelevents::PANEL_HEADER, panelevents::PANEL_ID);
   if (panelevents::shouldSendToken(GAMEHUB_COMMAND_TOKEN))
     http.addHeader(panelevents::TOKEN_HEADER, GAMEHUB_COMMAND_TOKEN);
   int code = http.POST(body);
@@ -365,6 +368,7 @@ static bool httpBytes(const String& path, uint8_t*& buf, size_t& len) {
   HTTPClient http;
   http.setTimeout(8000);
   if (!http.begin(piBase() + path)) return false;
+  http.addHeader(panelevents::PANEL_HEADER, panelevents::PANEL_ID);
   bool mosaic=path=="/api/camera/mosaic.jpg";
   const char* cameraHeaders[]={"X-Camera-Refreshing","X-Camera-Refresh-In","X-Snapshot-At"};
   if(mosaic)http.collectHeaders(cameraHeaders,3);
@@ -561,7 +565,8 @@ static panelevents::Outcome eventsWaitOnce(long since, long& version) {
   if (!ip.length()) return panelevents::Outcome::Failed;
   WiFiClient c;
   if (!c.connect(ip.c_str(), 8080, 3000)) { c.stop(); return panelevents::Outcome::Failed; }
-  c.printf("GET /api/events/wait?since=%ld&timeout=%d HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
+  c.printf("GET /api/events/wait?since=%ld&timeout=%d HTTP/1.1\r\nHost: %s\r\n"
+           "X-GameHub-Panel: guition\r\nConnection: close\r\n\r\n",
            since, panelevents::WAIT_TIMEOUT_S, ip.c_str());
   String resp;
   uint32_t deadline = millis() + (panelevents::WAIT_TIMEOUT_S + 4) * 1000;

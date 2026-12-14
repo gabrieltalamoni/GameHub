@@ -47,6 +47,30 @@ class PanelAPITests(unittest.TestCase):
                                                              "event": event or "", "source": "auto",
                                                              "scenes": []}),
             "scenes_doc": {},
+            "football": types.SimpleNamespace(
+                panel_block=lambda: {"ok": False, "at": 0, "idade_min": None,
+                                     "ao_vivo": [], "proximos": [], "recentes": [],
+                                     "classificacao": {"liga": "", "codigo": "",
+                                                       "linhas": []},
+                                     "notificacao": None, "fonte": "",
+                                     "live_ativo": False}),
+            "energy_estimate": types.SimpleNamespace(
+                service=types.SimpleNamespace(
+                    panel_block=lambda: {"version": 1, "watts_now": 0,
+                                         "today_kwh": 0, "month_kwh": 0,
+                                         "playing": False, "session_kwh": 0})),
+            "adaptive_lights": types.SimpleNamespace(
+                service=types.SimpleNamespace(
+                    panel_block=lambda lights: {"version": 1, "enabled": False,
+                                                "observe_only": True,
+                                                "mode": "desligado",
+                                                "target_bri": 25,
+                                                "target_temp_k": 2700,
+                                                "night_mode": False,
+                                                "paused": False})),
+            "request": types.SimpleNamespace(headers={}, remote_addr="192.0.2.1"),
+            "guition_ota": types.SimpleNamespace(
+                service=types.SimpleNamespace(set_learned_host=lambda host: True)),
             "scene_events": scene_events,
             "scene_event_tracker": scene_events.EventTracker(),
             "scene_event_lock": threading.Lock(),
@@ -106,6 +130,12 @@ class PanelAPITests(unittest.TestCase):
         self.assertEqual(result['home_status']['at'],123)
         self.namespace['tuya'].state['ok']=True
         self.assertTrue(self.namespace['api_panel']()['home_status']['ok'])
+
+    def test_bloco_football_publicado_no_painel(self):
+        bloco = self.namespace["api_panel"]()["football"]
+        self.assertFalse(bloco["ok"])
+        self.assertEqual(bloco["ao_vivo"], [])
+        self.assertIsNone(bloco["notificacao"])
 
     def test_evento_jogar_publicado_apos_histerese(self):
         # PS5 ligado no estado simulado: a primeira leitura só arma o

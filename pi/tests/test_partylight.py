@@ -204,6 +204,7 @@ class ApiTests(unittest.TestCase):
                                                           note_command=Mock()),
             "store": types.SimpleNamespace(lock=threading.Lock()), "lights_out": lambda: {},
             "jsonify": lambda d: d,
+            "adaptive_lights": types.SimpleNamespace(service=Mock()),
         }
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"), namespace)
         namespace["api_lights_post"]()

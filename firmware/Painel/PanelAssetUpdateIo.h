@@ -131,6 +131,7 @@ static bool assetUpdateDownload() {
     http.setConnectTimeout(3000);
     if (!http.begin(piBase() + "/api/panel-assets/2.6/files/" + String(id)))
       return assetUpdateFail("Não foi possível contatar o Pi. Arte atual mantida.");
+    http.addHeader(panelevents::PANEL_HEADER, panelevents::PANEL_ID);
     int code = http.GET();
     int total = http.getSize();
     uint32_t size = panelasset::expectedSize(id);
