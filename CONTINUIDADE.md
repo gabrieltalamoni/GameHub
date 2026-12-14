@@ -986,3 +986,57 @@ testes OK. Publicado no Pi mesclando e preservando as mudanças
 v2.7/Bluetooth e o site Persona que já estavam lá, com backup
 datado de /opt/gamehub. Sem OTA nova. Pendente do dono: token
 football-data.org, decisão do live ESPN e confirmação física.
+
+### Fase 1 da expansão: energia estimada, luz adaptativa e OTA pelo navegador (13/12/2026)
+
+Expansão aprovada pelo dono (fases em `GAMEHUB_ROADMAP.md`, referências
+e licenças em `GAMEHUB_INTEGRATIONS.md`, memória em
+`GAMEHUB_MEMORY_REPORT.md`, histórico em `GAMEHUB_CHANGELOG.md`):
+reimplementação própria inspirada em Powercalc e Adaptive Lighting,
+sem Home Assistant, sem copiar código, sem dado fictício como real.
+Checkpoint prévio fora do Git em
+`~/workspace/gamehub/checkpoints/fase1-2026-12-13/` (manifesto com
+restauração; segredos fora de propósito).
+
+Servidor/site (commits `74538fa`, `5e1c35a`, `6e07a3f`, `7b7b59c` sobre
+`ba8ca88`, suíte do Pi com 381 testes OK): energia estimada separada da
+medida (`energy_estimate.py`, perfis "a calibrar", aba Consumo), luz
+adaptativa por curva do dia **desligada e em observação por padrão**
+(`adaptive_lights.py`, aba Luzes; manual e cenas Jogar/Filme/Noite
+pausam) e OTA da Guition pelo navegador só com token
+(`guition_ota.py`, aba Servidor; token sempre exigido neste caminho,
+segredo fora do Git/log/API). Publicado no Pi em 13/12/2026 à noite:
+antes, os arquivos do Pi conferiam com `ba8ca88` (diferença só de CRLF
+em `energy_history.py`/`store.py`); backup datado
+`/opt/gamehub-backup-fase1-20261213-2219` e do `config.json`; só os 12
+arquivos alterados instalados, `guition_host` provisionado no config
+privado (0600), um único reinício. Conferido depois: `/api/panel` com
+os blocos `energy_estimate`/`adaptive_lights`, `/api/energy/estimate`
+(medido e estimado separados), `/api/lights/adaptive` desligado/
+observação, `/api/system/guition-ota` disponível (segredo e endereço
+configurados, sem expor valor), `/api/system/bluetooth` respondendo,
+Football Hub só Champions + Palmeiras e site servindo os arquivos
+novos. Nenhum dispositivo acionado; exigência global de token segue
+desligada. Subtensão ativa (`throttled=0x50005`) durante tudo.
+
+Firmware (pronto, **não instalado** — falta código OTA da tela e
+confirmação física): `POST /ota/token` com `.bin` cru e
+`X-GameHub-Token`/`X-Firmware-MD5`/`X-Firmware-Size`, sem confirmação
+física neste caminho (decisão do dono), código da tela mantido como
+retorno. Token compilado de `PanelSecrets.h` (fora do Git); vazio =
+503. Comparação em tempo constante, recuo por falhas (30 s dobrando
+até 15 min), um job por vez, tamanho/magic/chip ESP32-P4/MD5
+conferidos, partição inativa (atual fica como retorno), JSON
+`{ok,message}` antes de reiniciar, log sem token; lógica pura em
+`PanelOtaToken.h` (38 checagens de host). A placa envia
+`X-GameHub-Panel: guition` nas consultas ao Pi para ele aprender o IP,
+sem mudar eventos/comandos/token. Faixa somente leitura na Casa do
+Persona com energia estimada (rotulada) e estado do adaptativo
+(`PanelPhase1.h`, 7 checagens; sem bloco = "sem leitura"); lateral,
+faixa Tuya, Futebol e contorno intactos — regressão visual com 47
+imagens, só `persona-casa` regravada. Compilação ESP32-P4 com o FQBN
+do §7 e token provisionado: 2.616.780 bytes (83%) da partição de 3 MiB e 81.184 bytes (24%) de RAM global; binário fora do Git
+em `build-guition-fase1/Painel.ino.bin` (SHA-256 `c1c59841726489445fa471b7268a50ac0cc86dc8677d24a22a90c64de205d04f`).
+Pendente do dono: OTA com código da tela preservando o slot de
+retorno, confirmar faixa da Casa e um envio pelo navegador, calibrar
+perfis de potência e decidir ligar o adaptativo (antes em observação).
