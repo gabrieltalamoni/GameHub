@@ -30,6 +30,7 @@ import partylight
 import energy_history
 import energy_estimate
 import adaptive_lights
+import guition_ota
 import temperature_history
 import system_control
 import network_monitor
@@ -681,6 +682,8 @@ def home_charts(ids, devices, now=None):
 
 @app.route("/api/panel")
 def api_panel():
+    if request.headers.get("X-GameHub-Panel") == "guition":
+        guition_ota.service.set_learned_host(request.remote_addr)
     with store.lock:
         P, games = state.get("profiles", {}), state.get("games", [])
         playing = [{"pf": pf, "name": store.PLATFORM_NAMES.get(pf, pf), "title": p["now_playing"],
@@ -947,6 +950,28 @@ def api_system_reboot():
         return jsonify(ok=False,message=str(e)),400
     except RuntimeError as e:
         return jsonify(ok=False,message=str(e)),409
+
+
+@app.route("/api/system/guition-ota", methods=["GET"])
+def api_guition_ota_get():
+    return jsonify(guition_ota.service.status(cfg))
+
+
+@app.route("/api/system/guition-ota", methods=["POST"])
+def api_guition_ota_post():
+    """OTA pelo navegador: token SEMPRE exigido aqui, mesmo com a exigência
+    global desligada (a checagem é do guition_ota, não do command_token)."""
+    upload = request.files.get("firmware")
+    if upload is None:
+        return jsonify(ok=False, message="Escolha o arquivo .bin do firmware."), 400
+    data = upload.read(guition_ota.service.max_bytes + 1)
+    try:
+        job = guition_ota.service.start(
+            data, upload.filename, request.headers.get("X-GameHub-Token", ""),
+            cfg=cfg, md5_expected=request.form.get("md5", ""))
+    except guition_ota.OtaError as e:
+        return jsonify(ok=False, message=e.message), e.status
+    return jsonify(ok=True, message="Envio OTA iniciado.", job=job), 202
 
 
 @app.route("/api/pc", methods=["POST"])

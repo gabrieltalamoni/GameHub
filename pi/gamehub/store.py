@@ -34,6 +34,7 @@ DEFAULT_CONFIG = {
     "pc_mac": "B0:82:E2:4B:7F:9D",   # placa de rede do PC (Wake-on-LAN); o app do Windows atualiza sozinho
     "consoles": {},    # identidades e endereços; credenciais ficam em arquivos privados separados
     "tv_host": "192.168.3.172",   # TV do quarto (TCL Google TV)
+    "guition_host": "",   # IP da Guition p/ OTA pelo navegador (vazio = aprender da placa)
     # Interruptores de vários botões vinculados entre si na Tuya (mesma ordem, mesmas luzes):
     # aparecem como um grupo só; o comando vai para o primeiro que estiver online.
     "switch_links": [{"name": "Interruptores da escada",

@@ -68,6 +68,9 @@ class PanelAPITests(unittest.TestCase):
                                                 "target_temp_k": 2700,
                                                 "night_mode": False,
                                                 "paused": False})),
+            "request": types.SimpleNamespace(headers={}, remote_addr="192.0.2.1"),
+            "guition_ota": types.SimpleNamespace(
+                service=types.SimpleNamespace(set_learned_host=lambda host: True)),
             "scene_events": scene_events,
             "scene_event_tracker": scene_events.EventTracker(),
             "scene_event_lock": threading.Lock(),
