@@ -55,6 +55,24 @@ int main() {
   check("pendente atravessa a virada do millis", pendingVisible(pending, 100));
   check("pontinhos depois da virada", pendingDots(pending, 100) == 0);
 
+  // Diagonal Persona: o destaque/selo guarda o skew do bloco e o contorno
+  // expandido desloca a base o mesmo tanto (paralelogramo, nao retangulo).
+  const Rect para{300, 104, 175, 62, 14};
+  startPress(press, para, 2000);
+  check("destaque guarda a diagonal do bloco Persona", press.rect.skew == 14);
+  startPending(pending, para, 2000);
+  check("selo pendente guarda a diagonal do bloco Persona", pending.rect.skew == 14);
+  Point corners[4];
+  outlineCorners(para, 2, corners);
+  check("contorno Persona segue o paralelogramo",
+        corners[0].x == 298 && corners[0].y == 102 &&
+        corners[1].x == 477 && corners[1].y == 102 &&
+        corners[2].x == 491 && corners[2].y == 168 &&
+        corners[3].x == 312 && corners[3].y == 168);
+  outlineCorners(rect, 2, corners);
+  check("contorno do visual atual continua reto",
+        corners[0].x == 98 && corners[2].x == 322 && corners[3].x == 98);
+
   std::printf(failures ? "FALHAS: %d\n" : "TODOS OS TESTES PASSARAM\n", failures);
   return failures ? 1 : 0;
 }

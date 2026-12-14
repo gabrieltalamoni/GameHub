@@ -28,6 +28,9 @@ import tv
 import weather
 import partylight
 import energy_history
+import energy_estimate
+import adaptive_lights
+import guition_ota
 import temperature_history
 import system_control
 import network_monitor
@@ -42,6 +45,7 @@ import backup as backup_mod
 import home_report
 import events as events_mod
 import command_token
+import football
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 log = logging.getLogger("gamehub")
@@ -52,6 +56,7 @@ app = Flask(__name__, static_folder=os.path.join(BASE, "static"), static_url_pat
 app.register_blueprint(pixel_display.bp)
 app.register_blueprint(panel_assets.bp)   # arte 2.6 da Guition, somente leitura
 app.register_blueprint(events_mod.bp)     # eventos SSE/long-poll; /api/panel segue igual
+app.register_blueprint(football.bp)       # Football Hub; coleta em thread própria
 app.before_request(command_token.check)   # token opcional, desligado por padrão
 
 @app.after_request
@@ -257,6 +262,7 @@ def api_state():
         data["pc"] = pc.status(cfg)
         data["temperature_history"] = temperature_history.history(cfg.get("tv_home") or [], tuya.state["devices"])
         data["energy_history"] = energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0))
+        data["energy_estimate"] = energy_estimate.service.panel_block()
         data["shutdown"] = shutdown_all.status(cfg)
         return jsonify(data)
 
@@ -444,12 +450,64 @@ def lights_out():
             "auto": {k: cfg["lights"][k] for k in ("auto_play", "play_scene", "auto_off")},
             "colors": lights.COLORS, "scenes": list(lights.SCENES), "rest_from": cfg["display"]["rest_from"],
             "tuya": tuya.state, "remotes": tuya.remotes_status(cfg),
-            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status()}
+            "tv_home": cfg.get("tv_home") or [], "pc": pc.status(cfg), "tv": tv.status(),
+            "adaptive": adaptive_lights.service.snapshot(lights.panel_list())}
 
 
 @app.route("/api/lights", methods=["GET"])
 def api_lights_get():
     return jsonify(lights_out())
+
+
+@app.route("/api/lights/adaptive", methods=["GET"])
+def api_lights_adaptive_get():
+    return jsonify(adaptive_lights.service.snapshot(lights.panel_list()))
+
+
+@app.route("/api/lights/adaptive", methods=["POST"])
+def api_lights_adaptive_post():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, message="Pedido inválido."), 400
+    try:
+        if data.get("action") == "pause":
+            adaptive_lights.service.pause(data.get("minutes"))
+            message = "Luz adaptativa pausada."
+        elif data.get("action") == "resume":
+            adaptive_lights.service.resume()
+            message = "Luz adaptativa retomada."
+        elif isinstance(data.get("config"), dict):
+            adaptive_lights.service.update_config(data["config"])
+            message = "Luz adaptativa salva."
+        else:
+            return jsonify(ok=False, message="Informe config ou ação pause/resume."), 400
+    except ValueError as e:
+        return jsonify(ok=False, message=str(e)), 400
+    return jsonify(ok=True, message=message,
+                   **adaptive_lights.service.snapshot(lights.panel_list()))
+
+
+def adaptive_command(light_id, settings):
+    """Envio real do adaptativo (só chamado quando ativo, fora de observação).
+
+    Reusa as filas coalescidas existentes; nunca liga/apaga, só brilho/cor."""
+    if light_id in ("cob", "ceiling"):
+        lights.submit_magic(light_id, {"bri": settings["bri"]})
+    elif light_id == "partylight":
+        lights.party(cfg=cfg, bri=settings.get("bri"),
+                     color=settings.get("color"))
+    else:
+        lights.submit_ws(settings, dev=light_id)
+
+
+def adaptive_lights_loop():
+    """Passo leve a cada 5 minutos; desligado/observação não envia nada."""
+    while True:
+        try:
+            adaptive_lights.service.tick(lights.panel_list(), adaptive_command)
+        except Exception:
+            log.exception("luz adaptativa")
+        time.sleep(300)
 
 
 @app.route("/api/shutdown", methods=["GET"])
@@ -525,6 +583,17 @@ def api_lights_post():
             return jsonify({**lights_out(), "message": str(e), "ok": False})
     message = "Pedido recebido pelo GameHub."
     accepted = confirmed = None
+    # Comando manual numa luz do setup pausa o adaptativo nela (cenas
+    # Jogar/Filme/Noite pausam tudo via lights.on_scene). Ajustes de
+    # configuração/automático não pausam.
+    if any(k in data for k in ("on", "bri", "color")) and not data.get("tuya"):
+        dev = data.get("dev", "all")
+        if dev == "all":
+            adaptive_lights.service.note_manual(None)
+        elif dev == "ws":
+            adaptive_lights.service.note_manual([data.get("ws_id") or "ws"])
+        elif dev in ("cob", "ceiling", "partylight"):
+            adaptive_lights.service.note_manual([dev])
     if data.get("tv_home_toggle"):
         tuya.home(cfg, cfg["tv_home"])
     elif data.get("tuya"):
@@ -613,6 +682,8 @@ def home_charts(ids, devices, now=None):
 
 @app.route("/api/panel")
 def api_panel():
+    if request.headers.get("X-GameHub-Panel") == "guition":
+        guition_ota.service.set_learned_host(request.remote_addr)
     with store.lock:
         P, games = state.get("profiles", {}), state.get("games", [])
         playing = [{"pf": pf, "name": store.PLATFORM_NAMES.get(pf, pf), "title": p["now_playing"],
@@ -682,6 +753,10 @@ def api_panel():
                     for d in tuya.remotes_status(cfg).get("devices", [])],
         "preset": (cfg.get("display") or {}).get("preset", ""),
         "display_scenes": display_scenes.panel_block(scenes_doc, "guition", event=scene_event),
+        "football": football.panel_block(),
+        "energy_estimate": energy_estimate.service.panel_block(),
+        "adaptive_lights": adaptive_lights.service.panel_block(
+            lights.panel_list() if hasattr(lights, "panel_list") else []),
     })
 
 
@@ -694,6 +769,94 @@ def api_report():
 @app.route("/api/energy")
 def api_energy():
     return jsonify(energy_history.history(tuya.state["devices"], cfg.get("tarifa", 0)))
+
+
+def energy_states():
+    """Estados confiáveis para a estimativa, só do que o app já coleta.
+
+    Sem leitura (luz sem resposta, TV desconectada, console desconhecido,
+    PC offline que pode estar suspenso) o estado vai como não confiável e
+    não integra consumo. Portões/fechaduras nunca entram (somente leitura
+    e fora da estimativa). Retorna (estados, ids das tomadas com medição,
+    jogando)."""
+    with store.lock:
+        playing = any(p.get("now_playing") for p in state.get("profiles", {}).values())
+    states = {}
+    for item in lights.panel_list():
+        states[item["id"]] = {"name": item["name"], "kind": item["kind"],
+                              "on": bool(item["on"]) if item["ok"] else None,
+                              "reliable": bool(item["ok"]), "bri": item.get("bri")}
+    for d in tuya.state.get("devices", []):
+        if d.get("kind") != "switch" or d.get("meter"):
+            continue
+        kind = "tuya_light" if d.get("light") else "tuya_switch"
+        if d.get("gangs"):
+            for g in d["gangs"]:
+                states[f"tuya:{d['id']}:{g['code']}"] = {
+                    "name": g["name"], "kind": "tuya_light",
+                    "on": bool(g["on"]) if d.get("online") else None,
+                    "reliable": bool(d.get("online")), "bri": None}
+        else:
+            states[f"tuya:{d['id']}"] = {
+                "name": d["name"], "kind": kind,
+                "on": bool(d["on"]) if d.get("online") and d.get("on") is not None else None,
+                "reliable": bool(d.get("online") and d.get("on") is not None),
+                "bri": d.get("bri")}
+    pc_st = pc.status(cfg)
+    states["pc"] = {"name": "PC", "kind": "pc",
+                    "on": True if pc_st.get("online") else None,
+                    "reliable": bool(pc_st.get("online")), "gaming": playing}
+    tv_st = tv.status()
+    tv_known = bool(tv_st.get("connected") and tv_st.get("on") is not None)
+    states["tv"] = {"name": tv_st.get("name") or "TV", "kind": "tv",
+                    "on": bool(tv_st.get("on")) if tv_known else None,
+                    "reliable": tv_known,
+                    "standby": bool(tv_known and not tv_st.get("on")),
+                    "gaming": playing}
+    for key, item in consoles.status().items():
+        power = item.get("power")
+        states[f"console:{key}"] = {
+            "name": item.get("name") or key, "kind": "console",
+            "on": True if power == "on" else False if power in ("standby", "off") else None,
+            "reliable": power in ("on", "standby", "off"),
+            "standby": power == "standby", "gaming": power == "on"}
+    measured_ids = {d["id"] for d in tuya.state.get("devices", [])
+                    if d.get("meter") and d.get("id")}
+    return states, measured_ids, playing
+
+
+def energy_estimate_snapshot():
+    states, measured_ids, _ = energy_states()
+    tarifa = cfg.get("tarifa", 0)
+    measured = energy_history.period_totals(tuya.state["devices"], tarifa)
+    return energy_estimate.service.snapshot(states, measured_ids, measured, tarifa)
+
+
+@app.route("/api/energy/estimate", methods=["GET"])
+def api_energy_estimate():
+    return jsonify(energy_estimate_snapshot())
+
+
+@app.route("/api/energy/profiles", methods=["POST"])
+def api_energy_profiles():
+    try:
+        energy_estimate.service.update_profiles(request.get_json(silent=True))
+    except ValueError as e:
+        return jsonify(ok=False, message=str(e)), 400
+    return jsonify(ok=True, message="Perfis de estimativa salvos.",
+                   **energy_estimate_snapshot())
+
+
+def energy_estimate_loop():
+    """Amostra leve a cada minuto; só lê estados já coletados, sem comandar
+    nem consultar nuvem/BLE por conta própria."""
+    while True:
+        try:
+            states, measured_ids, playing = energy_states()
+            energy_estimate.service.sample(states, measured_ids, playing)
+        except Exception:
+            log.exception("estimativa de energia")
+        time.sleep(60)
 
 
 @app.route("/api/tv", methods=["GET"])
@@ -787,6 +950,28 @@ def api_system_reboot():
         return jsonify(ok=False,message=str(e)),400
     except RuntimeError as e:
         return jsonify(ok=False,message=str(e)),409
+
+
+@app.route("/api/system/guition-ota", methods=["GET"])
+def api_guition_ota_get():
+    return jsonify(guition_ota.service.status(cfg))
+
+
+@app.route("/api/system/guition-ota", methods=["POST"])
+def api_guition_ota_post():
+    """OTA pelo navegador: token SEMPRE exigido aqui, mesmo com a exigência
+    global desligada (a checagem é do guition_ota, não do command_token)."""
+    upload = request.files.get("firmware")
+    if upload is None:
+        return jsonify(ok=False, message="Escolha o arquivo .bin do firmware."), 400
+    data = upload.read(guition_ota.service.max_bytes + 1)
+    try:
+        job = guition_ota.service.start(
+            data, upload.filename, request.headers.get("X-GameHub-Token", ""),
+            cfg=cfg, md5_expected=request.form.get("md5", ""))
+    except guition_ota.OtaError as e:
+        return jsonify(ok=False, message=e.message), e.status
+    return jsonify(ok=True, message="Envio OTA iniciado.", job=job), 202
 
 
 @app.route("/api/pc", methods=["POST"])
@@ -1091,6 +1276,7 @@ def tv_casa_loop():
 
 def _scene_extras(name):
     """O que muda junto com a cena: LEDs do PC e o JBL PartyLight (em segundo plano)."""
+    adaptive_lights.service.note_scene(name)   # Jogar/Filme/Noite pausam o adaptativo
     partylight.scene_async(cfg, name)
     pc.queue(pc.rgb_cmd(colors=lights.COLORS, **lights.SCENES[name]["pc"]))
     try:
@@ -1127,6 +1313,9 @@ def main():
         lambda: cfg["display"]["rest_from"] if cfg["display"].get("rest_enabled") else None)).start()
     lights.party_refresh(cfg)
     threading.Thread(target=party_loop, daemon=True).start()
+    threading.Thread(target=football.loop, daemon=True).start()
+    threading.Thread(target=energy_estimate_loop, daemon=True).start()
+    threading.Thread(target=adaptive_lights_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=8080, threaded=True)
 
 

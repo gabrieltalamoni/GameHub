@@ -258,6 +258,7 @@ class RouteTests(unittest.TestCase):
             "lights_out": lambda: {"lights_list": []},
             "jsonify": lambda d: d,
             "tuya": Mock(), "pc": Mock(),
+            "adaptive_lights": types.SimpleNamespace(service=Mock()),
         }
         exec(compile(ast.Module(body=[fn], type_ignores=[]), str(source), "exec"),
              namespace)

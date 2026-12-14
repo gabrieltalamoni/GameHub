@@ -159,7 +159,7 @@ bool confirmed(const String& k){if(confirmKey==k&&millis()-confirmAt<5000){confi
 struct Action{String path,body;};
 std::vector<Action> sent;std::vector<Button> buttons;
 bool sendCommand(const String& p,const String& b){sent.push_back({p,b});return true;}
-void addButton(int x,int y,int w,int h,std::function<void()> fn){buttons.push_back({x,y,w,h,fn});}
+void addButton(int x,int y,int w,int h,std::function<void()> fn,int skew=0){buttons.push_back({x,y,w,h,fn,0,skew});}
 
 #include "assets/GH25Icons.h"
 #include "PanelGfx26.h"
@@ -318,6 +318,7 @@ static void render(){
   updateDoorIndicator();
   buttons.clear();g26Use(frameMap);
   persona::uiStyle=personaSim?1:0;persona::idleStyle=idleStyleSim;
+  panelfeedback::setNeutralFeedback(personaSim&&persona::neutral());
   persona::persist=[](){idleStyleSim=persona::idleStyle;};
   persona::previewIdle=[](){idleClock=true;dirty=true;};
   persona::backTo25=[](){};
@@ -364,6 +365,11 @@ static void baseData(){
   D.wOk=true;D.wAt=nowPi()-60;D.wTemp=27;D.wText="Garoa";D.city="Tambaú";D.days.push_back({"2026-12-02","Garoa",31,19,60});
   D.plugs={{"PC",true,true,182,2.08f},{"TV",true,true,89,.44f},{"Consoles",true,true,12,.12f}};
   D.energyTodayHasData=true;D.energyToday=1.13f;D.tarifa=1.16f;
+  // Fase 1 simulada (só prévia): estimativa e adaptativo em observação.
+  D.phase1.energyPresent=true;D.phase1.wattsNow=214;D.phase1.todayKwh=1.87f;
+  D.phase1.monthKwh=42.3f;D.phase1.sessionKwh=0.64f;
+  D.phase1.adaptivePresent=true;D.phase1.adaptiveEnabled=true;
+  D.phase1.adaptiveObserveOnly=true;D.phase1.adaptiveBri=70;D.phase1.adaptiveTempK=4000;
   D.doors={{"Janela 1",true,false,false,0,0},{"Janela 2",true,false,false,0,0},{"Janela 3",true,false,false,0,0},{"Portão",true,false,true,0,0}};
   D.hasMotion=true;D.motionName="Escada";D.lastSeen=nowPi()-3420;
   D.cobOk=D.wsOk=D.ceilingConfigured=D.ceilingOk=true;
@@ -393,7 +399,37 @@ static void baseData(){
   lightNotify=[](const String& m){toast(m);};
   assetUpdate=panelasset::Machine();assetUpdateRequested=false;
   panelcustom::cancel(customEdit);
-  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
+  tab=T_HOME;idleClock=false;idleStyleSim=0;personaSim=false;persona::intensity=panelpersona::Intensity();persona::night=false;persona::color=0;panelfeedback::setNeutralFeedback(false);persona::footballOpen=false;offlineTracker=paneloffline::Tracker();confirmKey="";toastMsg="";eventsHealthy=true;eventsAliveAt=eventsLastOkAt=millis();
+}
+
+// Futebol de exemplo, claramente de simulação (fonte "simulação", times
+// fictícios): ao vivo, próximos com favorito, recentes, classificação e
+// aviso, como o bloco "football" do /api/panel passará a publicar.
+static void seedFootballSim(){
+  FootballData f;
+  f.present=true;f.ok=true;f.at=nowPi()-120;f.ageS=120;f.source="simulação";
+  FootballMatch live;live.league="Liga Exemplo";live.home="Estrela do Norte";
+  live.away="Porto Azul";live.homeGoals=2;live.awayGoals=1;live.minute=67;
+  live.status="2º tempo";f.live={live};
+  FootballMatch n1;n1.league="Liga Exemplo";n1.home="Vale Verde";n1.away="Serra Alta";
+  n1.start=nowPi()+3*3600;n1.status="agendado";
+  FootballMatch n2;n2.league="Copa Exemplo";n2.home="Estrela do Norte";n2.away="Rio Claro";
+  n2.start=nowPi()+26*3600;n2.status="agendado";n2.favorite=true;
+  FootballMatch n3;n3.league="Liga Exemplo";n3.home="Porto Azul";n3.away="Monte Belo";
+  n3.start=nowPi()+3*86400;n3.status="agendado";
+  f.next={n1,n2,n3};
+  FootballMatch r1;r1.league="Liga Exemplo";r1.home="Rio Claro";r1.away="Monte Belo";
+  r1.homeGoals=0;r1.awayGoals=0;r1.status="Encerrado";
+  FootballMatch r2;r2.league="Copa Exemplo";r2.home="Serra Alta";r2.away="Vale Verde";
+  r2.homeGoals=3;r2.awayGoals=2;r2.status="Encerrado";
+  f.recent={r1,r2};
+  f.standingsLeague="Liga Exemplo";
+  f.standings={{1,"Estrela do Norte",34,14},{2,"Porto Azul",31,14},
+               {3,"Vale Verde",28,14},{4,"Serra Alta",25,14},
+               {5,"Rio Claro",21,14},{6,"Monte Belo",18,14}};
+  f.notification="Gol do Estrela do Norte: 2 × 1 no Porto Azul";
+  f.notificationAt=nowPi()-600;
+  D.football=f;
 }
 
 int main(int argc,char** argv){
@@ -488,13 +524,30 @@ int main(int argc,char** argv){
   else if(scene=="iluminacao-7")tab=T_LUZES;
   else if(scene.rfind("persona-",0)==0){
     personaSim=true;
-    if(scene=="persona-home")tab=T_HOME;
+    if(scene=="persona-home"||scene=="persona-toque")tab=T_HOME;
+    else if(scene=="persona-neutro-home"){tab=T_HOME;persona::color=1;}
+    else if(scene=="persona-neutro-luzes"){tab=T_LUZES;persona::color=1;
+      D.tuya={{"tuya-led","led mesa videogame",false,true,""},
+              {"tuya-garagem","Garagem",true,false,""},
+              {"tuya-sw","Botão 1",true,true,"switch_1"},
+              {"tuya-sw","Botão 2",false,true,"switch_2"},
+              {"tuya-sw","Botão 3",false,true,"switch_3"},
+              {"tuya-sw","Botão 4",false,true,"switch_4"}};}
+    else if(scene=="persona-neutro-configuracoes"){tab=T_PANEL;persona::color=1;}
     else if(scene=="persona-intensidade"){tab=T_HOME;panelpersona::intensityTouch(persona::intensity,1,70,millis());}
-    else if(scene=="persona-luzes")tab=T_LUZES;
+    else if(scene=="persona-luzes"){tab=T_LUZES;
+      // Interruptores Tuya como o Pi publica (regressão: sumiam no Persona).
+      D.tuya={{"tuya-led","led mesa videogame",false,true,""},
+              {"tuya-garagem","Garagem",true,false,""},
+              {"tuya-sw","Botão 1",true,true,"switch_1"},
+              {"tuya-sw","Botão 2",false,true,"switch_2"},
+              {"tuya-sw","Botão 3",false,true,"switch_3"},
+              {"tuya-sw","Botão 4",false,true,"switch_4"}};}
     else if(scene=="persona-detalhe"){tab=T_LUZES;lightDetailId="ws";}
     else if(scene=="persona-casa"){tab=T_CASA;D.doors[1].open=true;}
     else if(scene=="persona-cameras")tab=T_CAMERAS;
-    else if(scene=="persona-jogos"){tab=T_JOGOS;Game g;g.title="Elden Ring";g.pf="ps5";g.sub="Explorando";D.playing={g};D.recent={g};}
+    else if(scene=="persona-jogos"){tab=T_JOGOS;Game g;g.title="Elden Ring";g.pf="ps5";g.sub="Explorando";D.playing={g};D.recent={g};seedFootballSim();}
+    else if(scene=="persona-futebol"){tab=T_JOGOS;seedFootballSim();persona::footballOpen=true;}
     else if(scene=="persona-configuracoes")tab=T_PANEL;
     else if(scene=="persona-descanso"){idleClock=true;idleStyleSim=3;}
     else if(scene=="persona-luz-lenta"||scene=="persona-luz-aguardando"||
@@ -546,6 +599,15 @@ int main(int argc,char** argv){
   }
   else if(scene!="home"){std::cerr<<"cenario desconhecido\n";return 2;}
   if(scene=="iluminacao-7")drawLightsSim();else render();
+  if(scene=="persona-toque"){
+    // Mesmo desenho do firmware sobre o quadro pronto: destaque de toque
+    // numa cena e selo pendente num bloco de luz, os dois seguindo o
+    // paralelogramo (skew registrado no botao), sem retangulo reto.
+    for(auto& b:buttons)if(b.x==489&&b.y==104)
+      panelfeedback::drawPressHighlight({b.x,b.y,b.w,b.h,b.skew});
+    for(auto& b:buttons)if(b.x==300&&b.y==182&&b.h>50)
+      panelfeedback::drawPendingMark({b.x,b.y,b.w,b.h,b.skew},2);
+  }
   if(scene=="home-pendente"){
     // Mesmo desenho do firmware sobre o quadro pronto: borda do toque num
     // interruptor e selo "enviando..." no botao do comando.
@@ -579,6 +641,35 @@ int main(int argc,char** argv){
     if(sent.size()!=1||sent[0].path!="/api/display/scenes/widgets"||
        sent[0].body.indexOf("\"base_revision\":7")<0){
       std::cerr<<"salvar nao enviou a composicao com revisao base\n";bad++;}
+  }
+  if(scene=="persona-luzes"){
+    // Faixa Tuya: 7 luzes (grade compacta) + 6 itens, layout do estilo.
+    auto lay=panelpersona::lightsLayout((int)D.lights.size(),(int)D.tuya.size());
+    int bw=panelpersona::tuyaBlockW(lay.tuyaCols);
+    auto tuyaBtn=[&](int i){
+      int x=300+(i%lay.tuyaCols)*(bw+16),y=lay.tuyaY+(i/lay.tuyaCols)*(lay.tuyaBlockH+12);
+      for(auto& b:buttons)if(b.x==x&&b.y==y&&b.w==bw&&b.h==lay.tuyaBlockH)return true;
+      return false;};
+    // Botões 1-4 e led mesa videogame comandáveis; Garagem (sem luz)
+    // somente leitura, sem botão.
+    if(!tuyaBtn(0)||tuyaBtn(1)||!tuyaBtn(2)||!tuyaBtn(3)||!tuyaBtn(4)||!tuyaBtn(5)){
+      std::cerr<<"faixa Tuya sem os botoes esperados\n";bad++;}
+    for(auto& b:buttons)if(b.x>=300&&b.y>=lay.tuyaY&&b.y<714&&b.skew!=14){
+      std::cerr<<"botao Tuya sem diagonal Persona\n";bad++;break;}
+    // Toque no Botão 2 (desligado) comanda com id+code, como no visual atual.
+    sent.clear();
+    int bx=300+(3%lay.tuyaCols)*(bw+16),by=lay.tuyaY+(3/lay.tuyaCols)*(lay.tuyaBlockH+12);
+    for(auto& b:buttons)if(b.x==bx&&b.y==by)b.fn();
+    if(sent.size()!=1||sent[0].path!="/api/lights"||
+       sent[0].body.indexOf("\"tuya\":\"tuya-sw\"")<0||
+       sent[0].body.indexOf("\"code\":\"switch_2\"")<0||
+       sent[0].body.indexOf("\"on\":true")<0){
+      std::cerr<<"Botao 2 nao enviou o comando Tuya esperado\n";bad++;}
+    // Otimista: re-render mostra pretendido pendente sem novo comando.
+    render();sent.clear();
+    if(!persona::tuyaPendings.empty()&&
+       !panelpersona::tuyaStillPending(false,true,true,0)){
+      std::cerr<<"pendente Tuya nao ficou registrado\n";bad++;}
   }
   if(scene=="iluminacao-7"){
     if(buttons.size()!=21){std::cerr<<"grade deveria ter 21 botoes (7 blocos x 3), tem "<<buttons.size()<<"\n";bad++;}
@@ -666,6 +757,26 @@ int main(int argc,char** argv){
     int nav=0;for(auto& b:buttons)if(b.w==216&&b.h==54)nav++;
     if(nav!=12){std::cerr<<"lateral Persona deveria ter 12 destinos, tem "<<nav<<"\n";bad++;}
   }
+  if(scene=="persona-toque"){
+    // Todo bloco tocavel do Persona carrega a diagonal; lateral 10,
+    // cenas/equipamentos/base 14, subareas da luz proporcional (>0).
+    int semSkew=0,nav10=0,cenas14=0;
+    for(auto& b:buttons){
+      if(b.skew<=0)semSkew++;
+      if(b.w==216&&b.h==54&&b.skew==10)nav10++;
+      if(b.y==104&&b.h==62&&b.skew==14)cenas14++;
+    }
+    if(semSkew){std::cerr<<"Persona com "<<semSkew<<" botoes sem diagonal\n";bad++;}
+    if(nav10!=12||cenas14!=5){std::cerr<<"diagonal lateral/cenas errada: "<<nav10<<"/"<<cenas14<<"\n";bad++;}
+  }
+  if(scene=="persona-cameras"){
+    // Pagina legada emoldurada continua reta; so a lateral inclina.
+    int retos=0,inclinados=0;
+    for(auto& b:buttons)(b.skew?inclinados:retos)++;
+    // A pagina de Cameras nao registra botoes no simulador; o que vale e
+    // nenhum botao de conteudo inclinado (legado reto) e a lateral em 10.
+    if(inclinados!=12){std::cerr<<"legado Persona deveria ser reto fora a lateral: "<<retos<<"/"<<inclinados<<"\n";bad++;}
+  }
   if(scene=="persona-home"){
     sent.clear();
     for(auto& b:buttons)if(b.x==856&&b.y==714)b.fn();
@@ -681,6 +792,44 @@ int main(int argc,char** argv){
     sent.clear();
     for(auto& b:buttons)if(b.y==182&&b.h>100)b.fn();
     if(!sent.empty()){std::cerr<<"Persona offline gerou comando\n";bad++;}
+  }
+  if(scene=="persona-jogos"||scene=="persona-futebol"){
+    // Entrada FUTEBOL grande em Jogos e subpágina com voltar, os dois
+    // seguindo a diagonal Persona; futebol é somente leitura (nenhum
+    // comando sai daqui) e a lateral continua com 12 destinos.
+    auto findBtn=[&](int x,int y,int w,int h){
+      for(auto& b:buttons)if(b.x==x&&b.y==y&&b.w==w&&b.h==h)return &b;
+      return (Button*)nullptr;};
+    sent.clear();
+    if(scene=="persona-jogos"){
+      Button* entry=findBtn(300,542,936,148);
+      if(!entry||entry->skew!=14){std::cerr<<"bloco FUTEBOL ausente ou sem diagonal em Jogos\n";bad++;}
+      else entry->fn();
+      if(!persona::footballOpen){std::cerr<<"bloco FUTEBOL nao abriu a subpagina\n";bad++;}
+      render();
+    }
+    Button* back=findBtn(300,632,300,64);
+    if(!back||back->skew!=14){std::cerr<<"voltar do futebol ausente ou sem diagonal\n";bad++;}
+    int semSkew=0;for(auto& b:buttons)if(b.skew<=0)semSkew++;
+    if(semSkew){std::cerr<<"futebol com "<<semSkew<<" botoes sem diagonal\n";bad++;}
+    if(back)back->fn();
+    if(persona::footballOpen){std::cerr<<"voltar nao fechou o futebol\n";bad++;}
+    render();
+    if(!findBtn(300,542,936,148)){std::cerr<<"voltar nao retornou a Jogos\n";bad++;}
+    // Sem o bloco football (Pi antigo): entrada e subpágina honestas,
+    // navegação e lateral funcionando, sem placar inventado.
+    D.football=FootballData();render();
+    Button* entry2=findBtn(300,542,936,148);
+    if(!entry2){std::cerr<<"sem leitura sumiu a entrada FUTEBOL\n";bad++;}
+    else entry2->fn();
+    render();
+    int nav=0;for(auto& b:buttons)if(b.w==216&&b.h==54)nav++;
+    Button* back2=findBtn(300,632,300,64);
+    if(nav!=12||!back2||back2->skew!=14){
+      std::cerr<<"sem leitura quebrou lateral/voltar: nav="<<nav<<"\n";bad++;}
+    if(back2)back2->fn();
+    if(persona::footballOpen){std::cerr<<"sem leitura: voltar nao fechou\n";bad++;}
+    if(!sent.empty()){std::cerr<<"futebol gerou comando (deveria ser so leitura)\n";bad++;}
   }
   std::cout<<"ok "<<scene<<" botoes="<<buttons.size()<<" erros="<<bad<<" compor="<<g26ComposeMs<<"ms\n";
   return bad?1:0;

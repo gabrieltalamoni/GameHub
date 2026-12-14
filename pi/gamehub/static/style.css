@@ -425,3 +425,61 @@ body:not(.tv) :is(h1,h2,h3), #tabs nav button, #tabs::before {
   #servidor dl { display:block; }
   #servidor dd { margin:.2rem 0 .85rem; }
 }
+
+/* Futebol: cartões, jogos, tabela e notícias. Botões grandes para toque. */
+#futebol .futebol-card { padding: 1.2em; margin-bottom: 1em; }
+#futebol h2 { margin: 0; }
+#futebol h3 { margin-top: 0; }
+.futebol-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 1em; margin-bottom: 1em; }
+#futebol .futebol-botao { width: auto; min-width: 11em; min-height: 48px; padding: .8em 1.2em; }
+.futebol-aviso { padding: .8em 1em; border-radius: var(--r); background: var(--panel); }
+.futebol-jogo { display: flex; align-items: center; gap: .6em; padding: .7em 0; border-bottom: 1px solid #ffffff15; }
+.futebol-jogo:last-child { border-bottom: 0; }
+.futebol-jogo-info { flex: 1; min-width: 0; }
+.futebol-jogo-info span, .futebol-jogo-info b { display: block; }
+.futebol-jogo.ao-vivo .futebol-jogo-info span { color: var(--ok); font-weight: 700; }
+.futebol-placar { color: var(--gold); }
+.futebol-fav { min-width: 48px; min-height: 48px; padding: .5em; border-radius: 10px;
+  background: var(--panel2); color: var(--dim); font-size: 1.25em; line-height: 1; }
+.futebol-fav.on { color: var(--gold); }
+.futebol-ligas { display: flex; flex-wrap: wrap; gap: .6em; margin-bottom: .8em; }
+.futebol-liga { min-height: 48px; padding: .7em 1.1em; border-radius: 2em;
+  background: var(--panel2); color: var(--dim); font-weight: 600; }
+.futebol-liga.on { background: var(--accent); color: var(--text); }
+.futebol-tabela { overflow-x: auto; }
+.futebol-tabela table { width: 100%; border-collapse: collapse; }
+.futebol-tabela th, .futebol-tabela td { padding: .55em .45em; text-align: left;
+  border-bottom: 1px solid #ffffff15; white-space: nowrap; }
+.futebol-forma { display: inline-block; min-width: 1.5em; text-align: center;
+  border-radius: .4em; margin-right: .2em; padding: .1em 0; font-size: .85em; font-weight: 700; }
+.futebol-forma.f-V { background: var(--ok); color: var(--bg); }
+.futebol-forma.f-E { background: var(--panel2); color: var(--dim); }
+.futebol-forma.f-D { background: var(--err); color: var(--bg); }
+.futebol-artilharia li { margin: .45em 0; }
+.futebol-noticia { padding: .8em 0; border-bottom: 1px solid #ffffff15; }
+.futebol-noticia:last-child { border-bottom: 0; }
+.futebol-noticia a { color: var(--text); text-decoration: none; }
+.futebol-noticia p { margin: .35em 0; color: var(--dim); }
+.futebol-notificacao { margin: .5em 0; }
+.futebol-fontes { position: static; height: auto; display: block; background: none;
+  padding: .5em 0 1em; font-size: .9em; }
+@media (max-width: 640px) { .futebol-topo { flex-direction: column; }
+  #futebol .futebol-botao { width: 100%; } }
+
+/* Fase 1: medido × estimado, luz adaptativa e OTA */
+.estimate-card { margin-top: 1em; }
+.estimate-measured b { color: #ffb45a !important; }
+.estimate-estimated { margin-top: 1em; }
+.estimate-estimated > div { outline: 1px dashed #68baff66; }
+.estimate-estimated b { color: #68baff !important; }
+.estimate-badge { color: var(--gold); border: 1px solid var(--gold); border-radius: 1em;
+  padding: 0 .5em; font-size: .8em; white-space: nowrap; }
+.estimate-table { overflow-x: auto; }
+.estimate-table input[type=number] { width: 6em; }
+.estimate-table input[type=text] { width: 8em; }
+.estimate-table input, .estimate-table select { padding: .5em; border-radius: 8px;
+  border: 1px solid #333a4a; background: var(--bg); color: var(--text); font: inherit; }
+.adaptive-nums { display: inline-flex; gap: .5em; }
+.adaptive-nums input { width: 7.5em; padding: .5em; border-radius: 8px;
+  border: 1px solid #333a4a; background: var(--bg); color: var(--text); font: inherit; }
+#server-ota-file { display: block; margin: .6em 0; color: var(--text); }

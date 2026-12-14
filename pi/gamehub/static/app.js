@@ -66,7 +66,7 @@ function show(t) {
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => { idle(); show(b.dataset.tab); $("#" + b.dataset.tab).scrollTop = 0; });
 
 function render() {
-  ({ servidor: drawServer, cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
+  ({ servidor: drawServer, cameras: drawCameras, network: drawNetwork, pcmonitors: drawPCMonitors, temperatures: drawHistory, tv: drawTV, lights: drawLights, consoles: drawConsoles, futebol: drawFutebol, shutdown: drawShutdown, now: drawNow, games: drawGames, achs: drawAchs, profiles: drawProfiles, stats: drawStats,
      config: drawConfig, detail: () => {}, board: drawBoard, summary: drawSummary })[tab]();
 }
 
@@ -569,6 +569,47 @@ function lightCardHTML(it) {
     </details></div>`;
 }
 
+// ---- Luz adaptativa (Fase 1): desligada/observação por padrão ---------------
+async function setAdaptive(payload, btn) {
+  if (btn) btn.classList.add("wait");
+  try {
+    const r = await fetch("/api/lights/adaptive", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const out = await r.json();
+    if (out && out.config) L.adaptive = out;
+    if (!r.ok) alert(out.message || "Não foi possível salvar a luz adaptativa.");
+  } catch { alert("Sem conexão com o GameHub."); }
+  drawLights(true);
+}
+function adaptiveHTML(A) {
+  if (!A) return "";
+  const c = A.config, t = A.target;
+  const sw = (key, on, label) => `<button class="sw${on ? " on" : ""}" data-adaptive-toggle="${key}" aria-label="${label}"></button>`;
+  const rows = (A.lights || []).map(d => `<div class="opt"><div>${esc(d.name)}
+      <small>Alvo ${d.target_bri}%${d.target_temp_k ? " · " + d.target_temp_k + " K (aproximação RGB)" : " · só brilho"} · ${esc(d.reason)}</small></div>
+      <input type="checkbox" data-adaptive-light="${esc(d.id)}"${d.enabled ? " checked" : ""} aria-label="Adaptativo em ${esc(d.name)}"></div>`).join("");
+  return `<h3>Luz adaptativa</h3>
+    <div class="opts">
+      <div class="opt"><div>Ativar<small>Desligada por padrão; em observação nada é enviado às luzes</small></div>${sw("enabled", c.enabled, "Ativar luz adaptativa")}</div>
+      <div class="opt"><div>Somente observar<small>Mostra o alvo sem comandar (recomendado no começo)</small></div>${sw("observe_only", c.observe_only, "Somente observar")}</div>
+      <div class="opt"><div>Agora<small>${esc(A.mode)} · ${esc(t.source)} · alvo ${t.bri}% · ${t.temp_k} K${t.night_mode ? " · modo noturno" : ""}</small></div>
+        <span><button class="btn" data-adaptive-action="pause">Pausar</button>
+        <button class="btn" data-adaptive-action="resume">Retomar</button></span></div>
+      <div class="opt"><div>Brilho dia / noite (%)</div><span class="adaptive-nums">
+        <input type="number" min="1" max="100" value="${c.day_bri}" data-adaptive-num="day_bri" aria-label="Brilho de dia">
+        <input type="number" min="1" max="100" value="${c.night_bri}" data-adaptive-num="night_bri" aria-label="Brilho de noite"></span></div>
+      <div class="opt"><div>Nascer / pôr do sol<small>Usados sem latitude/longitude</small></div><span class="adaptive-nums">
+        <input type="time" value="${esc(c.sunrise)}" data-adaptive-time="sunrise" aria-label="Nascer do sol">
+        <input type="time" value="${esc(c.sunset)}" data-adaptive-time="sunset" aria-label="Pôr do sol"></span></div>
+      <div class="opt"><div>Latitude / longitude<small>Opcional: ativa a curva solar de verdade</small></div><span class="adaptive-nums">
+        <input type="number" step="0.0001" value="${c.latitude ?? ""}" data-adaptive-geo="latitude" aria-label="Latitude" placeholder="lat">
+        <input type="number" step="0.0001" value="${c.longitude ?? ""}" data-adaptive-geo="longitude" aria-label="Longitude" placeholder="lon"></span></div>
+      ${rows}
+      <div class="opt"><button class="btn" data-adaptive-save>Salvar luz adaptativa</button>
+        <small>Comando manual e cenas Jogar/Filme/Noite pausam por ${c.pause_minutes} min.</small></div>
+    </div>`;
+}
+
 async function drawLights(refresh=false) {
   const read = ++lightsRead;
   clearTimeout(partyTimer);
@@ -603,6 +644,7 @@ async function drawLights(refresh=false) {
         `<option value="${s}"${s === L.auto.play_scene ? " selected" : ""}>${SCENE_INFO[s][1]}</option>`).join("")}</select></div>` : ""}
       <div class="opt"><div>Apagar no descanso<small>Apaga tudo às ${L.rest_from}h, quando a TV entra em descanso (horário na aba 📺 TV)</small></div>${autoSw("auto_off", L.auto.auto_off)}</div>
     </div>
+    ${adaptiveHTML(L.adaptive)}
     ${tuyaHTML(L.tuya)}
     <p class="dim lnote">As fitas Bluetooth compartilham o adaptador do GameHub.</p></div>`;
 
@@ -676,6 +718,24 @@ async function drawLights(refresh=false) {
   const pl = $("[data-partybri]", root);
   if (pl) pl.onchange = () => setLights({ dev: "partylight", bri: +pl.value, on: true });
   if (L.partylight?.busy) partyTimer = setTimeout(refreshPartyStatus, 4000);
+
+  root.querySelectorAll("[data-adaptive-toggle]").forEach(b => b.onclick = () => {
+    const key = b.dataset.adaptiveToggle;
+    setAdaptive({ config: { [key]: !L.adaptive.config[key] } }, b);
+  });
+  root.querySelectorAll("[data-adaptive-action]").forEach(b => b.onclick = () =>
+    setAdaptive({ action: b.dataset.adaptiveAction }, b));
+  const adaptiveSave = $("[data-adaptive-save]", root);
+  if (adaptiveSave) adaptiveSave.onclick = () => {
+    const config = { lights: {} };
+    root.querySelectorAll("[data-adaptive-num]").forEach(i => config[i.dataset.adaptiveNum] = Number(i.value));
+    root.querySelectorAll("[data-adaptive-time]").forEach(i => config[i.dataset.adaptiveTime] = i.value);
+    root.querySelectorAll("[data-adaptive-geo]").forEach(i =>
+      config[i.dataset.adaptiveGeo] = i.value === "" ? null : Number(i.value));
+    root.querySelectorAll("[data-adaptive-light]").forEach(i =>
+      config.lights[i.dataset.adaptiveLight] = { enabled: i.checked });
+    setAdaptive({ config }, adaptiveSave);
+  };
   const ps = $("[data-playscene]", root);
   if (ps) ps.onchange = () => setLights({ play_scene: ps.value });
 }
@@ -961,7 +1021,7 @@ async function poll() {
       lastVersion = r.version;
       S = r;
       statsCache = null;
-      if (!["config", "detail", "lights", "tv", "consoles", "servidor"].includes(tab)) render();
+      if (!["config", "detail", "lights", "tv", "consoles", "servidor", "futebol"].includes(tab)) render();
       else if (TV) drawBoard();
       if (TV) checkNewAchs();
     }

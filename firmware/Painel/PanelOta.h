@@ -3,8 +3,19 @@
 #include <WebServer.h>
 #include <esp_app_format.h>
 #include <esp_ota_ops.h>
+#include "PanelOtaToken.h"
 
-// A janela abre somente pelo painel ou pelo cabo USB; nunca por uma rota HTTP.
+// Dois caminhos de OTA, um job por vez (uploading/progress compartilhados):
+// 1) Janela com código temporário: abre somente pelo painel ou pelo cabo
+//    USB, nunca por uma rota HTTP (GET /ota + POST /update multipart).
+// 2) Token pelo navegador (decisão do dono, 13/12/2026): POST /ota/token
+//    com o .bin cru e X-GameHub-Token/X-Firmware-MD5/X-Firmware-Size,
+//    sem confirmação física. Token compilado de PanelSecrets.h (fora do
+//    Git); vazio = endpoint indisponível (503). Comparação em tempo
+//    constante, recuo por falhas, tamanho/magic/chip/MD5 conferidos,
+//    gravação na partição inativa (a atual fica como retorno), JSON
+//    {ok,message} antes de reiniciar e log sem token. Lógica pura em
+//    PanelOtaToken.h, testada no host.
 class PanelOta {
 public:
   static constexpr uint32_t WINDOW_MS = 5UL * 60UL * 1000UL;
@@ -23,13 +34,21 @@ public:
     if(enabled && !active() && !uploading) { enabled=false; pin=""; return true; }
     return false;
   }
-  void setup(WebServer& web, std::function<bool()> allowed, std::function<void()> redraw) {
-    const char* headers[]={"X-GameHub-OTA","X-GameHub-Size","X-GameHub-MD5"};
-    web.collectHeaders(headers,3);
+  // token: literal compilado (PanelSecrets.h via GAMEHUB_COMMAND_TOKEN);
+  // guardado só como ponteiro, nunca impresso nem devolvido.
+  void setup(WebServer& web, std::function<bool()> allowed, std::function<void()> redraw,
+             const char* token="") {
+    tokenPtr=token;
+    const char* headers[]={"X-GameHub-OTA","X-GameHub-Size","X-GameHub-MD5",
+                           "X-GameHub-Token","X-Firmware-MD5","X-Firmware-Size"};
+    web.collectHeaders(headers,6);
     web.on("/api/ota",HTTP_GET,[this,&web](){
       const esp_partition_t* running=esp_ota_get_running_partition();
       web.sendHeader("Cache-Control","no-store");
-      web.send(200,"application/json",String("{\"active\":")+(active()?"true":"false")+",\"partition\":\""+(running?running->label:"")+"\"}");
+      web.send(200,"application/json",String("{\"active\":")+(active()?"true":"false")+
+        ",\"partition\":\""+(running?running->label:"")+"\""+
+        ",\"token_ota\":"+((tokenPtr&&tokenPtr[0])?"true":"false")+
+        ",\"uploading\":"+(uploading?"true":"false")+"}");
     });
     web.on("/ota",HTTP_GET,[&web](){
       web.sendHeader("Cache-Control","no-store");
@@ -91,6 +110,119 @@ public:
         error="Envio interrompido. A versão anterior permanece instalada."; redraw();
       }
     });
+    // OTA por token: corpo cru em fluxo (HTTPRaw), sem guardar o .bin na
+    // RAM. Recusa não grava nada: os blocos são descartados e a resposta
+    // sai no fim com o status do erro (o Pi já enviou o corpo).
+    web.on("/ota/token",HTTP_POST,[this,&web,redraw](){
+      const bool ok = tAccepted && tStarted && tReceived && Update.end(false);
+      if(!ok && tStarted) Update.abort();
+      web.sendHeader("Cache-Control","no-store"); web.sendHeader("Connection","close");
+      String message = ok ? String("Firmware instalado na partição ")+tPartition+
+                            ". A Guition vai reiniciar." : tError;
+      web.send(ok?200:tHttpError,"application/json; charset=utf-8",
+               String("{\"ok\":")+(ok?"true":"false")+",\"message\":\""+message+"\"}");
+      Serial.printf("[OTA] token: %s (%u bytes)\n", ok?"instalado":"recusado",
+                    (unsigned)tWritten);
+      uploading=false;
+      if(ok) { enabled=false; pin=""; rebootAt=millis()+1200; }
+      tAccepted=false; tStarted=false; tReceived=false; tBusy=false;
+      redraw();
+    },[this,&web,allowed,redraw](){
+      if(web.hasUpload()) {  // multipart não é o contrato: .bin cru
+        if(!tBusy) { tBusy=true; tAccepted=false;
+          tError="Envie o firmware .bin cru (application/octet-stream)."; tHttpError=400; }
+        return;
+      }
+      HTTPRaw& raw=web.raw();
+      if(raw.status==RAW_START) {
+        tAccepted=false; tStarted=false; tReceived=false; tWritten=0; tHeadLen=0;
+        tError="Arquivo inválido ou envio incompleto."; tHttpError=400;
+        if(uploading || tBusy) {
+          tError="Já há uma atualização em andamento."; tHttpError=409; return;
+        }
+        tBusy=true;
+        if(!tokenPtr || !tokenPtr[0]) {
+          tError="OTA por token indisponível nesta placa. Use o código da tela.";
+          tHttpError=503; return;
+        }
+        uint32_t now=millis();
+        if(panelotatoken::blocked(rate,now)) {
+          tError=String("Muitas tentativas recusadas. Aguarde ")+
+                 panelotatoken::blockedSecondsLeft(rate,now)+" s.";
+          tHttpError=429; return;
+        }
+        if(!panelotatoken::tokenMatches(tokenPtr,web.header("X-GameHub-Token").c_str())) {
+          panelotatoken::noteFailure(rate,now);
+          tError="Token ausente ou inválido."; tHttpError=401; return;
+        }
+        panelotatoken::noteSuccess(rate);
+        if(!allowed()) { tError="Aguarde a operação atual terminar."; tHttpError=409; return; }
+        const esp_partition_t* next=esp_ota_get_next_update_partition(nullptr);
+        if(!next) { tError="Sem partição de atualização disponível."; tHttpError=503; return; }
+        tExpected=panelotatoken::parseDeclaredSize(
+            web.header("X-Firmware-Size").c_str(),next->size);
+        if(!tExpected) {
+          tError="Tamanho do firmware inválido ou maior que a partição.";
+          tHttpError=400; return;
+        }
+        tMd5=web.header("X-Firmware-MD5");
+        if(!panelotatoken::validMd5Hex(tMd5.c_str())) {
+          tError="MD5 do firmware ausente ou inválido."; tHttpError=400; return;
+        }
+        tPartition=next->label;
+        tAccepted=true; uploading=true; progress=0;
+        Serial.printf("[OTA] token: recebendo %u bytes para %s\n",
+                      (unsigned)tExpected,next->label);
+        redraw();
+      } else if(raw.status==RAW_WRITE && tAccepted) {
+        uint8_t* buf=raw.buf; size_t len=raw.currentSize;
+        if(tWritten+len>tExpected) {  // mais bytes que o declarado
+          if(tStarted) Update.abort();
+          tAccepted=false; tStarted=false;
+          tError="Envio maior que o tamanho declarado."; tHttpError=400; return;
+        }
+        tWritten+=len;
+        if(!tStarted) {
+          // Junta o cabeçalho da imagem antes de abrir a gravação: o
+          // primeiro bloco da rede pode vir menor que o cabeçalho.
+          size_t take=min(len,sizeof(tHead)-tHeadLen);
+          memcpy(tHead+tHeadLen,buf,take); tHeadLen+=take; buf+=take; len-=take;
+          if(tHeadLen<sizeof(tHead)) return;
+          if(!panelotatoken::imageHeaderOk(tHead,tHeadLen)) {
+            tAccepted=false;
+            tError="Arquivo não é firmware ESP32-P4 desta placa."; tHttpError=400;
+            return;
+          }
+          if(!Update.begin(tExpected,U_FLASH) || !Update.setMD5(tMd5.c_str()) ||
+              Update.write(tHead,tHeadLen)!=tHeadLen) {
+            Update.abort(); tAccepted=false;
+            tError="Não foi possível iniciar a gravação."; tHttpError=500; return;
+          }
+          tStarted=true;
+        }
+        if(len && Update.write(buf,len)!=len) {
+          Update.abort(); tAccepted=false; tStarted=false;
+          tError="Falha ao gravar o firmware. A versão anterior permanece.";
+          tHttpError=500; return;
+        }
+        int value=(int)((tWritten*100)/tExpected);
+        if(value/10!=progress/10) { progress=value; redraw(); }
+      } else if(raw.status==RAW_END) {
+        tReceived=tAccepted && tStarted && tWritten==tExpected;
+        if(!tReceived && tStarted) { Update.abort(); tStarted=false; }
+        if(tAccepted && !tReceived) {
+          tError="Envio incompleto. A versão anterior permanece instalada.";
+          tHttpError=400;
+        }
+        progress=tReceived?100:0; redraw();
+      } else if(raw.status==RAW_ABORTED) {
+        if(tStarted) Update.abort();
+        tAccepted=false; tStarted=false; tReceived=false; tBusy=false;
+        uploading=false;
+        Serial.println("[OTA] token: envio interrompido, versão anterior mantida");
+        redraw();
+      }
+    });
   }
 private:
   bool enabled=false, accepted=false, started=false, received=false, seenFile=false;
@@ -98,4 +230,13 @@ private:
   uint32_t openedAt=0,rebootAt=0;
   size_t expected=0,written=0;
   int failures=0,httpError=400;
+  // OTA por token (estado separado do fluxo de código; uploading/progress
+  // compartilhados garantem um job por vez entre os dois caminhos).
+  const char* tokenPtr="";
+  panelotatoken::RateLimit rate;
+  bool tBusy=false, tAccepted=false, tStarted=false, tReceived=false;
+  size_t tExpected=0, tWritten=0, tHeadLen=0;
+  uint8_t tHead[24];
+  String tMd5, tPartition, tError="Envie o firmware pelo navegador.";
+  int tHttpError=400;
 };

@@ -59,6 +59,39 @@ struct MonitorPreset { String id, name; bool canApply = false, active = false; }
 struct SceneWidget { String id, kind; int col = 0, row = 0, w = 4, h = 2; };
 struct SceneItem { String id, name, layout; bool enabled = false; int brightness = -1;  // -1: Pi antigo, sem brilho publicado
                    std::vector<SceneWidget> widgets; };  // só o Personalizado publica composição
+// Futebol (bloco compacto "football" do /api/panel, somente leitura).
+// Gols/minuto -1 = não publicado; a tela nunca inventa placar. Listas já
+// vêm limitadas do parse (PanelParse.h). present=false = Pi antigo, sem o
+// bloco: a página mostra "sem leitura" em vez de quebrar.
+struct FootballMatch {
+  String league, home, away, status;
+  int homeGoals = -1, awayGoals = -1, minute = -1;
+  long start = 0;          // epoch do início (próximos); 0 = não publicado
+  bool favorite = false;   // só nos próximos, como o Pi publica
+};
+struct FootballStandingRow { int pos = 0; String team; int points = 0, played = 0; };
+struct FootballData {
+  bool present = false, ok = false;
+  long at = 0;             // epoch da coleta no Pi
+  int ageS = -1;           // idade declarada/derivada em s (-1 = desconhecida)
+  String source;
+  std::vector<FootballMatch> live, next, recent;
+  String standingsLeague;
+  std::vector<FootballStandingRow> standings;
+  String notification;     // aviso recente publicado pelo Pi ("" = nenhum)
+  long notificationAt = 0;
+};
+// Fase 1 (blocos energy_estimate/adaptive_lights do /api/panel, somente
+// leitura). present=false = Pi antigo sem o bloco: a tela mostra
+// "sem leitura" em vez de inventar número. Estimado é sempre rotulado
+// como estimado, separado do medido das tomadas.
+struct Phase1Data {
+  bool energyPresent = false;
+  float wattsNow = 0, todayKwh = 0, monthKwh = 0, sessionKwh = 0;
+  bool adaptivePresent = false, adaptiveEnabled = false;
+  bool adaptiveObserveOnly = true, adaptiveNight = false, adaptivePaused = false;
+  int adaptiveBri = -1, adaptiveTempK = 0;
+};
 struct EnergyDay { String date; float kwh; bool hasData = false; };
 struct EnergyDevice { String id, name; bool online = false, present = false, hasData = false, todayHasData = false; float today = 0, total = 0; std::vector<EnergyDay> days; };
 
@@ -119,13 +152,15 @@ struct PanelData {
   float energyTotal = 0, energyToday = 0, energyCost = 0;
   bool energyHasData = false, energyTodayHasData = false;
   std::vector<Game> playing, recent;
+  FootballData football;
+  Phase1Data phase1;
 };
 
 struct Cmd { String path, body; uint32_t queuedAt; uint32_t seq = 0; String lightId; };
 
 struct ImgBytes { String path; uint8_t* buf; size_t len; };
 
-struct Button { int x, y, w, h; std::function<void()> fn; int ox = 0; };   // ox: deslocamento da página antiga (2.6)
+struct Button { int x, y, w, h; std::function<void()> fn; int ox = 0; int skew = 0; };   // ox: página antiga; skew: diagonal Persona do bloco
 
 struct Thumb { String path; int w, h; LGFX_Sprite* spr; bool bad; };
 

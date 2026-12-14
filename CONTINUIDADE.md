@@ -847,3 +847,211 @@ A master recebeu o Bluetooth Manager 2.0 em 737f1e7 sobre o Persona do PR 9. O R
 Site Persona validado na aba Servidor em 390 e 1366 px. App Windows substituído em Desktop/Gamehub/windows/dist/GameHub.exe e reaberto na bandeja, PC online e 34 testes aprovados. Backup GameHub-anterior-persona-20261212.exe na pasta work deste chat. Para reverter, sair pelo ícone de bandeja, restaurar a cópia no mesmo destino e executar com --tray.
 
 Guition 9bdbd84 compilada como 2.7.0, SHA-256 d1a1786a84506eb1ecc639d97b7409c9f0214bdc3a14246d1182c26baba722d2, 2569840 bytes. Câmeras 992×558 sem redução, paginação de luzes e componentes Persona para as páginas internas ainda escaladas. Comparação de 42 imagens aprovada após revisão das duas referências alteradas. OTA realizada em 12/12, binário de 2570112 bytes com hash conferido. Guition iniciou em app1 com Persona 2.7.0, app0 preservada. Janela fechada, toque inicializado, recursos carregados e leituras do servidor confirmadas. Captura inicial com Mesa PC e LED do teto sem resposta. Teste físico dos comandos pendente.
+### Persona: interruptores Tuya de volta na página Luzes (12/12/2026)
+
+Regressão relatada pelo dono: no estilo Persona ele não achava os
+Botões 1 a 4 nem o led mesa videogame. Causa: o Pi publica os
+interruptores Tuya em `/api/panel` normalmente e o visual atual os
+mostra no rodapé "Casa (Tuya)" da página Luzes, mas a página Luzes
+própria do Persona não incluía esse rodapé. Correção só no Persona:
+faixa "CASA (TUYA)" abaixo da grade, blocos grandes com nome, estado e
+power minimalista, ligado em branco com texto vermelho e desligado
+vazado, comando igual ao visual atual (`/api/lights` com
+tuya/id/code/on), retorno otimista com selo "enviando…" até o painel
+confirmar (prazo de 15 s volta ao estado real) e bloqueio sem dado
+atual. Item que o Pi não publica como luz (ex.: Garagem) aparece
+somente leitura, sem botão de comando — portões/fechaduras seguem
+somente leitura. Layout: com 1-2 fileiras de luzes a grade mantém o
+bloco cheio; com 7-8 luzes a grade usa bloco compacto (power e −/+
+sem sobreposição) para a faixa caber inteira acima da barra da base;
+até 8 itens Tuya (3 colunas, 4 quando passam de 6). Auditoria das
+demais páginas Persona: sem outra perda de comando do mesmo tipo —
+LEDs do PC, PC, TV, Consoles, Câmeras, Histórico e Desligamento
+continuam acessíveis pela lateral nas páginas atuais emolduradas;
+perdas restantes são de informação/atalho já conhecidas (Casa sem
+energia/tomadas, movimento e previsão; Home sem cena "acesas"/ligar
+tudo; Configurações sem brilho/arte/diagnóstico, que seguem no visual
+atual). Validação: testes de host 15/15 arquivos (novas checagens de
+layout, somente-leitura e otimista em `test_panel_persona.cpp`),
+simulador com cenário `persona-luzes` semeando os 6 itens Tuya e
+checando comando do Botão 2 e ausência de botão na Garagem, regressão
+visual com 42 imagens idênticas (só `persona-luzes.png` regravada) e
+compilação arduino-cli/core esp32:esp32 3.3.12: 2.590.246 bytes
+(82%) da partição e 80.760 bytes (24%) de RAM global. Binário fora do
+Git em `build-guition-persona-tuya/Painel.ino.bin`. Sem push e sem
+OTA nesta etapa; aguarda aprovação da prévia e código da tela.
+
+### Persona: contorno de toque segue a diagonal (12/12/2026)
+
+Relato do dono: ao clicar num bloco Persona, o contorno de confirmação
+de toque ainda era retangular reto, sem seguir o itálico/diagonal.
+Causa: o destaque compartilhado (`PanelFeedbackDraw.h`) desenhava sempre
+retângulo arredondado e o botão registrado não guardava a inclinação do
+bloco. Correção: `Button` e `panelfeedback::Rect` ganharam `skew`
+(0 = reto, visual atual e 2.5 intactos); cada bloco Persona registra a
+diagonal dele (lateral 10, blocos 14, subáreas da luz proporcional à
+altura) e destaque, contorno pendente e selo "enviando…" desenham o
+paralelogramo com a mesma diagonal. Páginas legadas emolduradas no
+Persona continuam retas, como o conteúdo delas. Alvos, layout e cores
+inalterados. Validação: testes de host 15/15 arquivos (novas checagens
+de skew/cantos em `test_panel_feedback.cpp`), simulador com cenário novo
+`persona-toque` (destaque numa cena e selo num bloco de luz, checando
+que todo botão Persona tem diagonal e o legado não), regressão visual
+com 43 imagens idênticas (só `persona-toque.png` nova) e compilação
+arduino-cli/core esp32:esp32 3.3.12: 2.590.846 bytes (82%) da partição
+e 80.776 bytes (24%) de RAM global. Binário fora do Git em
+`build-guition-persona-toque/Painel.ino.bin`, incluindo a faixa Tuya.
+Sem push e sem OTA nesta etapa; aguarda aprovação da prévia e código
+da tela.
+
+### Football Hub (13/12/2026, local, sem publicar)
+
+Módulo novo de futebol, preservando o existente. Servidor:
+`pi/gamehub/football.py` (blueprint próprio, cache
+`football_cache.json` e favoritos `football_favorites.json` no
+diretório de dados, loop adaptativo com backoff, `events.bump()` só
+quando o dado visível muda, bloco compacto `football` no
+`/api/panel`, POSTs sob o token de comando). Fontes gratuitas:
+football-data.org v4 como primária licenciada (BSA/PL/PD/BL1/SA/FL1/
+CL, calendário/resultados/classificação/artilharia), token só pela
+variável `GAMEHUB_FOOTBALL_DATA_TOKEN` no ambiente do serviço, nunca
+no Git; sem token, fallback TheSportsDB (chave pública, só
+Brasileirão e Premier League verificados) e openfootball CC0 (só
+Premier League verificada), demais ligas indisponíveis honestas.
+Placar ao vivo só via ESPN não oficial, DESLIGADO por padrão
+(`GAMEHUB_FOOTBALL_LIVE_ESPN=1` liga, rotulado "fonte não oficial";
+termos da Disney proíbem automatizar — decisão do dono). Notícias
+RSS DW Brasil filtrada + Guardian, só manchete/resumo/fonte/link.
+Favoritos locais e notificações de início/gol/fim deduplicadas e
+desligáveis. Repositórios avaliados e fora do runtime: hudl/open-data
+(StatsBomb, histórico, licença própria com atribuição), soccerdata
+(scraper pesado, Apache-2.0 no código, dados sob termos de cada
+site) e mplsoccer (visualização MIT, sem dado próprio).
+Site: aba Futebol (`static/futebol.js`, busca própria, pt-BR).
+Guition Persona: lateral de 12 intacta; bloco FUTEBOL grande na
+página Jogos abrindo subpágina própria (destaque, próximos, recentes,
+classificação resumida, aviso, fonte/idade, voltar), lógica pura em
+`PanelFootball.h`; parse do bloco `football` defensivo e correção do
+parse de `playing`/`recent`, que nunca era preenchido.
+Validação automática local: suíte do Pi com 341 testes OK (17 novos
+de futebol, HTTP simulado), testes de host do firmware verdes
+(novo `test_panel_football.cpp`, 33 checagens), regressão visual com
+44 imagens idênticas (nova `persona-futebol`, `persona-jogos`
+regravada pelo bloco de entrada) e compilação arduino-cli/core
+esp32:esp32 3.3.12 com 2.607.920 bytes (82%) da partição e 81.000
+bytes (24%) de RAM global; binário fora do Git em
+`build-guition-football/Painel.ino.bin`. Sem push, sem publicar no Pi
+e sem OTA. Pendente do dono: criar a conta gratuita no
+football-data.org e definir o token no Pi, decidir o live ESPN,
+aprovar as prévias, publicar o servidor, OTA com código da tela
+preservando o slot de retorno, favoritar os times e confirmar
+fisicamente.
+
+### Persona Neutro grafite selecionável (13/12/2026, local, sem OTA)
+
+Pedido do dono após ver as variantes neutras: cor de identidade do
+Persona selecionável nas Configurações, linha "Cor do Persona" com
+Vermelho (padrão de quem já usa), Vermelho noite e Neutro grafite,
+persistida na NVS (`personaColor`, padrão 0; valor inválido volta ao
+vermelho) e trocável sem OTA nos dois sentidos. Paleta pura em
+`PanelPersonaStyle.h` (`palette()`): grafite 0x3A3D42 na lateral,
+cunha do descanso e preenchimentos, texto grafite escuro sobre o bloco
+ativo branco, cinza claro 0x9AA3AF como identidade legível sobre o
+fundo escuro e borda 0x565E68; cores-chave travadas por `static_assert`
+no RGB565. Vale para lateral, cenas, faixa Tuya, Futebol, Jogos,
+Configurações e descanso Persona; contorno de toque e selo pendente
+inclinados em cinza claro no neutro (verde-limão/ciano continuam no
+visual atual e no Persona vermelho). Visual atual e interface 2.5
+intactos. Validação automática local: testes de host verdes (34
+checagens em `test_panel_persona.cpp`, 9 novas de paleta/contraste;
+`test_panel_home_v2.cpp` segue fora neste Linux por incompatibilidade
+pré-existente), simulador com 3 cenas novas (`persona-neutro-home`,
+`persona-neutro-luzes`, `persona-neutro-configuracoes`), regressão
+visual com 47 imagens (só `persona-configuracoes` regravada pela linha
+da cor, mais as 3 novas) e compilação arduino-cli/core esp32:esp32
+3.3.12 com 2.608.932 bytes (82%) da partição e 81.008 bytes (24%) de
+RAM global; binário fora do Git em
+`build-guition-persona-neutro/Painel.ino.bin`, incluindo faixa Tuya,
+contorno inclinado e Football Hub locais. Sem push, sem publicar no
+Pi e sem OTA. Pendente: aprovação das prévias, OTA com código da tela
+preservando o slot de retorno e confirmação física da troca nas
+Configurações.
+
+### Football Hub: só Champions League e Palmeiras (13/12/2026)
+
+Pedido do dono após a instalação: aparecer somente UEFA Champions
+League e jogos do Palmeiras, seja Brasileirão, Paulista ou qualquer
+outra competição. Servidor e site ajustados; firmware não precisou
+mudar, porque o bloco do painel já vem filtrado do servidor.
+Verificação de fontes em 13/12/2026: TheSportsDB Champions League
+l=4480 com rodadas completas da temporada, mas tabela vazia sem
+token; Palmeiras por time id=134465, próximo jogo do Campeonato
+Paulista e último da Copa Intercontinental, truncado a um próximo e
+um último no gratuito. Com token football-data.org, Champions pela
+competição CL e Palmeiras descoberto por /teams?name=Palmeiras e
+/teams/{id}/matches, sempre filtrando o escopo. Notícias RSS e
+notificações filtradas para Palmeiras/Champions; favorito inicial
+Palmeiras sem escolha manual. Classificação/artilharia só da
+Champions; sem token, indisponível honesta. Suíte do Pi com 341
+testes OK. Publicado no Pi mesclando e preservando as mudanças
+v2.7/Bluetooth e o site Persona que já estavam lá, com backup
+datado de /opt/gamehub. Sem OTA nova. Pendente do dono: token
+football-data.org, decisão do live ESPN e confirmação física.
+
+### Fase 1 da expansão: energia estimada, luz adaptativa e OTA pelo navegador (13/12/2026)
+
+Expansão aprovada pelo dono (fases em `GAMEHUB_ROADMAP.md`, referências
+e licenças em `GAMEHUB_INTEGRATIONS.md`, memória em
+`GAMEHUB_MEMORY_REPORT.md`, histórico em `GAMEHUB_CHANGELOG.md`):
+reimplementação própria inspirada em Powercalc e Adaptive Lighting,
+sem Home Assistant, sem copiar código, sem dado fictício como real.
+Checkpoint prévio fora do Git em
+`~/workspace/gamehub/checkpoints/fase1-2026-12-13/` (manifesto com
+restauração; segredos fora de propósito).
+
+Servidor/site (commits `74538fa`, `5e1c35a`, `6e07a3f`, `7b7b59c` sobre
+`ba8ca88`, suíte do Pi com 381 testes OK): energia estimada separada da
+medida (`energy_estimate.py`, perfis "a calibrar", aba Consumo), luz
+adaptativa por curva do dia **desligada e em observação por padrão**
+(`adaptive_lights.py`, aba Luzes; manual e cenas Jogar/Filme/Noite
+pausam) e OTA da Guition pelo navegador só com token
+(`guition_ota.py`, aba Servidor; token sempre exigido neste caminho,
+segredo fora do Git/log/API). Publicado no Pi em 13/12/2026 à noite:
+antes, os arquivos do Pi conferiam com `ba8ca88` (diferença só de CRLF
+em `energy_history.py`/`store.py`); backup datado
+`/opt/gamehub-backup-fase1-20261213-2219` e do `config.json`; só os 12
+arquivos alterados instalados, `guition_host` provisionado no config
+privado (0600), um único reinício. Conferido depois: `/api/panel` com
+os blocos `energy_estimate`/`adaptive_lights`, `/api/energy/estimate`
+(medido e estimado separados), `/api/lights/adaptive` desligado/
+observação, `/api/system/guition-ota` disponível (segredo e endereço
+configurados, sem expor valor), `/api/system/bluetooth` respondendo,
+Football Hub só Champions + Palmeiras e site servindo os arquivos
+novos. Nenhum dispositivo acionado; exigência global de token segue
+desligada. Subtensão ativa (`throttled=0x50005`) durante tudo.
+
+Firmware (pronto, **não instalado** — falta código OTA da tela e
+confirmação física): `POST /ota/token` com `.bin` cru e
+`X-GameHub-Token`/`X-Firmware-MD5`/`X-Firmware-Size`, sem confirmação
+física neste caminho (decisão do dono), código da tela mantido como
+retorno. Token compilado de `PanelSecrets.h` (fora do Git); vazio =
+503. Comparação em tempo constante, recuo por falhas (30 s dobrando
+até 15 min), um job por vez, tamanho/magic/chip ESP32-P4/MD5
+conferidos, partição inativa (atual fica como retorno), JSON
+`{ok,message}` antes de reiniciar, log sem token; lógica pura em
+`PanelOtaToken.h` (38 checagens de host). A placa envia
+`X-GameHub-Panel: guition` nas consultas ao Pi para ele aprender o IP,
+sem mudar eventos/comandos/token. Faixa somente leitura na Casa do
+Persona com energia estimada (rotulada) e estado do adaptativo
+(`PanelPhase1.h`, 7 checagens; sem bloco = "sem leitura"); lateral,
+faixa Tuya, Futebol e contorno intactos — regressão visual com 47
+imagens, só `persona-casa` regravada. Compilação ESP32-P4 com o FQBN
+do §7 e token provisionado: 2.616.780 bytes (83%) da partição de 3 MiB e 81.184 bytes (24%) de RAM global; binário fora do Git
+em `build-guition-fase1/Painel.ino.bin` (SHA-256 `c1c59841726489445fa471b7268a50ac0cc86dc8677d24a22a90c64de205d04f`).
+Pendente do dono: OTA com código da tela preservando o slot de
+retorno, confirmar faixa da Casa e um envio pelo navegador, calibrar
+perfis de potência e decidir ligar o adaptativo (antes em observação).
+
+## 14/12/2026 — Merge do PR 10 (master 2.7 + Neutro/Football/Fase 1)
+
+Conflitos resolvidos preservando os dois lados: Bluetooth Manager 2.0/Persona 2.7 da master e Persona Neutro, Football Hub (só Champions + Palmeiras), faixa Tuya, contorno inclinado e Fase 1 da branch. Na página Luzes, a paginação da master foi combinada com a faixa CASA (TUYA): 8 luzes por página quando há Tuya (9 sem), faixa presente em todas as páginas e controles Anterior/Próxima grandes no cabeçalho quando há mais de uma página. A OTA da Fase 1 já foi instalada na Guition em app1 (anterior preservada) e confirmada fisicamente pelo dono em 14/12/2026; o registro acima de firmware "não instalado" é histórico anterior a essa instalação. Luz adaptativa segue desligada/em observação, exigência global de token segue desligada e portões/fechaduras seguem somente leitura. Push deste merge é pelo PC do dono via bundle.
