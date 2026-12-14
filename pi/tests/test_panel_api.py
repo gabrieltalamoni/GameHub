@@ -59,6 +59,15 @@ class PanelAPITests(unittest.TestCase):
                     panel_block=lambda: {"version": 1, "watts_now": 0,
                                          "today_kwh": 0, "month_kwh": 0,
                                          "playing": False, "session_kwh": 0})),
+            "adaptive_lights": types.SimpleNamespace(
+                service=types.SimpleNamespace(
+                    panel_block=lambda lights: {"version": 1, "enabled": False,
+                                                "observe_only": True,
+                                                "mode": "desligado",
+                                                "target_bri": 25,
+                                                "target_temp_k": 2700,
+                                                "night_mode": False,
+                                                "paused": False})),
             "scene_events": scene_events,
             "scene_event_tracker": scene_events.EventTracker(),
             "scene_event_lock": threading.Lock(),
